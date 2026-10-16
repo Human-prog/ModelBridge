@@ -145,14 +145,22 @@ sockets or processes.
 
 ## CI status
 
-The Phase 3 commit push and its CI/security results are recorded in the
-follow-up commit that updates this section; the workflow files are unchanged
-since Phase 2 (pinned actions, lint/type/test matrix 3.11-3.13, pip-audit,
-gitleaks).
+Phase 3 head `db81eee` (pushed 2026-10-16; results read via the GitHub REST
+API using the machine's stored git credential - read-only, token never
+printed):
 
-Phase 2 head evidence (unchanged workflows): CI success and Security success on
-`1d776b5`, with the `2f8ae6f` gitleaks range artefact explained in the Phase 2
-record (scan-range error on a root-commit base, not a finding; cannot recur).
+```text
+db81eee  CI        success  Lint and formatting; Type check (mypy strict);
+                            Tests (Python 3.11); Tests (3.12); Tests (3.13)
+db81eee  Security  success  Dependency audit (pip-audit);
+                            Secret scan (gitleaks): scanned the pushed commit
+```
+
+Workflow files are unchanged since Phase 2 (pinned actions, lint/type/test
+matrix 3.11-3.13, pip-audit, gitleaks). Earlier evidence: CI and Security
+green on Phase 2 head `1d776b5`; the `2f8ae6f` gitleaks range artefact is
+explained in the Phase 2 record (scan-range error on a root-commit base, not a
+finding; cannot recur).
 
 ## Not yet verified (explicitly)
 
