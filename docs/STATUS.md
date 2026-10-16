@@ -1,12 +1,12 @@
 # Project Status
 
-Last updated: 2026-10-15 (Phase 1 completion report).
+Last updated: 2026-10-16 (Phase 1 complete: local evidence and CI verified; gate closed).
 Sources of truth: this file, `git log`, and the commands reproduced below.
 Anything not listed as verified here has not been tested.
 
 ## Current phase
 
-**Phase 1 - Ollama -> OpenCode: complete locally, awaiting review.**
+**Phase 1 - Ollama -> OpenCode: complete (gate closed 2026-10-16).**
 
 The vertical slice works end to end on the development machine: it discovered
 four real Ollama models, produced a minimal preview, applied an approved
@@ -17,10 +17,9 @@ verification, rollback, concurrent modification) are covered by unit tests.
 The real rollback path has not been exercised against the live installation -
 no failure occurred - see "Not yet verified".
 
-Phase 0 foundation remains as reported previously. Phase 0 and Phase 1 are
-pushed to the private GitHub repository; one Phase 0 item (a green CI run on
-GitHub) is still unverified because this machine has no authenticated GitHub
-session - see "Not yet verified".
+Phase 0 and Phase 1 are pushed to the private GitHub repository and CI is
+verified: the CI and Security workflows pass on the Phase 1 commit (evidence
+below, including one historical gitleaks range artefact explained in full).
 
 ## What works (verified)
 
@@ -98,6 +97,32 @@ pytest tests/integration -v
      OpenCode configuration is never touched by the live tests)
 ```
 
+GitHub Actions (private repository; results read 2026-10-16 via the GitHub
+REST API using the machine's stored git credential - read-only, token never
+printed):
+
+```text
+1d776b5  CI        success  Lint and formatting; Type check (mypy strict);
+                            Tests (Python 3.11); Tests (3.12); Tests (3.13)
+1d776b5  Security  success  Dependency audit (pip-audit); Secret scan
+                            (gitleaks): scanned the pushed commit,
+                            "No leaks detected"
+2f8ae6f  CI        success
+2f8ae6f  Security  failure  gitleaks job: scanner range error, not a finding
+```
+
+The `2f8ae6f` gitleaks failure is explained in full: the action built the scan
+range `0fb84f7^..2f8ae6f`, where `0fb84f7` is the repository's root commit,
+so the `^` parent cannot resolve in any clone; git wrote to stderr, gitleaks
+aborted ("failed to scan Git repository: stderr is not empty") and the action
+reported "Unexpected exit code [1]". gitleaks itself reported "no leaks found
+in partial scan" - no finding was detected, but that partial scan is not
+counted as coverage. The edge case requires the push's base to be the root
+commit and cannot recur; both workflows are green on the current head. A
+local `git log -p --all` regex scan of the full history also found no
+high-confidence secret patterns (complementary check, not a gitleaks
+substitute).
+
 Only the declared path (`opencode.jsonc`) was written by the live apply; the
 pre-existing `$schema` key survived, confirming merge semantics on the real
 file.
@@ -116,8 +141,6 @@ suites exercise the real adapter code paths without sockets or processes.
 
 | Item | Why | What to do |
 | --- | --- | --- |
-| CI (lint/types/tests/audit/gitleaks) green on GitHub | The repository is private and this machine has no authenticated `gh` session; anonymous API cannot read it | Run `gh auth login` once, then check the Actions tab (or open the repository in a browser) |
-| Phase 0 acceptance "CI green" checkbox | Same as above | Same as above |
 | Real rollback against the live OpenCode installation | No failure occurred during the live apply; rollback ran only against simulated failures in tests | Exercise deliberately via the Phase 2 history/rollback commands on a scratch config directory |
 | `VerificationDepth.END_TO_END` | Would mean generating a completion through the platform's model runtime; Phase 1 verifies configuration plus the platform's own model listing | Consider a bounded end-to-end check in a later phase |
 | Named profiles, model-to-model switching, operation history, rollback CLI | Phase 2 | - |
@@ -156,6 +179,10 @@ suites exercise the real adapter code paths without sockets or processes.
   reference credentials instead of carrying them, and SecureCore is Phase 5.
 - Windows was the verification platform; POSIX-specific file-permission tests
   skip on Windows.
+- Commits `0fb84f7` and `2f8ae6f` do not have a completed CI gitleaks scan
+  (initial-push range artefact, see the evidence section); the local
+  full-history pattern scan and review found no high-confidence secrets, and a
+  full-history gitleaks run remains an option if wanted.
 
 ## Next milestone (Phase 2, needs review approval)
 

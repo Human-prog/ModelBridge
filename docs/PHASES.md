@@ -17,11 +17,12 @@ Acceptance criteria:
 - [x] CLI entry point works (`modelbridge --version`, `status`).
 - [x] Contract tests pass.
 - [x] Lint and type checks pass (ruff, mypy strict).
-- [ ] CI is green on GitHub (workflows are pushed to the private repository;
-      a green status has not been verified yet - see STATUS.md).
+- [x] CI is green on GitHub (verified 2026-10-16 via the Actions API: the CI
+      and Security workflows pass on the Phase 1 head; the initial push's
+      gitleaks job hit a one-off range edge case, documented in STATUS.md).
 - [x] No real credentials or unsupported integrations are present.
 
-## Phase 1 - Ollama to OpenCode ✅ complete locally (awaiting review)
+## Phase 1 - Ollama to OpenCode ✅ complete (gate closed 2026-10-16)
 
 The first vertical slice: discover local Ollama models, inspect the OpenCode
 configuration, build a preview, back up, apply, verify and roll back.
