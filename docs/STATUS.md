@@ -40,7 +40,7 @@ python -m ruff format --check .
 python -m mypy
   -> Success: no issues found in 35 source files
 python -m pytest --cov=modelbridge
-  -> 132 passed in 3.08s; coverage 94% (term report)
+  -> 133 passed in 2.96s; coverage 94% (term report)
 python -m pip_audit
   -> No known vulnerabilities found (exit 0; local "modelbridge" package skipped: not on PyPI, expected)
 python -m pip wheel --no-deps .
@@ -49,6 +49,8 @@ python -m pip wheel --no-deps .
   -> modelbridge 0.1.0
 .venv\Scripts\modelbridge.exe providers list
   -> No provider adapters are registered in this build. ...
+.venv\Scripts\modelbridge.exe status
+  -> paths resolve to %LOCALAPPDATA%\modelbridge (no author nesting); 0 adapters
 ```
 
 Integration tests run as part of the suite: `tests/integration/test_cli_entrypoint.py`

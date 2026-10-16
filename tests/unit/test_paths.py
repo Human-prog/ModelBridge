@@ -14,6 +14,12 @@ class TestResolvePaths:
         assert APP_NAME in str(paths.data_dir).lower()
         assert APP_NAME in str(paths.cache_dir).lower()
 
+    def test_application_name_is_not_duplicated_on_windows(self) -> None:
+        # platformdirs would nest appauthor/appname; paths.py passes
+        # appauthor=False so the final config directory is exactly the app name.
+        paths = resolve_paths(env={})
+        assert paths.config_dir.name.lower() == APP_NAME
+
     def test_environment_overrides_are_honoured(self, tmp_path: Path) -> None:
         paths = resolve_paths(
             env={
