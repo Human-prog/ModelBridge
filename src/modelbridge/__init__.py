@@ -6,12 +6,12 @@ connection profiles, and safe configuration transactions.
 Track B (security support): credential protection, redaction, build and release
 integrity, read-only system diagnostics.
 
-Phase 3 adds saved connection profiles, model-to-model switching, audit-log
-history and recorded-backup restore on top of the Phase 2 audited
-configuration transactions; see ``docs/PHASE_STATUS.md`` for the verified
+Phase 4 adds the durable model discovery registry (refresh from providers,
+per-model inspection, staleness handling) on top of the Phase 3 profiles,
+switching, history and rollback; see ``docs/PHASE_STATUS.md`` for the verified
 state of the repository.
 """
 
 from __future__ import annotations
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

@@ -1,10 +1,9 @@
 # Phase Status
 
-Last updated: 2026-10-16 (Phase 3 complete: connection profiles, model
-switching, operation history and recorded-backup rollback). Sources of truth:
-this file, `git log`, and the commands reproduced below. Anything not listed as
-verified here has not been tested. The plan itself is in
-[`ROADMAP.md`](ROADMAP.md).
+Last updated: 2026-10-16 (Phase 4 complete: durable model discovery registry).
+Sources of truth: this file, `git log`, and the commands reproduced below.
+Anything not listed as verified here has not been tested. The plan itself is
+in [`ROADMAP.md`](ROADMAP.md).
 
 ## Phase tracker
 
@@ -13,7 +12,8 @@ verified here has not been tested. The plan itself is in
 | 1 | Foundation and shared contracts | ✅ complete (2026-10-15) |
 | 2 | Ollama -> OpenCode vertical slice | ✅ complete, gate closed (2026-10-16) |
 | 3 | Connection profiles and switching | ✅ complete (2026-10-16) |
-| 4-20 | As listed in `ROADMAP.md` | not started |
+| 4 | Model discovery and capability registry | ✅ complete (2026-10-16) |
+| 5-20 | As listed in `ROADMAP.md` | not started |
 
 **Blockers:** none.
 
@@ -33,11 +33,19 @@ switch to `phi4-mini:latest` was reverted with `rollback`, the file returned to
 the exact pre-switch bytes, and `profile active` confirmed the restored state.
 Evidence commands are below.
 
+Phase 4 adds the durable discovery registry: `models refresh` discovers from
+the registered providers and merges results incrementally (a second refresh
+changes nothing but recency), `models stored` and `models show` inspect what
+is recorded - verbatim identifiers, facts, provenance, fingerprint, first/last
+seen, tri-state capabilities - and providers that cannot be reached (verified
+against a real connection refusal) or no longer list a model have its entries
+marked stale with the reason, never deleted.
+
 ## What works (verified)
 
 | Deliverable | State | Evidence |
 | --- | --- | --- |
-| Installable package (`pip install -e ".[dev]"`, version 0.3.0) | Works | Python 3.12.10 venv; `modelbridge --version` |
+| Installable package (`pip install -e ".[dev]"`, version 0.4.0) | Works | Python 3.12.10 venv; `modelbridge --version` |
 | CLI entry points (`modelbridge`, `python -m modelbridge`) | Work | Subprocess integration test; live commands below |
 | `status` | Works | Live: paths, schema versions, `1 provider(s) (ollama)`, `1 platform(s) (opencode)` |
 | `providers list` / `providers inspect ollama` | Work | Live: adapter card + `Health: reachable` against Ollama 0.35.1 |
@@ -60,8 +68,11 @@ Evidence commands are below.
 | Redacted audit log (JSONL, fsync per record) | Works | Live: 5 records; backups carry `backup_sha256`/`backup_size_bytes` for later verification; security tests prove write-time redaction |
 | Secret redaction | Implemented | Bearer/`sk-`/GitHub-token/URL-userinfo/query patterns; messages redacted at the adapter and engine boundaries (unit + security tests) |
 | Ollama provider adapter | Works live | Health, listing, per-model detail (`GET /`, `GET /api/tags`, `POST /api/show`) against Ollama 0.35.1 |
+| Model discovery registry (`models refresh/stored/show`) | Works live | Live: 4 models recorded from Ollama, second refresh 0 added / 0 updated / 4 unchanged; outage path verified against a real connection refusal |
+| Registry persistence + staleness | Works | Live + unit: atomic JSON document at `<config_dir>/models.json`, reopened state identical; outages/stale marking covered by unit tests and the live dead-endpoint test |
+| Corrupted registry detection | Works | Unit + CLI tests: load and refresh refuse a broken file naming its path and the documented rebuild (`models refresh`); nothing overwritten |
 | OpenCode platform adapter | Works live | detect/inspect/plan/validate/apply/verify/restore; merge preserved the real file's `$schema`; reports the selected model |
-| Documentation set | Updated | This file; `ROADMAP.md`; `docs/architecture/`; `docs/security/`; `docs/integrations/`; `SECURITY.md`; `CHANGELOG.md`; decision records 0001-0004 |
+| Documentation set | Updated | This file; `ROADMAP.md`; `docs/architecture/`; `docs/security/`; `docs/integrations/`; `SECURITY.md`; `CHANGELOG.md`; decision records 0001-0005 |
 
 ## Phase 3 evidence (run 2026-10-16, Windows 11, Python 3.12.10)
 
@@ -114,40 +125,75 @@ verification, a byte-identical restore through the engine, stale/active
 matching after hand edits, and a corrupted-backup restore that failed safely
 with no writes (`tests/integration/test_profiles_live.py`, 2 tests).
 
+## Phase 4 evidence (run 2026-10-16, Windows 11, Python 3.12.10)
+
+Live runs against the real machine (Ollama 0.35.1 at
+`http://127.0.0.1:11434`):
+
+```text
+python -m modelbridge models refresh
+  -> ollama: 4 added, 0 updated, 0 unchanged, 0 marked stale
+     Registry: 4 model(s) at %LOCALAPPDATA%\modelbridge\models.json
+python -m modelbridge models refresh        (immediately again)
+  -> ollama: 0 added, 0 updated, 4 unchanged, 0 marked stale
+     (incremental and idempotent: only last_seen advances)
+python -m modelbridge models stored
+  -> 4 recorded model(s) with size, parameters, tri-state Tools/Vision,
+     last-seen time and status (all "confirmed")
+python -m modelbridge models show phi4-mini:latest --provider ollama
+  -> full record: digest, modified at, source "ollama @ http://127.0.0.1:11434",
+     first/last seen, fingerprint, status "confirmed by the latest refresh",
+     all four protocol capabilities with states (streaming unknown,
+     tool_calling supported, structured_output unknown, vision unsupported),
+     and the provider attributes (family, context_length, quantization_level)
+```
+
+The live integration suite exercises the registry for real in isolated
+temporary directories (`tests/integration/test_registry_live.py`, 2 tests):
+an incremental idempotent refresh whose facts match the provider's current
+listing exactly (verbatim ids, sizes, digests, capability states; `UNKNOWN`
+capabilities preserved), the persisted document re-read by a fresh store
+instance, and the outage path against a **real connection refusal** (dead
+endpoint): every record was marked stale with the reason while facts and
+timestamps were untouched, and a later reachable refresh cleared the flags
+with `first_seen_at` preserved.
+
 ## Quality gates (run 2026-10-16, repository root)
 
 ```text
 .venv\Scripts\python.exe -m ruff check .          -> All checks passed!
-.venv\Scripts\python.exe -m ruff format --check . -> 86 files already formatted
-.venv\Scripts\python.exe -m mypy                  -> Success: no issues found in 63 source files
-.venv\Scripts\python.exe -m pytest                -> 411 passed, 2 skipped in 12.8s
+.venv\Scripts\python.exe -m ruff format --check . -> 94 files already formatted
+.venv\Scripts\python.exe -m mypy                  -> Success: no issues found in 69 source files
+.venv\Scripts\python.exe -m pytest                -> 464 passed, 2 skipped in 15.8s
                                                       (skips: POSIX-only permission-bit tests)
 .venv\Scripts\python.exe -m pytest --cov=modelbridge
                                                   -> 91% coverage (term report)
 .venv\Scripts\python.exe -m pip_audit             -> No known vulnerabilities found
                                                       (local "modelbridge" package skipped: not on PyPI)
 .venv\Scripts\python.exe -m pytest tests/integration
-                                                  -> 10 passed in 7.3s
+                                                  -> 12 passed
                                                      (2 CLI smoke; 4 live Ollama; 4 live OpenCode
-                                                      incl. profile switch + rollback)
+                                                      incl. profile switch + rollback; 2 live registry
+                                                      incl. the outage path)
 ```
 
 ## Test suite composition
 
-413 tests collected: 411 passed, 2 skipped (POSIX-only file-permission tests on
-Windows). Contract, unit, security and the packaging smoke test run anywhere;
-the live Ollama/OpenCode integration tests run for real on this machine and
-skip with an explicit reason when the local software is absent - a skip is
-never counted as evidence. Adapter HTTP behaviour is tested through
+466 tests collected: 464 passed, 2 skipped (POSIX-only file-permission tests
+on Windows). Contract, unit, security and the packaging smoke test run
+anywhere; the live Ollama/OpenCode integration tests run for real on this
+machine and skip with an explicit reason when the local software is absent -
+a skip is never counted as evidence. Adapter HTTP behaviour is tested through
 `httpx.MockTransport` and the OpenCode CLI is faked through an injected command
 runner, so the mocked suites exercise the real adapter code paths without
 sockets or processes.
 
 ## CI status
 
-Phase 3 head `db81eee` (pushed 2026-10-16; results read via the GitHub REST
-API using the machine's stored git credential - read-only, token never
-printed):
+Phase 4 push results are recorded in the follow-up commit that updates this
+section (same pattern as Phase 3). Phase 3 head `db81eee` (results read via
+the GitHub REST API using the machine's stored git credential - read-only,
+token never printed):
 
 ```text
 db81eee  CI        success  Lint and formatting; Type check (mypy strict);
@@ -230,8 +276,8 @@ finding; cannot recur).
 
 ## Next steps
 
-Phase 4 - model discovery and capability registry (`ROADMAP.md`): a
-provider-agnostic model registry with per-model capability facts sourced from
-providers, the confidence rules for unknown capabilities, and the CLI
-surfaces (`models search/show` or equivalent) that later routing phases build
-on.
+Phase 5 - OpenAI-compatible provider adapter (`ROADMAP.md`): connect local
+OpenAI-compatible servers (LM Studio, llama.cpp, vLLM, ...) through their
+documented `GET /v1/models` endpoints, with loopback-first policy, the same
+error taxonomy as the Ollama adapter, and a switch through OpenCode verified
+live where a local server is available.

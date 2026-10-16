@@ -124,7 +124,9 @@ class FakeProvider:
         *,
         health: ProviderHealth | None = None,
         model: ModelDescriptor | None = None,
+        models: Sequence[ModelDescriptor] | None = None,
         describe_error: Exception | None = None,
+        list_error: Exception | None = None,
     ) -> None:
         self._health = health if health is not None else make_health()
         self._model = (
@@ -132,7 +134,9 @@ class FakeProvider:
             if model is not None
             else make_model(provider_id=self.provider_id, model_id=MODEL_ID)
         )
+        self._models = list(models) if models is not None else None
         self._describe_error = describe_error
+        self._list_error = list_error
         self.calls: list[str] = []
 
     def discover(self) -> ProviderDescriptor:
@@ -145,6 +149,10 @@ class FakeProvider:
 
     def list_models(self) -> list[ModelDescriptor]:
         self.calls.append("list_models")
+        if self._list_error is not None:
+            raise self._list_error
+        if self._models is not None:
+            return list(self._models)
         return [self._model]
 
     def describe_model(self, model_id: str) -> ModelDescriptor:

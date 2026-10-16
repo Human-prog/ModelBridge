@@ -6,6 +6,31 @@ All notable changes to ModelBridge are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-10-16
+
+### Added
+
+- Durable model discovery registry (`core/models.py`, contract
+  `contracts/model_v1.py`, stored at `<config_dir>/models.json`,
+  decision 0005): provider-agnostic records with verbatim model ids,
+  discovered facts, provenance (`source`), a fact fingerprint, first/last-seen
+  timestamps and staleness (reason included). Refresh is incremental and
+  idempotent; provider outages and vanished models mark entries stale without
+  deleting them; capability knowledge stays tri-state with `UNKNOWN`
+  preserved; a corrupted registry is detected with the documented rebuild path
+  (move the file away, refresh again).
+- CLI: `models refresh` (all registered providers or a selection; per-provider
+  counts; nonzero exit when every provider fails), `models stored`, and
+  `models show <model-id> --provider <id>` with full provenance, tri-state
+  capabilities and the staleness reason.
+- `AppPaths.models_path`, `ModelRegistryError`; contract, unit, CLI and live
+  Ollama integration tests for the registry.
+
+### Changed
+
+- `status` reports the model contract schema and the Phase 4 capability.
+- No new runtime dependencies in Phase 4.
+
 ## [0.3.0] - 2026-10-16
 
 ### Added

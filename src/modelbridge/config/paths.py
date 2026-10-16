@@ -13,8 +13,8 @@ duplicated in the path on Windows (``%LOCALAPPDATA%\\modelbridge`` rather than
 ``%LOCALAPPDATA%\\modelbridge\\modelbridge``).  On Windows and macOS the
 platform convention is that configuration and data share one base directory;
 ModelBridge keeps its state separated through its own child names
-(``profiles.json`` in the config directory, ``backups/`` and ``audit/`` in the
-data directory), so a shared base is not a collision.
+(``profiles.json`` and ``models.json`` in the config directory, ``backups/``
+and ``audit/`` in the data directory), so a shared base is not a collision.
 
 Directories are only *resolved* here, never created implicitly.  Components that
 need to write state create directories at the moment of an approved operation.
@@ -54,6 +54,11 @@ class AppPaths:
     def profiles_path(self) -> Path:
         """Connection profile store (Phase 3)."""
         return self.config_dir / "profiles.json"
+
+    @property
+    def models_path(self) -> Path:
+        """Model discovery registry (Phase 4)."""
+        return self.config_dir / "models.json"
 
 
 def resolve_paths(env: Mapping[str, str] | None = None) -> AppPaths:

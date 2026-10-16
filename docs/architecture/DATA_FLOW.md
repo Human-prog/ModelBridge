@@ -115,7 +115,34 @@ instead of guessing. Profiles carry no credential values, only
 `credential_ref` references, and the redaction layer still guards every
 log/error/serialization path.
 
-## 5. Credentials (Phase 8 target state)
+## 5. Model discovery registry (Phase 4)
+
+```
+CLI models refresh --> ModelRegistry.refresh(adapters)
+                            |            |
+                 ProviderAdapter       models.json (atomic write)
+                 health_check -> /     (one versioned document)
+                 list_models  -> /api/tags (+ /api/show facts)
+                            |
+                 merge by (provider_id, model_id):
+                 add / update (fingerprint changed) / confirm (last seen)
+                            |
+                 unreachable provider or vanished model:
+                 mark stale with the reason - never delete
+                            |
+                 CLI models stored / models show
+                 (tri-state capabilities, staleness, provenance)
+```
+
+Trust boundaries: provider listings are untrusted data parsed into strict
+contract models before they reach the registry; model identifiers are stored
+verbatim and are never used to build paths or commands. The registry file
+itself is user-editable input on the next read - a corrupt file is reported
+with the documented rebuild path instead of being trusted or silently reset.
+A refresh never deletes entries and never invents capability states: what the
+provider does not report stays `unknown`.
+
+## 6. Credentials (Phase 8 target state)
 
 ```
 ConnectionProfile.credential_ref  (opaque id, safe to serialize/commit)
@@ -135,11 +162,12 @@ request. They are never written to profiles, backups, previews, audit records
 or command output. Phases 1-2 ship the redaction layer, the redacted audit log
 and the reference-only profile schema; no credential values exist anywhere yet.
 
-## 6. What is persisted, and where
+## 7. What is persisted, and where
 
 | Data | Location | Contents |
 | --- | --- | --- |
 | Profiles (Phase 3) | `<config_dir>/profiles.json` | One versioned document; no secret values, credential references only |
+| Model registry (Phase 4) | `<config_dir>/models.json` | One versioned document; discovered facts, provenance, fingerprint, first/last seen, staleness |
 | Backups (Phases 2-3) | `<data_dir>/backups/` | Verbatim copies of platform config files + fingerprint metadata (SHA-256, size, timestamp) |
 | Audit log (Phases 2-3) | `<data_dir>/audit/operations.jsonl` | Redacted operation records; since Phase 3 also the backup SHA-256/size used to verify a restore |
 | Credentials (Phase 8) | OS-native vault | Values, never files managed by ModelBridge |
@@ -147,7 +175,7 @@ and the reference-only profile schema; no credential values exist anywhere yet.
 Directories are resolved via `config/paths.py` and are only created when an
 approved operation needs them.
 
-## 7. Network exposure
+## 8. Network exposure
 
 - Outbound only: provider HTTP APIs via explicit, timeout-bounded clients.
 - No listening sockets in the CLI. The unified local API (Phase 9) binds

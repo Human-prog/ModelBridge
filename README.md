@@ -11,15 +11,17 @@ preview the exact change, approve it, and let ModelBridge apply, verify and -
 if anything fails - roll it back. The roadmap extends this into task routing
 and a unified local API for connected applications.
 
-## Current state: foundation, the Ollama → OpenCode slice, and profile-based switching are complete (Phases 1-3 of the roadmap)
+## Current state: foundation, switching and discovery are complete (Phases 1-4 of the roadmap)
 
-ModelBridge switches models for real: it discovers local Ollama models,
-stores named connection profiles, previews and applies minimal changes to the
-OpenCode configuration with a backup, verifies results through
-`opencode models` (`live_connection` depth), records a redacted audit history,
-detects configurations that no longer match any saved profile, and restores
-recorded backups byte-for-byte after verifying their SHA-256. Evidence with
-exact commands is in [`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md).
+ModelBridge switches models for real: it discovers local Ollama models into a
+durable registry, stores named connection profiles, previews and applies
+minimal changes to the OpenCode configuration with a backup, verifies results
+through `opencode models` (`live_connection` depth), records a redacted audit
+history, detects configurations that no longer match any saved profile,
+restores recorded backups byte-for-byte after verifying their SHA-256, and
+keeps discovered model knowledge across refreshes (stale entries are marked,
+never deleted; unknown capabilities stay unknown). Evidence with exact
+commands is in [`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md).
 
 | Capability | State |
 | --- | --- |
@@ -32,6 +34,7 @@ exact commands is in [`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md).
 | Transactional `switch` (dry-run, approval, backup, verify, rollback, audit) | Working, verified live |
 | Secret redaction + redacted audit log | Implemented, security-tested |
 | Named profiles, `switch --profile`, active-profile detection, history, rollback | Working, verified live (Phase 3) |
+| Durable model discovery registry (`models refresh` / `stored` / `show`) | Working, verified live (Phase 4) |
 | Routing engine, unified local API | **Not implemented - Phases 9-11** |
 | Credential vault (SecureCore) | **Not implemented - Phase 8** |
 | Dashboard, GitHub integration | **Not implemented - Phases 18-19** |
@@ -75,6 +78,9 @@ modelbridge switch --profile ollama/qwen2.5-coder:7b
 modelbridge history
 modelbridge rollback --list
 modelbridge rollback --backup <backup-id>
+modelbridge models refresh
+modelbridge models stored
+modelbridge models show qwen2.5-coder:7b --provider ollama
 ```
 
 `switch` is a transaction: it previews the exact change, asks for approval,
@@ -106,7 +112,7 @@ actions, plus dependency auditing and secret scanning.
 | Path | Contents |
 | --- | --- |
 | `src/modelbridge/contracts/` | Versioned schemas shared by core and adapters |
-| `src/modelbridge/core/` | Registries, compatibility engine, transaction engine, profile store, error hierarchy |
+| `src/modelbridge/core/` | Registries, compatibility engine, transaction engine, profile store, model registry, error hierarchy |
 | `src/modelbridge/providers/`, `platforms/` | Adapter protocols + the Ollama and OpenCode adapters |
 | `src/modelbridge/security/` | Redaction + audit log; credential vault (Phase 8) and posture checks (Phase 15) later |
 | `docs/` | Roadmap, phase status, architecture, security, integrations, decisions |

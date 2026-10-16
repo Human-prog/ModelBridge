@@ -21,5 +21,8 @@ full switch transaction against a temporary `OPENCODE_CONFIG_DIR` - the user's
 global configuration is never touched). Phase 3 added `test_profiles_live.py`:
 two real models switched through saved profiles with live verification, a
 byte-identical restore through the transaction engine, stale/active matching
-after hand edits, and a corrupted backup that fails safely. All of these skip
-with an explicit reason when their dependency is missing.
+after hand edits, and a corrupted backup that fails safely. Phase 4 added
+`test_registry_live.py`: an incremental, idempotent refresh against the real
+Ollama server with verbatim facts, preserved `UNKNOWN` capabilities and a
+persisted, reopened registry. All of these skip with an explicit reason when
+their dependency is missing.

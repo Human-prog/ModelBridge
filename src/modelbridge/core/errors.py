@@ -124,3 +124,12 @@ class DuplicateProfileError(ModelBridgeError):
     def __init__(self, name: str) -> None:
         self.name = name
         super().__init__(f"a profile named {name!r} already exists; use --force to replace it")
+
+
+class ModelRegistryError(ModelBridgeError):
+    """The model discovery registry is unreadable, corrupt or cannot be written.
+
+    A broken registry is reported, never silently reset or overwritten; the
+    documented rebuild path is to move the file away and refresh from live
+    providers (see ``docs/ROADMAP.md``, Phase 4).
+    """

@@ -115,7 +115,7 @@ Acceptance criteria:
 Status: ✅ complete (2026-10-16). Evidence:
 [`PHASE_STATUS.md`](PHASE_STATUS.md); version 0.3.0.
 
-## Phase 4 - Model discovery and capability registry
+## Phase 4 - Model discovery and capability registry ✅ complete (2026-10-16)
 
 Goal: a persistent, provider-agnostic registry of discovered models and their
 capabilities (the platform's model discovery and capability tracking).
@@ -127,14 +127,17 @@ staleness handling.
 
 Acceptance criteria:
 
-- [ ] The registry persists and reloads; refresh is idempotent and
+- [x] The registry persists and reloads; refresh is idempotent and
       incremental.
-- [ ] Absence of capability data remains `UNKNOWN` - never inferred either
+- [x] Absence of capability data remains `UNKNOWN` - never inferred either
       way.
-- [ ] A provider outage marks entries stale without deleting them.
-- [ ] A corrupted registry is detected and rebuildable (documented path);
+- [x] A provider outage marks entries stale without deleting them.
+- [x] A corrupted registry is detected and rebuildable (documented path);
       tests cover detection.
-- [ ] Live refresh against real Ollama recorded in `PHASE_STATUS.md`.
+- [x] Live refresh against real Ollama recorded in `PHASE_STATUS.md`.
+
+Status: ✅ complete (2026-10-16). Evidence:
+[`PHASE_STATUS.md`](PHASE_STATUS.md); version 0.4.0.
 
 ## Phase 5 - OpenAI-compatible provider adapter
 

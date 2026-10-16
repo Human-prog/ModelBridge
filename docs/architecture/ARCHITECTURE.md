@@ -35,6 +35,11 @@ discover providers -> discover models -> choose model + platform
   (`<config_dir>/profiles.json`; decision 0004). Safe to serialize, never
   containing secrets; the CLI resolves names to profiles and the transaction
   engine plans against them.
+- **Model registry** (`core/models.py`, Phase 4): durable, provider-agnostic
+  record of discovered models - verbatim identifiers, discovered facts,
+  provenance, fingerprint, first/last seen, staleness - persisted as one
+  versioned JSON document (`<config_dir>/models.json`; decision 0005).
+  Written only by refreshes; read by inspection and, later, routing/selection.
 
 ### Track B - Security and integrity (supporting)
 
@@ -68,6 +73,7 @@ OS access.
         +------------------+-------------------+
         |                  |                   |
   Profile Manager   Compatibility Engine   Diagnostics
+  Model Registry
         |                  |                   |
         +------------------+-------------------+
                            |
@@ -140,8 +146,9 @@ modelbridge/
 │   ├── cli.py                Typer CLI
 │   ├── config/paths.py       per-user application directories
 │   ├── contracts/            versioned schemas (provider, platform, profile,
-│   │                         operation, compatibility) - see ADR-0001
-│   ├── core/                 errors, registries, compatibility engine, transaction engine, profile store
+│   │                         model, operation, compatibility) - see ADR-0001
+│   ├── core/                 errors, registries, compatibility engine, transaction engine,
+│   │                         profile store, model registry
 │   ├── providers/            provider protocol + Ollama adapter
 │   ├── platforms/            platform protocol + OpenCode adapter
 │   ├── security/             redaction, audit log; SecureCore/CodeShield/KernelGuard later
