@@ -13,7 +13,7 @@ defined points. The protocol is defined in
 
 | Adapter | Platform ID | Configuration mechanism | Since |
 | --- | --- | --- | --- |
-| OpenCode | `opencode` | JSON file | Phase 1 |
+| OpenCode | `opencode` | JSON file | Phase 2 |
 
 ## OpenCode
 
@@ -97,7 +97,7 @@ Missing installations are data, never exceptions.
 
 Verifies the backup's SHA-256 before writing it back; a corrupted or missing
 backup is refused with `user_action_required=true`. Used by the engine's
-rollback bookkeeping and, from Phase 2, by user-facing restore commands.
+rollback bookkeeping and, from Phase 3, by user-facing restore commands.
 
 ### Known limitations
 
@@ -105,7 +105,7 @@ rollback bookkeeping and, from Phase 2, by user-facing restore commands.
   preview);
 - `OPENCODE_CONFIG` (extra merged file) is not edited;
 - the provider implementation is fixed to `@ai-sdk/openai-compatible`;
-- hosted-API providers are excluded until Phase 5 credential handling
+- hosted-API providers are excluded until Phase 8 credential handling
   (`accepted_provider_types` = `{local_server, openai_compatible}`);
 - capability requirements are not declared by OpenCode itself
   (`required_model_capabilities` is empty; per-profile `--require` flags are

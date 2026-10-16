@@ -6,7 +6,7 @@ output, audit records, and future API responses consistent, and makes redaction
 guarantees reviewable in one place.
 
 Phases mirror the configuration transaction defined in
-``docs/CONFIGURATION_CHANGE_POLICY.md``; ``phase_reached`` records how far an
+``docs/security/CONFIGURATION_CHANGE_POLICY.md``; ``phase_reached`` records how far an
 operation progressed before it stopped.
 """
 
@@ -118,7 +118,7 @@ class BackupReference(_ContractModel):
     """Pointer to an immutable backup of a configuration file.
 
     Backups are never deleted silently; retention policy is documented in
-    ``docs/CONFIGURATION_CHANGE_POLICY.md``.
+    ``docs/security/CONFIGURATION_CHANGE_POLICY.md``.
     """
 
     backup_id: str = Field(min_length=1, max_length=64)

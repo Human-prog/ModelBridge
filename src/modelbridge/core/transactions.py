@@ -1,7 +1,7 @@
 """Configuration transaction engine.
 
 The engine orchestrates the transaction defined in
-``docs/CONFIGURATION_CHANGE_POLICY.md`` around a platform adapter:
+``docs/security/CONFIGURATION_CHANGE_POLICY.md`` around a platform adapter:
 
 1. detect the platform;
 2. check provider health and evaluate compatibility (refuse anything that is

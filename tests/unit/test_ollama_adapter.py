@@ -1,7 +1,7 @@
 """Unit tests for the Ollama provider adapter.
 
 All HTTP traffic goes through ``httpx.MockTransport``; payloads mirror the real
-Ollama 0.35.1 responses captured during Phase 1 development (trimmed, with
+Ollama 0.35.1 responses captured during Phase 2 development (trimmed, with
 timestamps that exercise the 7-digit fractional-second format Ollama emits).
 """
 

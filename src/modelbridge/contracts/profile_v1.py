@@ -35,7 +35,7 @@ class _ContractModel(BaseModel):
 class ConnectionProfile(_ContractModel):
     """A named, replayable provider/model/platform connection.
 
-    ``credential_ref`` is an opaque identifier resolved by SecureCore (Phase 5);
+    ``credential_ref`` is an opaque identifier resolved by SecureCore (Phase 8);
     values that look like raw secrets are rejected at validation time.
     ``required_capabilities`` lists capabilities the user demands from the
     model; the compatibility engine treats unsupported ones as blocking and

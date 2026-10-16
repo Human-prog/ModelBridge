@@ -25,7 +25,7 @@ The transaction engine proceeds only for `verified_compatible` and
 
 | Platform | `local_server` | `openai_compatible` | `hosted_api` |
 | --- | --- | --- | --- |
-| opencode | yes | yes | no (excluded until Phase 5 credential handling) |
+| opencode | yes | yes | no (excluded until Phase 8 credential handling) |
 
 ## Evaluated combinations (2026-10-15, Windows 11)
 
@@ -55,9 +55,9 @@ Notes:
 
 | Combination | Why |
 | --- | --- |
-| Ollama x any other platform | no other platform adapter exists yet (OpenClaw: Phase 3, Cursor: Phase 4) |
-| Generic OpenAI-compatible servers | adapter not implemented yet (Phase 1 registry contains Ollama only) |
-| Hosted APIs | credentials arrive with SecureCore (Phase 5) |
+| Ollama x any other platform | no other platform adapter exists yet (OpenClaw: Phase 6, Cursor: Phase 7) |
+| Generic OpenAI-compatible servers | adapter not implemented yet (registry currently contains Ollama only; planned Phase 5) |
+| Hosted APIs | credentials arrive with SecureCore (Phase 8) |
 | Ollama models other than the four above | not yet run on the verification machine |
 
 ## Re-verifying

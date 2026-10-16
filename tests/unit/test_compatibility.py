@@ -1,4 +1,4 @@
-"""Unit tests for the Phase 0 compatibility engine.
+"""Unit tests for the Phase 1 compatibility engine.
 
 Each test pins one documented rule so regressions are visible immediately.
 """

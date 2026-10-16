@@ -39,7 +39,7 @@ python -m venv .venv
 - CI runs unit, contract, security and self-contained integration tests.
 - Real integrations (a live Ollama server, an installed OpenCode/OpenClaw
   configuration) run locally and explicitly; their results are recorded in
-  `docs/STATUS.md` with commands and observed output.
+  `docs/PHASE_STATUS.md` with commands and observed output.
 - Paid cloud APIs are never required for CI.
 
 ## Live integration tests
@@ -59,7 +59,7 @@ Run them explicitly with:
 ```
 
 A skipped live test is reported and never counts as evidence; live results are
-recorded with commands and observed output in `docs/STATUS.md`.
+recorded with commands and observed output in `docs/PHASE_STATUS.md`.
 
 ## Coverage
 

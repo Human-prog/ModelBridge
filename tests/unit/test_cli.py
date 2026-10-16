@@ -30,7 +30,7 @@ class TestStatus:
 
     def test_status_is_honest_about_pending_phases(self) -> None:
         result = runner.invoke(app, ["status"])
-        assert "Phase 2" in result.stdout
+        assert "Phase 3" in result.stdout
 
 
 class TestProviderCommands:

@@ -12,7 +12,7 @@ Design rules encoded by this contract:
 * Configuration operations distinguish read-only inspection from file
   modification, and every planned modification declares the paths it touches.
 * Existing, unrelated configuration is preserved by policy; see
-  ``docs/CONFIGURATION_CHANGE_POLICY.md``.
+  ``docs/security/CONFIGURATION_CHANGE_POLICY.md``.
 
 Versioning policy: see ``contracts/README.md``.
 """

@@ -1,7 +1,7 @@
 # Configuration Change Policy
 
 This policy is normative for every ModelBridge component that modifies a user's
-platform configuration. It is enforced by `core/transactions.py` (Phase 1);
+platform configuration. It is enforced by `core/transactions.py` (Phase 2);
 it also binds adapters and reviewers.
 
 ## The transaction
@@ -73,7 +73,7 @@ operation type, provider/platform/model ids, approval decision, backup
 reference, verification outcome, rollback outcome, and a redacted error
 category. Never recorded: API keys, passwords, bearer tokens, private keys,
 raw authorization headers, secret-bearing URLs, full prompts, or unrelated user
-data. The writer (Phase 1) never deletes records; retention is user-visible
+data. The writer (Phase 2) never deletes records; retention is user-visible
 (the file is plain JSONL).
 
 ## Manual steps

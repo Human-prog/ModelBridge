@@ -4,7 +4,7 @@
 
 <!-- What does this change do, and which phase does it belong to? -->
 
-## Definition of done (see docs/STATUS.md for phase context)
+## Definition of done (see docs/PHASE_STATUS.md for phase context)
 
 - [ ] Purpose documented (code docstrings and/or docs/)
 - [ ] Contracts / error behaviour defined or explicitly unaffected
@@ -14,7 +14,7 @@
 - [ ] `ruff check .`, `ruff format --check .`, `mypy`, `pytest` all pass locally
 - [ ] Documentation reflects actual, verified behaviour
 - [ ] No secrets, tokens or private keys anywhere in the diff
-- [ ] Configuration-changing code follows docs/CONFIGURATION_CHANGE_POLICY.md
+- [ ] Configuration-changing code follows docs/security/CONFIGURATION_CHANGE_POLICY.md
 - [ ] Report states exactly what was tested (mocked vs real)
 
 ## Verification evidence

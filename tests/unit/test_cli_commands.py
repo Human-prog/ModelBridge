@@ -1,4 +1,4 @@
-"""CLI tests for the Phase 1 commands.
+"""CLI tests for the command surface: providers, models, platforms, compatibility and switch.
 
 Registries, application paths and adapters are injected through monkeypatching,
 so no real Ollama server, OpenCode installation or user configuration is

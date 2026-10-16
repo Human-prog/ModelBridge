@@ -1,6 +1,6 @@
 """ModelBridge command-line interface.
 
-Phase 1 surface:
+Phase 2 surface:
 
 * ``status`` - verified build state, paths, registered adapters;
 * ``providers list`` / ``providers inspect ID`` - adapter card and live health;
@@ -12,8 +12,8 @@ Phase 1 surface:
   backup, apply, validate, verify, rollback) with ``--dry-run``.
 
 Commands are never stubbed out to look complete; anything not implemented in
-this build is absent from the command list (see ``docs/PHASES.md``).  Named
-connection profiles arrive with Phase 2.
+this build is absent from the command list (see ``docs/ROADMAP.md``).  Named
+connection profiles arrive with Phase 3.
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ app = typer.Typer(
     name="modelbridge",
     help=(
         "Local-first model provider connection and switching for AI development tools. "
-        "Phase 1 connects local Ollama models to OpenCode through audited configuration "
+        "Phase 2 connects local Ollama models to OpenCode through audited configuration "
         "transactions (preview, backup, apply, verify, rollback). "
         "Run 'modelbridge status' for the verified state of this build."
     ),
@@ -190,7 +190,7 @@ def status() -> None:
         "Capabilities: provider discovery and model listing (ollama); platform "
         "detection, compatibility checks and configuration transactions with "
         "preview/backup/rollback/redacted audit (opencode). Connection profiles, "
-        "operation history and manual restore arrive with Phase 2."
+        "operation history and manual restore arrive with Phase 3."
     )
 
 

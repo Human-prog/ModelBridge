@@ -1,6 +1,6 @@
 """Compatibility evaluation between a provider, a model and a destination platform.
 
-This is the Phase 0 evaluation core.  It works purely on declared contract data
+This is the Phase 1 evaluation core.  It works purely on declared contract data
 (descriptors, health, profile) and performs no I/O; adapters supply the facts.
 
 Evaluation rules (v1), in the order they are checked:

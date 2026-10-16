@@ -1,7 +1,7 @@
 """Ollama provider adapter (local models through the documented HTTP API).
 
 Endpoints used (verified against the Ollama API documentation and against a
-live Ollama 0.35.1 instance during Phase 1 development):
+live Ollama 0.35.1 instance during Phase 2 development):
 
 * ``GET /``            - liveness check; responds ``Ollama is running``.
 * ``GET /api/tags``    - installed models with ``name``, ``size``, ``digest``,
@@ -9,7 +9,7 @@ live Ollama 0.35.1 instance during Phase 1 development):
   ``capabilities`` array such as ``["completion", "tools"]``.
 * ``POST /api/show``   - metadata for one model, including ``capabilities``.
 
-Capability mapping (documented in ``docs/PROVIDER_ADAPTERS.md``):
+Capability mapping (documented in ``docs/integrations/PROVIDER_ADAPTERS.md``):
 
 * ``"tools"``  -> :attr:`ModelCapability.TOOL_CALLING`
 * ``"vision"`` -> :attr:`ModelCapability.VISION`

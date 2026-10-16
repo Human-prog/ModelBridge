@@ -12,10 +12,10 @@ depend on the environment.
 - Mocked HTTP responses belong in `tests/unit/`; anything in this directory
   exercises a real process, socket or file.
 - CI runs only the tests that need no external services. Real integrations are
-  run locally and their results recorded in `docs/STATUS.md`.
+  run locally and their results recorded in `docs/PHASE_STATUS.md`.
 
-Phase 0 shipped `test_cli_entrypoint.py`, which runs the installed package as a
-real subprocess. Phase 1 adds `test_ollama_live.py` (a real Ollama server) and
+Phase 1 shipped `test_cli_entrypoint.py`, which runs the installed package as a
+real subprocess. Phase 2 added `test_ollama_live.py` (a real Ollama server) and
 `test_opencode_live.py` (the real `opencode` binary plus Ollama, completing a
 full switch transaction against a temporary `OPENCODE_CONFIG_DIR` - the user's
 global configuration is never touched). Both skip with an explicit reason when

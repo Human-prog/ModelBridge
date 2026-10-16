@@ -1,9 +1,9 @@
 # ModelBridge Threat Model
 
 Scope: the ModelBridge CLI, its configuration transactions, credential
-handling, and the provider/platform adapters. The desktop UI (Phase 10),
-GitHub account integration (Phase 6) and KernelGuard (Phase 9) add surfaces
-that will be threat-modelled in their phases.
+handling, and the provider/platform adapters. The dashboard (Phase 18),
+GitHub account integration (Phase 19) and KernelGuard posture checks
+(Phase 15) add surfaces that will be threat-modelled in their phases.
 
 ## Assets
 
@@ -46,7 +46,7 @@ defend against a compromised operating system or hostile local administrators.
   credential patterns.
 - Health messages, diagnostics, preview lines and audit records are redacted at
   the boundary where they are produced.
-- Phase 5 moves credential storage to OS-native vaults behind an abstraction;
+- Phase 8 moves credential storage to OS-native vaults behind an abstraction;
   until then, adapters must not persist secrets at all.
 
 ### T2 - Credentials embedded in endpoint URLs
@@ -65,7 +65,7 @@ defend against a compromised operating system or hostile local administrators.
 ### T4 - Destructive or partial configuration changes
 
 - All changes follow the configuration transaction policy
-  (`docs/CONFIGURATION_CHANGE_POLICY.md`): dry-run preview, explicit approval,
+  (`docs/security/CONFIGURATION_CHANGE_POLICY.md`): dry-run preview, explicit approval,
   backup with SHA-256 fingerprint, minimal edit, atomic replacement, post-write
   validation, live verification where supported, rollback on failure.
 - Plans declare `affected_paths`; nothing outside that set may be touched.
@@ -74,13 +74,13 @@ defend against a compromised operating system or hostile local administrators.
 ### T5 - Concurrent modification clobbering user changes
 
 - The transaction records the config file hash at preview time and re-checks it
-  immediately before applying; a mismatch aborts without writing (Phase 1
+  immediately before applying; a mismatch aborts without writing (Phase 2
   implements the check; the contract reserves the field).
 
 ### T6 - Unsafe file paths from configuration or provider data
 
 - Paths derived from configuration or model output are resolved and required to
-  stay within expected directories before any read/write (Phase 1+).
+  stay within expected directories before any read/write (Phase 2+).
 - Unsafe-path rejection tests are required in `tests/security/` as each
   filesystem-touching component lands.
 
@@ -107,8 +107,8 @@ defend against a compromised operating system or hostile local administrators.
 - No operation requires elevated privileges. If an adapter cannot work within
   user permissions, it reports `user_action_required` and the exact manual
   steps instead of attempting workarounds.
-- KernelGuard (Phase 9) is read-only and never changes firmware, driver-signing
-  or OS security settings.
+- KernelGuard (Phase 15) is read-only and never changes firmware,
+  driver-signing or OS security settings.
 
 ### T10 - Supply chain compromise
 
@@ -116,7 +116,7 @@ defend against a compromised operating system or hostile local administrators.
 - Dependencies are audited in CI with pip-audit; new dependencies require
   justification (capability, why stdlib is insufficient, security and
   maintenance implications, how they are tested).
-- Phase 8 adds release artifact checksums, manifests and signature
+- Phase 20 adds release artifact checksums, manifests and signature
   verification; signing keys live outside the repository.
 
 ### T11 - False confidence (a change "succeeds" but the platform cannot use the model)
@@ -139,8 +139,8 @@ defend against a compromised operating system or hostile local administrators.
   physical access.
 - Malware detection; KernelGuard reports posture, it does not certify a system
   as clean.
-- Network exposure: the CLI opens no listening sockets; any future API
-  (Phase 10) requires authentication, validation and explicit opt-in.
+- Network exposure: the CLI opens no listening sockets; the unified API
+  (Phase 9) requires authentication, validation and explicit opt-in.
 
 ## Review triggers
 

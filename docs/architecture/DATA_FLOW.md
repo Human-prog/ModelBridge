@@ -34,7 +34,7 @@ ProviderDescriptor + ModelDescriptor + PlatformDescriptor
 Pure function: no filesystem, no network, no secrets. The assessment is
 serializable and shows up in CLI output and audit records.
 
-## 3. Configuration transaction (Phase 1)
+## 3. Configuration transaction (Phase 2)
 
 ```
 profile -----> PlatformAdapter.plan_configuration() --> ConfigurationPlan
@@ -69,7 +69,7 @@ Trust boundaries:
 - The audit log receives identifiers and categories only - never credential
   material, prompts or response bodies.
 
-## 4. Credentials (Phase 5 target state)
+## 4. Credentials (Phase 8 target state)
 
 ```
 ConnectionProfile.credential_ref  (opaque id, safe to serialize/commit)
@@ -86,17 +86,17 @@ Redaction layer guards every log/exception/serialization path
 
 Credentials exist in process memory only for the duration of one approved
 request. They are never written to profiles, backups, previews, audit records
-or command output. Phases 0-1 ship the redaction layer, the redacted audit log
+or command output. Phases 1-2 ship the redaction layer, the redacted audit log
 and the reference-only profile schema; no credential values exist anywhere yet.
 
 ## 5. What is persisted, and where
 
 | Data | Location | Contents |
 | --- | --- | --- |
-| Profiles (Phase 2) | `<config_dir>/profiles.json` | No secret values; credential references only |
-| Backups (Phase 1) | `<data_dir>/backups/` | Verbatim copies of platform config files + fingerprint metadata |
-| Audit log (Phase 1) | `<data_dir>/audit/operations.jsonl` | Redacted operation records |
-| Credentials (Phase 5) | OS-native vault | Values, never files managed by ModelBridge |
+| Profiles (Phase 3) | `<config_dir>/profiles.json` | No secret values; credential references only |
+| Backups (Phase 2) | `<data_dir>/backups/` | Verbatim copies of platform config files + fingerprint metadata |
+| Audit log (Phase 2) | `<data_dir>/audit/operations.jsonl` | Redacted operation records |
+| Credentials (Phase 8) | OS-native vault | Values, never files managed by ModelBridge |
 
 Directories are resolved via `config/paths.py` and are only created when an
 approved operation needs them.
@@ -104,6 +104,6 @@ approved operation needs them.
 ## 6. Network exposure
 
 - Outbound only: provider HTTP APIs via explicit, timeout-bounded clients.
-- No listening sockets in the CLI. Any future local API (Phase 10) requires
-  documented authentication, authorization, validation and opt-in before it is
-  built.
+- No listening sockets in the CLI. The unified local API (Phase 9) binds
+  loopback by default and requires documented authentication, authorization,
+  validation and explicit opt-in before any non-loopback binding.

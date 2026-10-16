@@ -5,27 +5,31 @@ before changing anything.
 
 ## Read order before acting
 
-1. `MODELBRIDGE_MASTER_PROMPT.md` - the authoritative requirements.
-2. `docs/PHASES.md` - where the project is and what the current phase requires.
-3. `docs/STATUS.md` - verified state; trust this over any assumption.
-4. `docs/ARCHITECTURE.md`, `docs/THREAT_MODEL.md`,
-   `docs/CONFIGURATION_CHANGE_POLICY.md` - design and safety rules.
+1. `docs/ROADMAP.md` - the authoritative 20-phase plan and per-phase
+   acceptance criteria; the mission summary is at its top.
+2. `docs/PHASE_STATUS.md` - verified state; trust this over any assumption.
+3. `docs/architecture/` (`ARCHITECTURE.md`, `DATA_FLOW.md`) and
+   `docs/security/` (`THREAT_MODEL.md`, `CONFIGURATION_CHANGE_POLICY.md`) -
+   design and safety rules. (`MODELBRIDGE_MASTER_PROMPT.md` is kept for
+   history; it used the original numbering.)
+4. `docs/integrations/` - registered adapters and verified compatibility.
 5. The actual file tree, `git status`, and recent commits - inspect before
    modifying. Preserve working code.
 
 ## Non-negotiable rules
 
-- **The mission is model connection/switching.** Do not build features that
-  distract from it (dashboards, chat, obfuscation, crypto suites, UI polish).
-  Security and GitHub work must directly support the switching engine.
+- **Follow the roadmap in order.** The mission is local-first model
+  connection, routing and orchestration across providers and platforms (see
+  `docs/ROADMAP.md`). Build the core routing and security foundations before
+  the dashboard or broad integrations; one phase at a time, no skipping.
 - **Never claim what was not tested.** Mocked tests are not integrations;
   written config files are not working connections; green CI is not proof that
-  a platform works. `docs/STATUS.md` must stay honest.
+  a platform works. `docs/PHASE_STATUS.md` must stay honest.
 - **Never commit secrets.** No API keys, tokens, private keys or `.env` files.
   Profiles carry `credential_ref` values only.
 - **Configuration changes are transactions.** Follow
-  `docs/CONFIGURATION_CHANGE_POLICY.md`: dry-run first, approval, backup,
-  minimal change, validate, verify, rollback, redacted audit.
+  `docs/security/CONFIGURATION_CHANGE_POLICY.md`: dry-run first, approval,
+  backup, minimal change, validate, verify, rollback, redacted audit.
 - **No invented interfaces.** Do not guess configuration fields, commands or
   URL paths for a platform or provider. Verify against current documentation
   and a real installation; if unverifiable, report `unknown`/`manual`.
@@ -67,7 +71,7 @@ before changing anything.
   never used to build paths or commands.
 - Capability absence of knowledge is `UNKNOWN`, never inferred as
   supported/unsupported.
-- New dependencies require written justification (see `docs/SECURITY.md`).
+- New dependencies require written justification (see `SECURITY.md`).
 
 ## Definition of done
 

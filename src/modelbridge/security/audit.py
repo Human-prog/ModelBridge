@@ -2,7 +2,7 @@
 
 Every meaningful operation (preview, apply, verify, rollback) appends one JSON
 Line to ``<data_dir>/audit/operations.jsonl`` (see
-``docs/CONFIGURATION_CHANGE_POLICY.md``).  Records contain identifiers, phases,
+``docs/security/CONFIGURATION_CHANGE_POLICY.md``).  Records contain identifiers, phases,
 outcomes, backup references and redacted messages only - never credential
 material, full file contents, full prompts or unrelated user data.
 

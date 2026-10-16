@@ -1,12 +1,23 @@
-# Project Status
+# Phase Status
 
-Last updated: 2026-10-16 (Phase 1 complete: local evidence and CI verified; gate closed).
+Last updated: 2026-10-16 (20-phase roadmap adopted; records migrated to the
+required layout; Phases 1-2 complete).
 Sources of truth: this file, `git log`, and the commands reproduced below.
-Anything not listed as verified here has not been tested.
+Anything not listed as verified here has not been tested. The plan itself is
+in [`ROADMAP.md`](ROADMAP.md).
 
-## Current phase
+## Phase tracker
 
-**Phase 1 - Ollama -> OpenCode: complete (gate closed 2026-10-16).**
+| Phase | Name | Status |
+| --- | --- | --- |
+| 1 | Foundation and shared contracts | ✅ complete (2026-10-15) |
+| 2 | Ollama -> OpenCode vertical slice | ✅ complete, gate closed (2026-10-16) |
+| 3 | Connection profiles and switching | next - not started |
+| 4-20 | As listed in `ROADMAP.md` | not started |
+
+**Blockers:** none.
+
+## Current state
 
 The vertical slice works end to end on the development machine: it discovered
 four real Ollama models, produced a minimal preview, applied an approved
@@ -17,9 +28,9 @@ verification, rollback, concurrent modification) are covered by unit tests.
 The real rollback path has not been exercised against the live installation -
 no failure occurred - see "Not yet verified".
 
-Phase 0 and Phase 1 are pushed to the private GitHub repository and CI is
-verified: the CI and Security workflows pass on the Phase 1 commit (evidence
-below, including one historical gitleaks range artefact explained in full).
+Phases 1-2 are pushed to the private GitHub repository and CI is verified: the
+CI and Security workflows pass on the Phase 2 head commit (evidence below,
+including one historical gitleaks range artefact explained in full).
 
 ## What works (verified)
 
@@ -42,7 +53,7 @@ below, including one historical gitleaks range artefact explained in full).
 | Secret redaction | Implemented | Bearer/`sk-`/GitHub-token/URL-userinfo/query patterns; messages redacted at the adapter and engine boundaries (unit + security tests) |
 | Ollama provider adapter | Works live | Health, listing, per-model detail (`GET /`, `GET /api/tags`, `POST /api/show`) against Ollama 0.35.1 |
 | OpenCode platform adapter | Works live | detect/inspect/plan/validate/apply/verify/restore; merge preserved the real file's `$schema` |
-| Documentation set | Updated | This file; `PROVIDER_ADAPTERS.md`; `PLATFORM_ADAPTERS.md`; `COMPATIBILITY_MATRIX.md`; `TESTING.md`; ADR-0003 |
+| Documentation set | Updated | This file; `ROADMAP.md`; `docs/architecture/`; `docs/security/`; `docs/integrations/`; `SECURITY.md`; `CHANGELOG.md`; ADR-0003 |
 
 ## Verification evidence (run 2026-10-15, Windows 11, Python 3.12.10)
 
@@ -141,26 +152,34 @@ suites exercise the real adapter code paths without sockets or processes.
 
 | Item | Why | What to do |
 | --- | --- | --- |
-| Real rollback against the live OpenCode installation | No failure occurred during the live apply; rollback ran only against simulated failures in tests | Exercise deliberately via the Phase 2 history/rollback commands on a scratch config directory |
-| `VerificationDepth.END_TO_END` | Would mean generating a completion through the platform's model runtime; Phase 1 verifies configuration plus the platform's own model listing | Consider a bounded end-to-end check in a later phase |
-| Named profiles, model-to-model switching, operation history, rollback CLI | Phase 2 | - |
-| Other providers/platforms (OpenClaw, Cursor, hosted APIs) | Phases 3-5 | - |
-| Secure credential storage (SecureCore) | Phase 5; profiles carry `credential_ref` only until then | - |
+| Real rollback against the live OpenCode installation | No failure occurred during the live apply; rollback ran only against simulated failures in tests | Exercise deliberately via the Phase 3 history/rollback commands on a scratch config directory |
+| `VerificationDepth.END_TO_END` | Would mean generating a completion through the platform's model runtime; Phase 2 verifies configuration plus the platform's own model listing | Consider a bounded end-to-end check once the routing/API phases (9-11) exist |
+| Named profiles, model-to-model switching, operation history, rollback CLI | Phase 3 | - |
+| Other providers/platforms (OpenClaw, Cursor, hosted APIs) | Phases 6-8 | - |
+| Secure credential storage (SecureCore) | Phase 8; profiles carry `credential_ref` only until then | - |
 
 ## Documented deviations from the proposed layout
 
+- The 20-phase plan (adopted 2026-10-16) superseded the original 10-phase plan:
+  `docs/ROADMAP.md` replaced `docs/PHASES.md` and this file replaced
+  `docs/STATUS.md` (both renames tracked by git; history preserved).
+- Project records now follow the required layout: `docs/ROADMAP.md`,
+  `docs/PHASE_STATUS.md`, `docs/architecture/`, `docs/security/`,
+  `docs/integrations/`, `docs/decisions/`, root `SECURITY.md`,
+  `CHANGELOG.md`, `.env.example` (placeholders only).
 - Contracts live at `src/modelbridge/contracts/` (ADR-0001).
 - `core/planner.py`, `core/verification.py`, `core/rollback.py` and
   `core/diagnostics.py` were **not** created as separate modules: their logic
   lives in `core/transactions.py` (orchestration, snapshots, rollback
   bookkeeping) and in the platform adapters (per-platform validate/verify/
   restore). They can split out when they grow beyond one responsibility.
-- `docs/TROUBLESHOOTING.md` remains deferred to Phase 7, the phase that
-  produces its content.
+- `docs/TROUBLESHOOTING.md` remains deferred until the phases that produce
+  its content (observability/persistence, Phases 13-14).
 - `scripts/`, `examples/`, `.github/workflows/release.yml` deliberately absent
-  until they have real purpose.
-- Two runtime dependencies were added for Phase 1 (httpx, json5); ADR-0003
-  records the justification, alternatives and fallback.
+  until they have real purpose (release workflow: Phase 20).
+- Two runtime dependencies were added for the Ollama -> OpenCode slice
+  (httpx, json5); ADR-0003 records the justification, alternatives and
+  fallback.
 
 ## Known limitations
 
@@ -176,7 +195,7 @@ suites exercise the real adapter code paths without sockets or processes.
 - On a machine without the `opencode` binary, verification falls back to
   STATIC with an explicit note - it is never reported as a live check.
 - Redaction is best-effort defence in depth, not the primary control; profiles
-  reference credentials instead of carrying them, and SecureCore is Phase 5.
+  reference credentials instead of carrying them, and SecureCore is Phase 8.
 - Windows was the verification platform; POSIX-specific file-permission tests
   skip on Windows.
 - Commits `0fb84f7` and `2f8ae6f` do not have a completed CI gitleaks scan
@@ -184,8 +203,9 @@ suites exercise the real adapter code paths without sockets or processes.
   full-history pattern scan and review found no high-confidence secrets, and a
   full-history gitleaks run remains an option if wanted.
 
-## Next milestone (Phase 2, needs review approval)
+## Next steps
 
-Named connection profiles; switching between at least two local models with an
-active-profile display; operation history; safe restoration; a rollback CLI
-command; repeat the live verification for a second model.
+Phase 3 - connection profiles and switching (`ROADMAP.md`): named profiles;
+switching between at least two local models with an active-profile display;
+operation history; safe restoration; a `rollback` CLI command; repeat the live
+verification for a second model.

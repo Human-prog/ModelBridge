@@ -1,4 +1,4 @@
-"""Core orchestration: registries, compatibility evaluation, and (Phase 1)
+"""Core orchestration: registries, compatibility evaluation, and (Phase 2)
 planning, transactions, verification, rollback and diagnostics.
 
 The core orchestrator contains no platform-specific configuration logic.  It

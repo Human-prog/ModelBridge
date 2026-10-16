@@ -42,17 +42,17 @@ class AppPaths:
 
     @property
     def backup_dir(self) -> Path:
-        """Directory where configuration backups are stored (Phase 1)."""
+        """Directory where configuration backups are stored (Phase 2)."""
         return self.data_dir / "backups"
 
     @property
     def audit_log_path(self) -> Path:
-        """JSON Lines audit log for redacted operation records (Phase 1)."""
+        """JSON Lines audit log for redacted operation records (Phase 2)."""
         return self.data_dir / "audit" / "operations.jsonl"
 
     @property
     def profiles_path(self) -> Path:
-        """Connection profile store (Phase 2)."""
+        """Connection profile store (Phase 3)."""
         return self.config_dir / "profiles.json"
 
 

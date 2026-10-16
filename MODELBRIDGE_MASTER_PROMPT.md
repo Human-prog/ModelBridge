@@ -1,8 +1,11 @@
 # MODELBRIDGE — MASTER ARCHITECTURE AND IMPLEMENTATION PROMPT
 
-> Transcribed from the project owner's briefing (2026-10-15). This file is the
-> authoritative requirements document; `docs/STATUS.md` records verified
-> progress against it.
+> **Historical document.** Transcribed from the project owner's briefing
+> (2026-10-15); it governed the foundation and the Ollama -> OpenCode slice
+> (Phases 1-2). It was superseded on 2026-10-16 by the project owner's Master
+> Implementation Instructions: the current plan is `docs/ROADMAP.md` (20
+> phases) and verified state lives in `docs/PHASE_STATUS.md`. Kept unchanged
+> below for history; everything here uses the original phase numbering.
 
 ## 1. Your role
 

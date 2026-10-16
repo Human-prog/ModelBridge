@@ -9,7 +9,7 @@ that. The protocol is defined in `src/modelbridge/providers/base.py`.
 
 | Adapter | Provider ID | Type | Since |
 | --- | --- | --- | --- |
-| Ollama | `ollama` | `local_server` | Phase 1 |
+| Ollama | `ollama` | `local_server` | Phase 2 |
 
 ## Ollama
 
@@ -73,7 +73,7 @@ split, and never used to build file paths or shell commands.
   mirroring real Ollama responses), `tests/unit/test_provider_http.py` (the
   shared HTTP helper behaviour: timeouts, size bounds, redaction).
 - Live: `tests/integration/test_ollama_live.py` (skips with an explicit
-  reason when no server is reachable; results recorded in `docs/STATUS.md`).
+  reason when no server is reachable; results recorded in `docs/PHASE_STATUS.md`).
 
 ## Adding a provider
 

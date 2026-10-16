@@ -1,6 +1,6 @@
 # ModelBridge
 
-Local-first model provider connection and switching for AI development tools.
+Local-first model connection, routing and switching for AI development tools.
 
 ModelBridge exists to remove one specific kind of friction: when you switch
 between AI models, providers, hosting methods or development platforms, you
@@ -8,15 +8,16 @@ should not have to hand-edit configuration files, re-map model identifiers, or
 re-enter endpoint settings every time. Instead: discover what is available,
 see whether a combination is actually supported (and what its limits are),
 preview the exact change, approve it, and let ModelBridge apply, verify and -
-if anything fails - roll it back.
+if anything fails - roll it back. The roadmap extends this into task routing
+and a unified local API for connected applications.
 
-## Current state: Phase 1 (Ollama → OpenCode) - complete locally, awaiting review
+## Current state: foundation and the Ollama → OpenCode slice are complete (Phases 1-2 of the roadmap)
 
 The first vertical slice switches models for real: it discovers local Ollama
 models, previews and applies a minimal change to the OpenCode configuration
 with a backup, verifies the result through `opencode models`
 (`live_connection` depth) and appends a redacted audit record. Evidence with
-exact commands is in [`docs/STATUS.md`](docs/STATUS.md).
+exact commands is in [`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md).
 
 | Capability | State |
 | --- | --- |
@@ -28,11 +29,14 @@ exact commands is in [`docs/STATUS.md`](docs/STATUS.md).
 | OpenCode platform adapter (detect/plan/apply/verify/restore) | Working, verified live |
 | Transactional `switch` (dry-run, approval, backup, verify, rollback, audit) | Working, verified live |
 | Secret redaction + redacted audit log | Implemented, security-tested |
-| Named profiles, operation history, rollback command | **Not implemented - Phase 2** |
-| Credential vault (SecureCore) | **Not implemented - Phase 5** |
-| Desktop UI, GitHub integration | **Not implemented - later phases** |
+| Named profiles, operation history, rollback command | **Not implemented - Phase 3** |
+| Routing engine, unified local API | **Not implemented - Phases 9-11** |
+| Credential vault (SecureCore) | **Not implemented - Phase 8** |
+| Dashboard, GitHub integration | **Not implemented - Phases 18-19** |
 
-The authoritative, evidence-based status is in [`docs/STATUS.md`](docs/STATUS.md).
+The authoritative, evidence-based status is in
+[`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md); the plan is in
+[`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Requirements
 
@@ -93,28 +97,30 @@ actions, plus dependency auditing and secret scanning.
 | `src/modelbridge/contracts/` | Versioned schemas shared by core and adapters |
 | `src/modelbridge/core/` | Registries, compatibility engine, transaction engine, error hierarchy |
 | `src/modelbridge/providers/`, `platforms/` | Adapter protocols + the Ollama and OpenCode adapters |
-| `src/modelbridge/security/` | Redaction + audit log; SecureCore/CodeShield/KernelGuard later |
-| `docs/` | Architecture, phases, status, threat model, policies |
+| `src/modelbridge/security/` | Redaction + audit log; credential vault (Phase 8) and posture checks (Phase 15) later |
+| `docs/` | Roadmap, phase status, architecture, security, integrations, decisions |
 | `tests/` | unit / contract / integration / security |
 
 ## Documentation
 
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) - system design and extension points
-- [`docs/PHASES.md`](docs/PHASES.md) - the phased plan and acceptance criteria
-- [`docs/STATUS.md`](docs/STATUS.md) - verified state of every capability
-- [`docs/PROVIDER_ADAPTERS.md`](docs/PROVIDER_ADAPTERS.md) - registered provider adapters and their endpoints
-- [`docs/PLATFORM_ADAPTERS.md`](docs/PLATFORM_ADAPTERS.md) - registered platform adapters and their configuration semantics
-- [`docs/COMPATIBILITY_MATRIX.md`](docs/COMPATIBILITY_MATRIX.md) - evaluated provider/model/platform combinations
-- [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) - assets, threats, mitigations
-- [`docs/CONFIGURATION_CHANGE_POLICY.md`](docs/CONFIGURATION_CHANGE_POLICY.md) - how configuration is changed safely
-- [`docs/SECURITY.md`](docs/SECURITY.md) - credential and cryptography policy
+- [`docs/ROADMAP.md`](docs/ROADMAP.md) - the 20-phase plan and acceptance criteria
+- [`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md) - verified state of every capability
+- [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) - system design and extension points
+- [`docs/architecture/DATA_FLOW.md`](docs/architecture/DATA_FLOW.md) - what data moves where
+- [`docs/security/THREAT_MODEL.md`](docs/security/THREAT_MODEL.md) - assets, threats, mitigations
+- [`docs/security/CONFIGURATION_CHANGE_POLICY.md`](docs/security/CONFIGURATION_CHANGE_POLICY.md) - how configuration is changed safely
+- [`SECURITY.md`](SECURITY.md) - credential, cryptography and reporting policy
+- [`docs/integrations/PROVIDER_ADAPTERS.md`](docs/integrations/PROVIDER_ADAPTERS.md) - registered provider adapters and their endpoints
+- [`docs/integrations/PLATFORM_ADAPTERS.md`](docs/integrations/PLATFORM_ADAPTERS.md) - registered platform adapters and their configuration semantics
+- [`docs/integrations/COMPATIBILITY_MATRIX.md`](docs/integrations/COMPATIBILITY_MATRIX.md) - evaluated provider/model/platform combinations
 - [`docs/TESTING.md`](docs/TESTING.md) - how to run and reason about the tests
+- [`CHANGELOG.md`](CHANGELOG.md) - release history
 
 ## Safety promises
 
 - Configuration changes are transactions: preview, approval, backup, minimal
   edit, validation, verification, rollback, redacted audit.
-- Credentials live in OS-native secure storage (Phase 5) and are referenced by
+- Credentials live in OS-native secure storage (Phase 8) and are referenced by
   ID; profiles, logs and results never contain secret values.
 - Unknown and unsupported are different answers, and both are reported
   honestly. A written config file is not a verified connection.

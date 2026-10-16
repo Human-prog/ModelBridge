@@ -9,7 +9,7 @@ adapter instances and enforce registration invariants:
 * lookups fail with :class:`UnknownAdapterError` listing what *is* registered.
 
 The factory functions at the bottom are the single wiring seam between the core
-and concrete adapters.  Phase 1 registers the Ollama provider adapter and the
+and concrete adapters.  Phase 2 registers the Ollama provider adapter and the
 OpenCode platform adapter here; later phases add their adapters at the same
 place, so no other core code changes when adapters arrive.
 """

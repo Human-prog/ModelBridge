@@ -2,7 +2,7 @@
 
 Provider adapters do not use ``httpx`` directly for discovery traffic; they
 call these helpers, which enforce the collaboration rules from the threat
-model (``docs/THREAT_MODEL.md``):
+model (``docs/security/THREAT_MODEL.md``):
 
 * every request uses the explicit timeout from the endpoint configuration;
 * response bodies are read with a byte cap so a hostile or broken server

@@ -3,9 +3,10 @@
 ## Product mission
 
 ModelBridge minimizes the manual work of switching AI models, providers,
-hosting methods and development platforms. The primary product is the **model
-connection and switching engine**; every other subsystem must directly support
-it or provide a foundation for doing it safely.
+hosting methods and development platforms, and routes tasks to suitable
+models. The primary product is the **model connection, routing and switching
+engine**; every other subsystem must directly support it or provide a
+foundation for doing it safely.
 
 The reference workflow:
 
@@ -19,8 +20,8 @@ discover providers -> discover models -> choose model + platform
 
 ### Track A - ModelBridge Core (primary product)
 
-- **CLI** (`src/modelbridge/cli.py`): the user surface in Phase 0; the desktop
-  UI (Phase 10) will call the same core services.
+- **CLI** (`src/modelbridge/cli.py`): the user surface since Phase 1; the local
+  API (Phase 9) and dashboard (Phase 18) call the same core services.
 - **Core orchestrator** (`core/`): registries, compatibility evaluation and
   the configuration transaction engine (plan -> approve -> backup -> apply ->
   validate -> verify -> rollback -> audit orchestration in
@@ -29,19 +30,19 @@ discover providers -> discover models -> choose model + platform
   core and adapters.
 - **Provider adapters** (`providers/`): model sources (Ollama first).
 - **Platform adapters** (`platforms/`): destinations (OpenCode first).
-- **Profiles** (`profiles/`, Phase 2): named provider/model/platform
+- **Profiles** (`profiles/`, Phase 3): named provider/model/platform
   connections; safe to serialize, never containing secrets.
 
 ### Track B - Security and integrity (supporting)
 
-- **Redaction** (`security/redaction.py`, Phase 0): keeps credential material
+- **Redaction** (`security/redaction.py`, Phase 1): keeps credential material
   out of logs, diagnostics and serialized results.
-- **SecureCore** (Phase 5): OS-native credential storage; profiles hold
+- **SecureCore** (Phase 8): OS-native credential storage; profiles hold
   references, never values.
-- **CodeShield** (Phase 8): build/release integrity (checksums, signing,
+- **CodeShield** (Phase 20): build/release integrity (checksums, signing,
   verification). Obfuscation is evaluated only when justified and is never
   described as encryption.
-- **KernelGuard** (Phase 9): read-only system security posture diagnostics
+- **KernelGuard** (Phase 15): read-only system security posture diagnostics
   through supported OS interfaces; never changes settings.
 
 The tracks share contracts and tests but are not tightly coupled: the switching
@@ -55,7 +56,7 @@ OS access.
                            |
              +-------------+-------------+
              |                           |
-          CLI                        Desktop UI (Phase 10)
+          CLI                        Dashboard (Phase 18)
              |                           |
              +-------------+-------------+
                            |
@@ -73,9 +74,9 @@ OS access.
               +------------+------------+
               |                         |
        PROVIDER ADAPTERS          PLATFORM ADAPTERS
-       Ollama (P1)                OpenCode (P1)
-       OpenAI-compatible (later)  OpenClaw (P3)
-       Hosted APIs (P5+)          Cursor (P4)
+       Ollama (P2)                OpenCode (P2)
+       OpenAI-compatible (P5)     OpenClaw (P6)
+       Hosted APIs (P8+)          Cursor (P7)
               |                         |
               +------------+------------+
                            |
@@ -109,10 +110,10 @@ OS access.
    `contracts/README.md`.
 4. **Configuration changes are transactions.** Preview, approval, backup,
    minimal change, validation, verification, rollback and audit are defined in
-   `docs/CONFIGURATION_CHANGE_POLICY.md`.
+   `docs/security/CONFIGURATION_CHANGE_POLICY.md`.
 5. **Secrets never leave secure storage.** Profiles carry credential
    *references*; logs and results are redacted; OS-native storage arrives in
-   Phase 5.
+   Phase 8.
 6. **Honest status.** Unsupported, unknown, unavailable and misconfigured are
    distinct states in the compatibility contract and in status reporting.
 
@@ -141,7 +142,7 @@ modelbridge/
 │   ├── security/             redaction, audit log; SecureCore/CodeShield/KernelGuard later
 │   └── utils/                filesystem helpers (snapshots, atomic writes, hashing)
 ├── tests/                    unit, contract, integration, security, fixtures
-├── docs/                     architecture, phases, status, threat model, ...
+├── docs/                     roadmap, phase status, architecture, security, integrations, decisions
 ├── scripts/                  (no contents yet; added when needed)
 └── .github/                  CI, security workflow, templates
 ```
