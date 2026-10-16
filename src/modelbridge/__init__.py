@@ -6,12 +6,13 @@ connection profiles, and safe configuration transactions.
 Track B (security support): credential protection, redaction, build and release
 integrity, read-only system diagnostics.
 
-Phase 4 adds the durable model discovery registry (refresh from providers,
-per-model inspection, staleness handling) on top of the Phase 3 profiles,
+Phase 5 adds the generic OpenAI-compatible provider adapter (local servers
+through their documented ``GET {base_url}/models`` endpoint, loopback-first
+credential policy) on top of the Phase 4 model registry, Phase 3 profiles,
 switching, history and rollback; see ``docs/PHASE_STATUS.md`` for the verified
 state of the repository.
 """
 
 from __future__ import annotations
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"

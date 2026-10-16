@@ -1,6 +1,6 @@
 # Phase Status
 
-Last updated: 2026-10-16 (Phase 4 complete: durable model discovery registry).
+Last updated: 2026-10-16 (Phase 5 complete: OpenAI-compatible provider adapter).
 Sources of truth: this file, `git log`, and the commands reproduced below.
 Anything not listed as verified here has not been tested. The plan itself is
 in [`ROADMAP.md`](ROADMAP.md).
@@ -13,7 +13,8 @@ in [`ROADMAP.md`](ROADMAP.md).
 | 2 | Ollama -> OpenCode vertical slice | ✅ complete, gate closed (2026-10-16) |
 | 3 | Connection profiles and switching | ✅ complete (2026-10-16) |
 | 4 | Model discovery and capability registry | ✅ complete (2026-10-16) |
-| 5-20 | As listed in `ROADMAP.md` | not started |
+| 5 | OpenAI-compatible provider adapter | ✅ complete (2026-10-16) |
+| 6-20 | As listed in `ROADMAP.md` | not started |
 
 **Blockers:** none.
 
@@ -23,10 +24,10 @@ Phases 1-3 work end to end on the development machine. ModelBridge discovers
 four real Ollama models, stores named connection profiles, switches the real
 OpenCode configuration between them through the full transaction (preview,
 approval, backup, minimal apply, validation, live verification through
-`opencode models`), records redacted audit history, reports which saved profile
-matches the current configuration, detects a configuration that was changed
-outside ModelBridge, and restores a recorded backup after verifying its
-SHA-256 - byte-for-byte against the live installation.
+`opencode models --standalone`), records redacted audit history, reports which
+saved profile matches the current configuration, detects a configuration that
+was changed outside ModelBridge, and restores a recorded backup after verifying
+its SHA-256 - byte-for-byte against the live installation.
 
 The previously unexercised real-world rollback path ran on 2026-10-16: a live
 switch to `phi4-mini:latest` was reverted with `rollback`, the file returned to
@@ -41,19 +42,35 @@ seen, tri-state capabilities - and providers that cannot be reached (verified
 against a real connection refusal) or no longer list a model have its entries
 marked stale with the reason, never deleted.
 
+Phase 5 adds the generic OpenAI-compatible provider adapter: any local LM
+Studio / llama.cpp / vLLM-style server is discovered through its documented
+`GET {base_url}/models` endpoint (health probe, listing and detail - no
+per-model retrieve route is assumed), with a loopback-first credential policy
+(remote endpoints are refused without a credential reference; keys are
+transient values that are never stored) and no capability inference at all
+(the protocol reports none, so everything stays `UNKNOWN` and combinations are
+`compatible_with_limitations`). Verified live on this machine against Ollama's
+documented `/v1` compatibility layer, and additionally against real-socket
+fixture servers including auth-required, wrong-base-URL and non-OpenAI-body
+cases. The phase also uncovered and fixed a verification gap: `opencode
+models` without `--standalone` talks to the running background service and
+ignored isolated config directories, so live checks now run
+`opencode models --standalone` and the Phase 2 live switch test passes for the
+correct reason.
+
 ## What works (verified)
 
 | Deliverable | State | Evidence |
 | --- | --- | --- |
-| Installable package (`pip install -e ".[dev]"`, version 0.4.0) | Works | Python 3.12.10 venv; `modelbridge --version` |
+| Installable package (`pip install -e ".[dev]"`, version 0.5.0) | Works | Python 3.12.10 venv; `modelbridge --version` |
 | CLI entry points (`modelbridge`, `python -m modelbridge`) | Work | Subprocess integration test; live commands below |
-| `status` | Works | Live: paths, schema versions, `1 provider(s) (ollama)`, `1 platform(s) (opencode)` |
+| `status` | Works | Live: paths, schema versions, `2 provider(s) (ollama, openai-compatible)`, `1 platform(s) (opencode)` |
 | `providers list` / `providers inspect ollama` | Work | Live: adapter card + `Health: reachable` against Ollama 0.35.1 |
 | `models list --provider ollama` | Works | Live: 4 installed models with size, parameters, quantisation, tools/vision flags |
 | `platforms list` / `platforms inspect opencode` | Work | Live: `detected` (OpenCode 1.18.33) + configuration summary incl. the currently selected model |
 | `compatibility check` | Works | Live: `verified_compatible` for all four installed models |
 | `switch` (ad-hoc provider/model, `--dry-run` default) | Works | Live: `DRY_RUN` preview, file untouched; JSON-rewrite note shown |
-| `switch --yes` (approved apply) | Works | Live: `SUCCESS`, `live_connection`, `opencode models` lists the model, backup + SHA-256 recorded |
+| `switch --yes` (approved apply) | Works | Live: `SUCCESS`, `live_connection`, `opencode models --standalone` lists the model, backup + SHA-256 recorded |
 | Idempotence | Works | Live: an immediate second dry run reports "no file changes are required" |
 | `profile create/list/show/remove` | Work | Unit + CLI tests; live seeding and listing below |
 | `profile seed --provider ollama` | Works | Live: 4 profiles created from the installed models in one approved command |
@@ -68,11 +85,13 @@ marked stale with the reason, never deleted.
 | Redacted audit log (JSONL, fsync per record) | Works | Live: 5 records; backups carry `backup_sha256`/`backup_size_bytes` for later verification; security tests prove write-time redaction |
 | Secret redaction | Implemented | Bearer/`sk-`/GitHub-token/URL-userinfo/query patterns; messages redacted at the adapter and engine boundaries (unit + security tests) |
 | Ollama provider adapter | Works live | Health, listing, per-model detail (`GET /`, `GET /api/tags`, `POST /api/show`) against Ollama 0.35.1 |
-| Model discovery registry (`models refresh/stored/show`) | Works live | Live: 4 models recorded from Ollama, second refresh 0 added / 0 updated / 4 unchanged; outage path verified against a real connection refusal |
+| OpenAI-compatible provider adapter | Works live | Health/listing/detail through the documented `GET {base_url}/models` only; verified against Ollama's `/v1` layer (4 models, capabilities honestly unknown) and real-socket fixture servers (happy path, auth 401/403, wrong base URL, non-OpenAI body) |
+| Loopback-first credential policy | Works | Unit + engine tests: loopback sends no `Authorization`; non-loopback sets `credential_required` (engine blocks `profile.credential_missing`) and the adapter refuses before any request; verified end to end in the live suite |
+| Model discovery registry (`models refresh/stored/show`) | Works live | Live: 4 models recorded from Ollama, second refresh 0 added / 0 updated / 4 unchanged; outage path verified against a real connection refusal; `--endpoint` refresh adds OpenAI-compatible records (8 total across both providers) |
 | Registry persistence + staleness | Works | Live + unit: atomic JSON document at `<config_dir>/models.json`, reopened state identical; outages/stale marking covered by unit tests and the live dead-endpoint test |
 | Corrupted registry detection | Works | Unit + CLI tests: load and refresh refuse a broken file naming its path and the documented rebuild (`models refresh`); nothing overwritten |
 | OpenCode platform adapter | Works live | detect/inspect/plan/validate/apply/verify/restore; merge preserved the real file's `$schema`; reports the selected model |
-| Documentation set | Updated | This file; `ROADMAP.md`; `docs/architecture/`; `docs/security/`; `docs/integrations/`; `SECURITY.md`; `CHANGELOG.md`; decision records 0001-0005 |
+| Documentation set | Updated | This file; `ROADMAP.md`; `docs/architecture/`; `docs/security/`; `docs/integrations/`; `SECURITY.md`; `CHANGELOG.md`; decision records 0001-0006 |
 
 ## Phase 3 evidence (run 2026-10-16, Windows 11, Python 3.12.10)
 
@@ -158,28 +177,86 @@ endpoint): every record was marked stale with the reason while facts and
 timestamps were untouched, and a later reachable refresh cleared the flags
 with `first_seen_at` preserved.
 
+## Phase 5 evidence (run 2026-10-16, Windows 11, Python 3.12.10)
+
+Live runs against the real machine (Ollama 0.35.1 at
+`http://127.0.0.1:11434`, whose documented OpenAI compatibility layer serves
+`/v1/models`; OpenCode 1.18.33). No LM Studio / llama.cpp / vLLM installation
+exists on this machine - recorded as a limitation; the shared protocol is
+covered by real-socket fixture servers instead.
+
+```text
+python -m modelbridge providers inspect openai-compatible
+  -> adapter card: default endpoint http://127.0.0.1:1234/v1 (LM Studio's
+     documented default), credentials not required on loopback, both
+     documented limitations listed; health honestly "unreachable"
+     (no server is listening on that port)
+python -m modelbridge models list --provider openai-compatible --endpoint http://127.0.0.1:11434/v1
+  -> 4 model(s) reported by 'openai-compatible' (phi4-mini:latest, phi4:latest,
+     gemma4:26b, qwen2.5-coder:7b); Tools/Vision "?" (UNKNOWN - the protocol
+     reports no capability data and ModelBridge does not infer)
+python -m modelbridge models refresh --provider openai-compatible --endpoint http://127.0.0.1:11434/v1
+  -> openai-compatible: 4 added, 0 updated, 0 unchanged, 0 marked stale
+     Registry: 8 model(s) at %LOCALAPPDATA%\modelbridge\models.json
+python -m modelbridge models stored
+  -> 8 records (4 ollama + 4 openai-compatible), all confirmed
+python -m modelbridge compatibility check --provider openai-compatible --model qwen2.5-coder:7b --platform opencode --endpoint http://127.0.0.1:11434/v1
+  -> compatible_with_limitations (the two documented limitations carried)
+     with --require vision -> unknown_untested, exit code 1 (refused;
+     unknown support is never assumed)
+```
+
+The live integration suite (`tests/integration/test_openai_compatible_live.py`,
+6 tests) additionally exercises:
+
+- real-socket fixture servers: full adapter flow (health, list, describe;
+  exactly the documented endpoint contacted), an auth-required server
+  (401 -> `auth_failed`, then reachable with the in-memory key), a wrong base
+  URL (404 -> `misconfigured`), and a non-OpenAI body (reachable with warning);
+- the real-server probe: Ollama's `/v1` layer answered; verbatim identifiers
+  and all-`UNKNOWN` capabilities asserted; a missing id raises
+  `UnknownModelError`;
+- a full switch transaction through the **real OpenCode binary** against an
+  isolated config dir: `SUCCESS`, `live_connection` verification
+  (`opencode models --standalone` lists `openai-compatible/qwen2.5-coder:7b`),
+  the endpoint written verbatim (`http://127.0.0.1:11434/v1`, never
+  `/v1/v1`), backup recorded, one audit event.
+
+Verification-gap finding (fixed in this phase): `opencode models` without
+`--standalone` talks to any running background service, which read the user's
+global configuration - a custom provider entry written to an isolated config
+dir was invisible to it, while `--standalone` listed it. Live verification now
+uses `--standalone` (fallback disclosed on versions without the flag), and the
+Phase 2 live switch test was re-run: 2 passed for the correct reason. The
+Phase 2/3 live-check records above were produced before this fix; they passed,
+but the live check then could also have succeeded through OpenCode's
+auto-detected Ollama models - the honest correction is recorded here.
+
+Full integration run afterwards: 18 passed (2 CLI smoke; 4 live Ollama;
+2 live OpenCode switch; 2 live profiles; 2 live registry; 6 live
+OpenAI-compatible/OpenCode suite).
+
 ## Quality gates (run 2026-10-16, repository root)
 
 ```text
 .venv\Scripts\python.exe -m ruff check .          -> All checks passed!
-.venv\Scripts\python.exe -m ruff format --check . -> 94 files already formatted
-.venv\Scripts\python.exe -m mypy                  -> Success: no issues found in 69 source files
-.venv\Scripts\python.exe -m pytest                -> 464 passed, 2 skipped in 15.8s
+.venv\Scripts\python.exe -m ruff format --check . -> 99 files already formatted
+.venv\Scripts\python.exe -m mypy                  -> Success: no issues found in 73 source files
+.venv\Scripts\python.exe -m pytest                -> 518 passed, 2 skipped in 31.6s
                                                       (skips: POSIX-only permission-bit tests)
 .venv\Scripts\python.exe -m pytest --cov=modelbridge
                                                   -> 91% coverage (term report)
 .venv\Scripts\python.exe -m pip_audit             -> No known vulnerabilities found
-                                                      (local "modelbridge" package skipped: not on PyPI)
 .venv\Scripts\python.exe -m pytest tests/integration
-                                                  -> 12 passed
-                                                     (2 CLI smoke; 4 live Ollama; 4 live OpenCode
-                                                      incl. profile switch + rollback; 2 live registry
-                                                      incl. the outage path)
+                                                  -> 18 passed
+                                                     (2 CLI smoke; 4 live Ollama; 2 live OpenCode;
+                                                      2 profiles; 2 registry; 6 OpenAI-compatible/
+                                                      OpenCode incl. the real switch)
 ```
 
 ## Test suite composition
 
-466 tests collected: 464 passed, 2 skipped (POSIX-only file-permission tests
+520 tests collected: 518 passed, 2 skipped (POSIX-only file-permission tests
 on Windows). Contract, unit, security and the packaging smoke test run
 anywhere; the live Ollama/OpenCode integration tests run for real on this
 machine and skip with an explicit reason when the local software is absent -
@@ -205,6 +282,8 @@ matrix 3.11-3.13, pip-audit, gitleaks).
 | Item | Why | What to do |
 | --- | --- | --- |
 | `VerificationDepth.END_TO_END` | Would mean generating a completion through the platform's model runtime; verification checks configuration plus the platform's own model listing | Consider a bounded end-to-end check once the routing/API phases (9-11) exist |
+| OpenAI-compatible servers of the LM Studio / llama.cpp / vLLM families | None installed on this machine; the shared documented protocol is covered by real-socket fixture servers and by Ollama's `/v1` layer | Run the probe (`models list --provider openai-compatible --endpoint <url>`) against one when available |
+| Non-loopback OpenAI-compatible endpoints | Refused by policy without a credential reference; SecureCore (Phase 8) resolves references | - |
 | `rollback` of a file that a change **created** | Backups only exist for files that existed before a change; a created file has no recorded backup artifact, so the CLI cannot offer it (automatic in-transaction rollback does remove created files via in-memory snapshots) | Potential marker-backup design in a later phase; recorded as a known limitation |
 | Other providers/platforms (OpenClaw, Cursor, hosted APIs) | Phases 6-8 | - |
 | Secure credential storage (SecureCore) | Phase 8; profiles carry `credential_ref` only until then | - |
@@ -261,6 +340,18 @@ matrix 3.11-3.13, pip-audit, gitleaks).
   (`rollback` reports these as not restorable rather than guessing a hash).
 - Windows was the verification platform; POSIX-specific file-permission tests
   skip on Windows.
+- OpenAI-compatible capability knowledge is absent by protocol: the models list
+  reports none, so the engine reports `compatible_with_limitations` and any
+  required capability yields `unknown_untested` (a refusal, never an
+  assumption). A capability verification source (for example a later probe or
+  user annotation) is future work.
+- Registry records do not store endpoint provenance: a refresh against a
+  different endpoint than the one used for discovery may mark records stale
+  ("not listed ... during the refresh") until a reachable refresh confirms
+  them again (decision 0006).
+- OpenCode live verification uses `opencode models --standalone`; on versions
+  that reject the flag the adapter falls back to the background-service
+  command and discloses the fallback in the check detail (the weaker check).
 - Commits `0fb84f7` and `2f8ae6f` do not have a completed CI gitleaks scan
   (initial-push range artefact, see the Phase 2 evidence); the local
   full-history pattern scan and review found no high-confidence secrets, and a
@@ -268,8 +359,7 @@ matrix 3.11-3.13, pip-audit, gitleaks).
 
 ## Next steps
 
-Phase 5 - OpenAI-compatible provider adapter (`ROADMAP.md`): connect local
-OpenAI-compatible servers (LM Studio, llama.cpp, vLLM, ...) through their
-documented `GET /v1/models` endpoints, with loopback-first policy, the same
-error taxonomy as the Ollama adapter, and a switch through OpenCode verified
-live where a local server is available.
+Phase 6 - OpenClaw platform adapter (`ROADMAP.md`): extend safe switching to
+OpenClaw through its documented interfaces only, with every field, path and
+command verified against current documentation and a real installation, and
+the integration status recorded in `docs/integrations/`.

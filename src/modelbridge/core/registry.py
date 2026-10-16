@@ -25,6 +25,7 @@ from modelbridge.platforms.base import PlatformAdapter
 from modelbridge.platforms.opencode.adapter import OpenCodeAdapter
 from modelbridge.providers.base import ProviderAdapter
 from modelbridge.providers.ollama.adapter import OllamaProviderAdapter
+from modelbridge.providers.openai_compatible.adapter import OpenAICompatibleProviderAdapter
 
 AdapterT = TypeVar("AdapterT")
 
@@ -115,6 +116,7 @@ def create_provider_registry(
     """
     registry = ProviderRegistry()
     registry.register(OllamaProviderAdapter(endpoint=endpoint_override))
+    registry.register(OpenAICompatibleProviderAdapter(endpoint=endpoint_override))
     return registry
 
 

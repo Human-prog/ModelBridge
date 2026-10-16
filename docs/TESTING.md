@@ -51,6 +51,9 @@ python -m venv .venv
 | `test_cli_entrypoint.py` | nothing | Runs the installed package as a real subprocess (also runs in CI) |
 | `test_ollama_live.py` | a running local Ollama | Skips with an explicit reason when unreachable |
 | `test_opencode_live.py` | Ollama + installed `opencode` | Full switch transaction against a temporary `OPENCODE_CONFIG_DIR`; the user's global OpenCode configuration is never read or written |
+| `test_profiles_live.py` | Ollama + installed `opencode` | Profile persistence across re-opens, two profile switches, byte-identical restore, corrupted-backup safety (Phase 3) |
+| `test_registry_live.py` | a running local Ollama | Incremental idempotent refresh, persisted reopened document, outage path against a real connection refusal (Phase 4) |
+| `test_openai_compatible_live.py` | nothing (self-contained servers) | Real-socket fixture servers for the OpenAI-compatible adapter; probes the common local ports for a real server (Ollama's `/v1` layer answers on the development machine); a full switch through the real `opencode` binary when installed (Phase 5) |
 
 Run them explicitly with:
 

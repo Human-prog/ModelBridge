@@ -50,6 +50,7 @@ class FakeRunner:
         *,
         version_result: CommandResult | None = None,
         models_result: CommandResult | None = None,
+        models_standalone_result: CommandResult | None = None,
     ) -> None:
         self.version_result = (
             version_result
@@ -61,6 +62,9 @@ class FakeRunner:
             if models_result is not None
             else CommandResult(returncode=0, stdout="opencode/big-pickle\n", stderr="")
         )
+        self.models_standalone_result = (
+            models_standalone_result if models_standalone_result is not None else self.models_result
+        )
         self.calls: list[list[str]] = []
         self.envs: list[dict[str, str] | None] = []
 
@@ -69,6 +73,8 @@ class FakeRunner:
         self.envs.append(dict(env) if env is not None else None)
         if "--version" in argv:
             return self.version_result
+        if "--standalone" in argv:
+            return self.models_standalone_result
         return self.models_result
 
 
@@ -290,6 +296,13 @@ class TestPlanConfiguration:
         assert "provider.ollama: created" in joined
         assert f"baseURL {_BASE_URL}" in joined
         assert any("will be created" in note for note in plan.notes)
+
+    def test_endpoint_already_at_the_openai_root_is_not_doubled(self, tmp_path: Path) -> None:
+        profile = make_profile(endpoint=EndpointConfig(base_url="http://127.0.0.1:1234/v1"))
+        plan = make_adapter(tmp_path).plan_configuration(profile)
+        joined = "\n".join(plan.preview_lines)
+        assert "baseURL http://127.0.0.1:1234/v1" in joined
+        assert "1234/v1/v1" not in joined
 
     def test_plan_does_not_touch_disk(self, tmp_path: Path) -> None:
         adapter = make_adapter(tmp_path, config_text='{"theme": "dark"}')
@@ -561,9 +574,34 @@ class TestVerifyConnection:
             "platform.live_list",
         ]
         assert any("is listed" in check.detail for check in verification.checks)
-        assert runner.calls[-1] == ["C:/fake/opencode", "models"]
+        assert runner.calls[-1] == ["C:/fake/opencode", "models", "--standalone"]
         assert runner.envs[-1] is not None
         assert runner.envs[-1]["OPENCODE_CONFIG_DIR"] == str(tmp_path)
+
+    def test_standalone_unsupported_falls_back_to_the_background_service(
+        self, tmp_path: Path
+    ) -> None:
+        runner = FakeRunner(
+            models_standalone_result=CommandResult(
+                returncode=1, stdout="", stderr="Error: unknown flag: --standalone\n"
+            ),
+            models_result=CommandResult(
+                returncode=0,
+                stdout="opencode/big-pickle\nollama/qwen2.5-coder:7b\n",
+                stderr="",
+            ),
+        )
+        configured = _Configured(tmp_path, runner)
+        verification = configured.adapter.verify_connection(configured.profile)
+        assert verification.verified is True
+        assert verification.depth is VerificationDepth.LIVE_CONNECTION
+        live = next(check for check in verification.checks if check.name == "platform.live_list")
+        assert "is listed" in live.detail
+        assert "background service" in live.detail
+        assert runner.calls[-2:] == [
+            ["C:/fake/opencode", "models", "--standalone"],
+            ["C:/fake/opencode", "models"],
+        ]
 
     def test_model_not_listed_fails(self, tmp_path: Path) -> None:
         runner = FakeRunner(

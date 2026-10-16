@@ -20,6 +20,7 @@ request/response objects instead of monkeypatched functions (see ADR-0003).
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 import httpx
@@ -54,8 +55,14 @@ def fetch_bytes(
     timeout_seconds: float,
     max_bytes: int = DEFAULT_MAX_BYTES,
     json_body: dict[str, Any] | None = None,
+    headers: Mapping[str, str] | None = None,
 ) -> tuple[int, bytes]:
     """Perform one HTTP request and return ``(status_code, body_bytes)``.
+
+    ``headers`` carries per-request headers (for example an ``Authorization``
+    header built from an in-memory credential).  Header values are never
+    logged; error messages go through :func:`redact_text`, which strips bearer
+    tokens.
 
     ``status_code >= 400`` is reported as a :class:`ProviderResponseError`
     carrying ``status_code`` so callers can distinguish ``404`` responses.
@@ -68,7 +75,9 @@ def fetch_bytes(
     """
     label = _request_label(method, url)
     try:
-        with client.stream(method, url, json=json_body, timeout=timeout_seconds) as response:
+        with client.stream(
+            method, url, json=json_body, timeout=timeout_seconds, headers=headers
+        ) as response:
             status_code = response.status_code
             total = 0
             chunks: list[bytes] = []
@@ -105,6 +114,7 @@ def fetch_json(
     timeout_seconds: float,
     max_bytes: int = DEFAULT_MAX_BYTES,
     json_body: dict[str, Any] | None = None,
+    headers: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Fetch *url* and parse the body as a JSON object.
 
@@ -121,6 +131,7 @@ def fetch_json(
         timeout_seconds=timeout_seconds,
         max_bytes=max_bytes,
         json_body=json_body,
+        headers=headers,
     )
     label = _request_label(method, url)
     try:
@@ -145,6 +156,7 @@ def fetch_text(
     provider_id: str,
     timeout_seconds: float,
     max_bytes: int = DEFAULT_MAX_BYTES,
+    headers: Mapping[str, str] | None = None,
 ) -> str:
     """Fetch *url* and decode the body as UTF-8 text.
 
@@ -159,6 +171,7 @@ def fetch_text(
         provider_id=provider_id,
         timeout_seconds=timeout_seconds,
         max_bytes=max_bytes,
+        headers=headers,
     )
     try:
         return body.decode("utf-8")

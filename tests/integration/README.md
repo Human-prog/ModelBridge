@@ -24,5 +24,16 @@ byte-identical restore through the transaction engine, stale/active matching
 after hand edits, and a corrupted backup that fails safely. Phase 4 added
 `test_registry_live.py`: an incremental, idempotent refresh against the real
 Ollama server with verbatim facts, preserved `UNKNOWN` capabilities and a
-persisted, reopened registry. All of these skip with an explicit reason when
-their dependency is missing.
+persisted, reopened registry. Phase 5 added
+`test_openai_compatible_live.py`: real-socket fixture servers for the
+OpenAI-compatible adapter (happy path, auth-required, wrong base URL,
+non-OpenAI body), a probe for a real local server on the common ports
+(Ollama's documented `/v1` layer answers on the development machine), and a
+full switch through the real OpenCode binary asserting the endpoint is written
+verbatim. All of these skip with an explicit reason when their dependency is
+missing.
+
+OpenCode live checks use `opencode models --standalone`, which starts a
+private server that reads exactly the configuration directory under test:
+without it the command talks to any running background service and can read a
+different (or stale) configuration - observed 2026-10-16, see decision 0006.

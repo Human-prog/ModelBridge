@@ -60,6 +60,34 @@ class TestRefresh:
         assert result.exit_code == 1
         assert "unknown provider adapter" in plain(result.output)
 
+    def test_endpoint_without_provider_fails(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        install_harness(tmp_path, monkeypatch)
+        result = runner.invoke(app, ["models", "refresh", "--endpoint", "http://127.0.0.1:9111/v1"])
+        assert result.exit_code == 1
+        assert "--endpoint requires exactly one --provider" in plain(result.output)
+
+    def test_endpoint_with_two_providers_fails(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        install_harness(tmp_path, monkeypatch)
+        result = runner.invoke(
+            app,
+            [
+                "models",
+                "refresh",
+                "--provider",
+                "a",
+                "--provider",
+                "b",
+                "--endpoint",
+                "http://127.0.0.1:9111/v1",
+            ],
+        )
+        assert result.exit_code == 1
+        assert "--endpoint requires exactly one --provider" in plain(result.output)
+
     def test_provider_filter_limits_the_refresh(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

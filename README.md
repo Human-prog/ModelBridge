@@ -11,17 +11,21 @@ preview the exact change, approve it, and let ModelBridge apply, verify and -
 if anything fails - roll it back. The roadmap extends this into task routing
 and a unified local API for connected applications.
 
-## Current state: foundation, switching and discovery are complete (Phases 1-4 of the roadmap)
+## Current state: foundation, switching and discovery are complete (Phases 1-5 of the roadmap)
 
-ModelBridge switches models for real: it discovers local Ollama models into a
+ModelBridge switches models for real: it discovers local Ollama models and
+generic OpenAI-compatible servers (LM Studio, llama.cpp, vLLM, ...) into a
 durable registry, stores named connection profiles, previews and applies
 minimal changes to the OpenCode configuration with a backup, verifies results
-through `opencode models` (`live_connection` depth), records a redacted audit
-history, detects configurations that no longer match any saved profile,
-restores recorded backups byte-for-byte after verifying their SHA-256, and
-keeps discovered model knowledge across refreshes (stale entries are marked,
-never deleted; unknown capabilities stay unknown). Evidence with exact
-commands is in [`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md).
+through `opencode models --standalone` (`live_connection` depth), records a
+redacted audit history, detects configurations that no longer match any saved
+profile, restores recorded backups byte-for-byte after verifying their SHA-256,
+and keeps discovered model knowledge across refreshes (stale entries are
+marked, never deleted; unknown capabilities stay unknown). OpenAI-compatible
+endpoints follow a loopback-first policy: only loopback addresses work without
+credentials, remote endpoints are refused until a credential reference is
+configured. Evidence with exact commands is in
+[`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md).
 
 | Capability | State |
 | --- | --- |
@@ -30,6 +34,7 @@ commands is in [`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md).
 | Adapter protocols + registries | Defined, tested |
 | Compatibility engine (rule-based, pure) | Implemented, unit-tested |
 | Ollama provider adapter (health, listing, per-model detail) | Working, verified live |
+| OpenAI-compatible provider adapter (loopback-first, capability-honest) | Working, verified live (Phase 5; Ollama `/v1` layer + real-socket fixtures) |
 | OpenCode platform adapter (detect/plan/apply/verify/restore) | Working, verified live |
 | Transactional `switch` (dry-run, approval, backup, verify, rollback, audit) | Working, verified live |
 | Secret redaction + redacted audit log | Implemented, security-tested |
@@ -47,9 +52,11 @@ The authoritative, evidence-based status is in
 
 - Python 3.11 or later
 - Ollama installed and running locally (for `--provider ollama`)
+- An OpenAI-compatible local server such as LM Studio, llama.cpp or vLLM
+  (for `--provider openai-compatible`, endpoint overridable)
 - OpenCode installed (for `--platform opencode`)
 - No cloud account, API key, or GitHub login is required for any current or
-  planned local workflow (Ollama → OpenCode).
+  planned local workflow (Ollama or a local OpenAI-compatible server → OpenCode).
 
 ## Install (development)
 
@@ -81,6 +88,11 @@ modelbridge rollback --backup <backup-id>
 modelbridge models refresh
 modelbridge models stored
 modelbridge models show qwen2.5-coder:7b --provider ollama
+modelbridge providers inspect openai-compatible
+modelbridge models list --provider openai-compatible --endpoint http://127.0.0.1:11434/v1
+modelbridge models refresh --provider openai-compatible --endpoint http://127.0.0.1:11434/v1
+modelbridge compatibility check --provider openai-compatible --model qwen2.5-coder:7b --platform opencode --endpoint http://127.0.0.1:11434/v1
+modelbridge switch --provider openai-compatible --model qwen2.5-coder:7b --platform opencode --endpoint http://127.0.0.1:11434/v1 --dry-run
 ```
 
 `switch` is a transaction: it previews the exact change, asks for approval,
@@ -113,7 +125,7 @@ actions, plus dependency auditing and secret scanning.
 | --- | --- |
 | `src/modelbridge/contracts/` | Versioned schemas shared by core and adapters |
 | `src/modelbridge/core/` | Registries, compatibility engine, transaction engine, profile store, model registry, error hierarchy |
-| `src/modelbridge/providers/`, `platforms/` | Adapter protocols + the Ollama and OpenCode adapters |
+| `src/modelbridge/providers/`, `platforms/` | Adapter protocols + the Ollama and OpenAI-compatible provider adapters and the OpenCode platform adapter |
 | `src/modelbridge/security/` | Redaction + audit log; credential vault (Phase 8) and posture checks (Phase 15) later |
 | `docs/` | Roadmap, phase status, architecture, security, integrations, decisions |
 | `tests/` | unit / contract / integration / security |

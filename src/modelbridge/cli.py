@@ -217,11 +217,13 @@ def status() -> None:
         f"({', '.join(platform_registry.keys()) or 'none'})"
     )
     console.print(
-        "Capabilities: provider discovery and model listing (ollama); platform "
-        "detection, compatibility checks and configuration transactions with "
-        "preview/backup/rollback/redacted audit (opencode); saved connection "
-        "profiles, audit-log history and recorded-backup restore (Phase 3); "
-        "durable model discovery registry (Phase 4)."
+        "Capabilities: provider discovery and model listing (ollama, "
+        "openai-compatible); platform detection, compatibility checks and "
+        "configuration transactions with preview/backup/rollback/redacted audit "
+        "(opencode); saved connection profiles, audit-log history and "
+        "recorded-backup restore (Phase 3); durable model discovery registry "
+        "(Phase 4); loopback-first OpenAI-compatible endpoints with "
+        "credential-required remote policy (Phase 5)."
     )
 
 
@@ -612,10 +614,13 @@ def providers_inspect(
 @models_app.command("list")
 def models_list(
     provider: str = typer.Option(..., "--provider", help="Provider adapter id."),
+    endpoint: str | None = typer.Option(
+        None, "--endpoint", help="Non-secret base URL override for the provider."
+    ),
     details: bool = typer.Option(False, "--details", help="Include extra metadata columns."),
 ) -> None:
     """List installed/available models exactly as the provider reports them."""
-    adapter = _load_provider(provider, None)
+    adapter = _load_provider(provider, _endpoint_from_option(endpoint))
     try:
         models = adapter.list_models()
     except ModelBridgeError as exc:
@@ -649,10 +654,18 @@ def models_list(
 
 
 @models_app.command("refresh")
-def models_refresh(provider: list[str] = _PROVIDER_OPTION) -> None:
+def models_refresh(
+    provider: list[str] = _PROVIDER_OPTION,
+    endpoint: str | None = typer.Option(
+        None, "--endpoint", help="Non-secret base URL override (requires exactly one --provider)."
+    ),
+) -> None:
     """Discover models from providers and merge them into the local registry."""
     paths = resolve_paths()
-    provider_registry = create_provider_registry()
+    endpoint_config = _endpoint_from_option(endpoint)
+    if endpoint_config is not None and len(provider) != 1:
+        _fail("--endpoint requires exactly one --provider (it overrides that provider's endpoint)")
+    provider_registry = create_provider_registry(endpoint_override=endpoint_config)
     try:
         adapters: list[ProviderAdapter] = (
             [provider_registry.get(item) for item in provider]

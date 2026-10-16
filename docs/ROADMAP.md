@@ -139,7 +139,7 @@ Acceptance criteria:
 Status: ✅ complete (2026-10-16). Evidence:
 [`PHASE_STATUS.md`](PHASE_STATUS.md); version 0.4.0.
 
-## Phase 5 - OpenAI-compatible provider adapter
+## Phase 5 - OpenAI-compatible provider adapter ✅ complete (2026-10-16)
 
 Goal: connect any OpenAI-compatible local server (LM Studio, llama.cpp, vLLM,
 ...) through its documented endpoints only.
@@ -151,14 +151,31 @@ policy (non-loopback endpoints require explicit configuration and a
 
 Acceptance criteria:
 
-- [ ] A local OpenAI-compatible fixture server passes the adapter integration
+- [x] A local OpenAI-compatible fixture server passes the adapter integration
       suite; at least one real local server is verified if one is available on
       the machine (otherwise the limitation is recorded as such).
-- [ ] URLs containing userinfo are rejected; loopback endpoints work without
-      credentials.
-- [ ] Health states and error taxonomy match the Ollama adapter's behaviour.
-- [ ] A switch through OpenCode using such an endpoint is validated (config
+      (Real-socket fixture servers in
+      `tests/integration/test_openai_compatible_live.py`; verified live against
+      Ollama's documented `/v1` OpenAI compatibility layer at
+      `http://127.0.0.1:11434/v1` - 4 models listed, registered, inspected.)
+- [x] URLs containing userinfo are rejected; loopback endpoints work without
+      credentials. (`EndpointConfig` validation; loopback sends no
+      `Authorization` header. Non-loopback endpoints are refused without an
+      in-memory credential and the descriptor sets `credential_required` -
+      decision 0006.)
+- [x] Health states and error taxonomy match the Ollama adapter's behaviour.
+      (`reachable` / `timeout` / `unreachable` / `misconfigured` plus
+      `auth_failed` for HTTP 401/403; typed errors for listing and detail.)
+- [x] A switch through OpenCode using such an endpoint is validated (config
       apply + live verify) or the limitation is documented.
+      (Automated live suite: full transaction through the real OpenCode
+      binary against an isolated config dir, `live_connection` verification;
+      the switch uncovered and fixed a verification gap - live checks now run
+      `opencode models --standalone`, so the private server reads exactly the
+      configuration under test.)
+
+Status: ✅ complete (2026-10-16). Evidence:
+[`PHASE_STATUS.md`](PHASE_STATUS.md); version 0.5.0.
 
 ## Phase 6 - OpenClaw platform adapter
 

@@ -6,6 +6,57 @@ All notable changes to ModelBridge are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-10-16
+
+### Added
+
+- Generic OpenAI-compatible provider adapter
+  (`providers/openai_compatible/adapter.py`, provider id
+  `openai-compatible`, decision 0006): talks only to the documented
+  `GET {base_url}/models` endpoint (health probe, listing and single-model
+  detail - no per-model retrieve route is assumed). Default endpoint is LM
+  Studio's `http://127.0.0.1:1234/v1`, overridable per profile or with
+  `--endpoint`. Loopback-first credential policy: loopback endpoints need no
+  credentials and send no `Authorization` header; non-loopback endpoints set
+  `credential_required` (the compatibility engine then blocks profiles without
+  a `credential_ref`) and the adapter refuses to send any request without an
+  in-memory `api_key`, which is never stored or serialized. Userinfo URLs are
+  rejected by contract validation. Capabilities are never inferred: the models
+  list carries none, so every capability stays `UNKNOWN` and the engine
+  reports `compatible_with_limitations`; requiring a capability yields
+  `unknown_untested` and a refusal.
+- CLI: `--endpoint` on `models list`; `--endpoint` on `models refresh`
+  (requires exactly one `--provider`).
+- Fixture-server integration suite
+  (`tests/integration/test_openai_compatible_live.py`): real sockets serving
+  documented shapes (happy path, auth-required, wrong base URL, non-OpenAI
+  body), a probe of the common local ports for a real server, and a full
+  switch through the real OpenCode binary against an isolated config
+  directory.
+- Decision record 0006 (OpenAI-compatible endpoint policy).
+
+### Fixed
+
+- OpenCode live verification now runs `opencode models --standalone`: without
+  the flag the command talks to any running background service, which may be
+  bound to a different or stale configuration (observed 2026-10-16: a custom
+  provider entry written to an isolated config directory was invisible to the
+  background service, while `--standalone` listed it). On versions without the
+  flag the adapter falls back to the plain command and discloses the fallback
+  in the verification detail. The Phase 2 live switch test now passes for the
+  correct reason (previously it could also have passed through OpenCode's
+  auto-detected Ollama models).
+- OpenCode base-URL construction no longer doubles `/v1` when the profile
+  endpoint is already an OpenAI API root (for example
+  `http://127.0.0.1:1234/v1`): the value is written verbatim.
+
+### Changed
+
+- Shared HTTP helpers accept per-request headers (used for the in-memory
+  `Authorization` header; header values never appear in diagnostics).
+- `status` reports two registered providers; the capabilities line states the
+  Phase 5 loopback-first policy.
+
 ## [0.4.0] - 2026-10-16
 
 ### Added

@@ -137,6 +137,17 @@ defend against a compromised operating system or hostile local administrators.
   untrusted data. They are parsed as data and may inform *findings*, never
   instructions. ModelBridge agents do not execute commands found in content.
 
+### T13 - Unintended outbound traffic to remote model endpoints
+
+- The OpenAI-compatible adapter follows a loopback-first policy (decision
+  0006): loopback endpoints work without credentials; a non-loopback endpoint
+  is refused before any request is sent unless a key is supplied in memory,
+  and the descriptor sets `credential_required` so the compatibility engine
+  blocks profiles without a `credential_ref`.
+- Keys are transient in-memory values used only to build request headers;
+  they are never stored, serialized or logged.
+- Unparseable endpoint hosts fail closed (treated as remote).
+
 ## Explicit non-goals
 
 - Defending against a compromised local OS, malicious administrator, or

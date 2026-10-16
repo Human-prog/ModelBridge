@@ -28,7 +28,9 @@ discover providers -> discover models -> choose model + platform
   `core/transactions.py`).
 - **Contracts** (`contracts/`): versioned data structures exchanged between
   core and adapters.
-- **Provider adapters** (`providers/`): model sources (Ollama first).
+- **Provider adapters** (`providers/`): model sources (Ollama since Phase 2;
+  generic OpenAI-compatible servers since Phase 5 with a loopback-first
+  credential policy - decision 0006).
 - **Platform adapters** (`platforms/`): destinations (OpenCode first).
 - **Profiles** (`core/profiles.py`, Phase 3): named provider/model/platform
   connections persisted as one versioned JSON document
@@ -149,7 +151,7 @@ modelbridge/
 │   │                         model, operation, compatibility) - see ADR-0001
 │   ├── core/                 errors, registries, compatibility engine, transaction engine,
 │   │                         profile store, model registry
-│   ├── providers/            provider protocol + Ollama adapter
+│   ├── providers/            provider protocol + Ollama and OpenAI-compatible adapters
 │   ├── platforms/            platform protocol + OpenCode adapter
 │   ├── security/             redaction, audit log; SecureCore/CodeShield/KernelGuard later
 │   └── utils/                filesystem helpers (snapshots, atomic writes, hashing)

@@ -25,8 +25,10 @@ class TestStatus:
         assert "ModelBridge" in result.stdout
         assert "provider=1" in result.stdout
         assert "platform=1" in result.stdout
-        assert "1 provider(s) (ollama)" in result.stdout
-        assert "1 platform(s) (opencode)" in result.stdout
+        assert "2 provider(s)" in result.stdout
+        assert "openai-compatible" in result.stdout
+        assert "1 platform(s)" in result.stdout
+        assert "opencode" in result.stdout
 
     def test_status_is_honest_about_pending_phases(self) -> None:
         result = runner.invoke(app, ["status"])

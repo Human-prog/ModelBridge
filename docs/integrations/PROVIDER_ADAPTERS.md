@@ -10,6 +10,7 @@ that. The protocol is defined in `src/modelbridge/providers/base.py`.
 | Adapter | Provider ID | Type | Since |
 | --- | --- | --- | --- |
 | Ollama | `ollama` | `local_server` | Phase 2 |
+| OpenAI-compatible server | `openai-compatible` | `openai_compatible` | Phase 5 |
 
 ## Ollama
 
@@ -74,6 +75,94 @@ split, and never used to build file paths or shell commands.
   shared HTTP helper behaviour: timeouts, size bounds, redaction).
 - Live: `tests/integration/test_ollama_live.py` (skips with an explicit
   reason when no server is reachable; results recorded in `docs/PHASE_STATUS.md`).
+
+## OpenAI-compatible servers
+
+Source: `src/modelbridge/providers/openai_compatible/adapter.py`.
+Verified 2026-10-16 against Ollama's documented OpenAI compatibility layer
+(`http://127.0.0.1:11434/v1`, a real local OpenAI-compatible server on this
+machine; Ollama 0.35.1) and against real-socket fixture servers in the
+integration suite. LM Studio, llama.cpp and vLLM share the same documented
+models-list shape; no such server was installed on this machine for testing
+(recorded as a limitation in `docs/PHASE_STATUS.md`).
+
+### Endpoints used
+
+| Endpoint | Purpose | Notes |
+| --- | --- | --- |
+| `GET {base_url}/models` | health probe, model listing, single-model detail | the OpenAI HTTP API's documented models list; `base_url` is the API root exactly as an OpenAI client uses it, including the `/v1` segment when the server mounts the API there |
+
+Default endpoint: `http://127.0.0.1:1234/v1` (LM Studio's documented listen
+address; a convenience default, not a claim that a server is running). Override
+per profile or with `--endpoint` (llama.cpp commonly `http://127.0.0.1:8080/v1`,
+vLLM `http://127.0.0.1:8000/v1`). Timeout comes from
+`EndpointConfig.timeout_seconds`; responses are size-bounded.
+
+The single-model retrieve route (`GET {base_url}/models/{id}`) is deliberately
+**not** used: local servers do not uniformly implement it. `describe_model()`
+reads the list and matches the identifier verbatim.
+
+### Credential policy (loopback-first, decision 0006)
+
+- Loopback endpoints (`localhost`, `127.0.0.0/8`, `::1`, and the unspecified
+  address `0.0.0.0`/`::` which connects to the local machine) work without
+  credentials; no `Authorization` header is sent.
+- Non-loopback endpoints are treated as remote: `discover()` reports
+  `credential_required`, so the compatibility engine blocks a profile without a
+  `credential_ref` (`profile.credential_missing`), and the adapter refuses to
+  send any request without an `api_key` - no anonymous probe of a remote
+  endpoint, ever.
+- A supplied `api_key` is an in-memory value used only to build an
+  `Authorization: Bearer` header. It is never stored, serialized or logged;
+  secure credential storage (`credential_ref` resolution) arrives with
+  SecureCore (Phase 8).
+- URLs containing userinfo (`http://user:pass@host`) are rejected by
+  `EndpointConfig` before the adapter is even constructed.
+
+### Health states
+
+`health_check()` never raises; it maps failures onto `HealthStatus` values the
+same way the Ollama adapter does:
+
+- `reachable` - the server answered and the body parses as a JSON object with a
+  `data` list; a reachable server whose body is not a models list is
+  `reachable` with a warning message (the base URL may be wrong);
+- `timeout` / `unreachable` - connection-level problems;
+- `auth_failed` - HTTP 401/403 (the endpoint requires credentials);
+- `misconfigured` - other HTTP error statuses, or a non-loopback endpoint with
+  no credential configured (refused without any request).
+
+### Capability mapping
+
+The models list carries no capability data, so **every capability stays
+`UNKNOWN`**. ModelBridge never infers support from a model's name or from the
+endpoint type; an OpenAI-compatible endpoint is therefore reported as
+compatible with limitations, never as verified capability support.
+`owned_by` is kept as a display attribute when present.
+
+### Failure behaviour
+
+- `list_models()` raises `ProviderResponseError` for malformed responses
+  (missing `data` list, non-object entries, missing/blank/non-string `id`) and
+  the typed transport errors (`ProviderTimeoutError`, `ProviderUnreachableError`)
+  for connection problems; identifiers are used verbatim.
+- `describe_model()` raises `UnknownModelError` for identifiers the server does
+  not list.
+- A non-loopback endpoint without a credential raises `ProviderError` before
+  any request is made.
+- `health_check()` messages are redacted before leaving the adapter; the
+  `Authorization` value never appears in any diagnostic.
+
+### Tests
+
+- Unit: `tests/unit/test_openai_compatible_adapter.py` (MockTransport: health
+  mapping, malformed payloads, verbatim identifiers, unknown capabilities,
+  loopback policy, secret handling).
+- Live: `tests/integration/test_openai_compatible_live.py` (real-socket fixture
+  servers for the happy path, auth, wrong base URL and non-OpenAI bodies; a
+  probe for a real local server on the common ports - Ollama's `/v1` layer
+  answers on this machine; and a full switch through the real OpenCode binary
+  asserting the endpoint is written verbatim).
 
 ## Adding a provider
 

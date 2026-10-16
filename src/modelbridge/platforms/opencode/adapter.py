@@ -10,7 +10,14 @@ Verified facts driving this adapter (2026-10-15, OpenCode 1.18.33 on Windows):
   provider example published at https://opencode.ai/docs/providers/.
 * ``opencode models`` is OpenCode's documented way to list available models
   and prints one ``provider/model`` reference per line.  Live verification uses
-  exactly that command with fixed arguments and a bounded timeout.
+  exactly that command with fixed arguments and a bounded timeout, preferring
+  the documented ``--standalone`` flag so a private server reads exactly the
+  adapter's configuration directory: without it the command talks to any
+  running background service, which may be bound to a different (or stale)
+  configuration (observed 2026-10-16 during Phase 5: a custom provider entry
+  written to an isolated config directory was invisible to the background
+  service).  On OpenCode versions without the flag a plain ``opencode models``
+  fallback is used and the fallback is disclosed in the check detail.
 
 What a switch changes (and nothing else):
 
@@ -624,8 +631,16 @@ class OpenCodeAdapter:
             return VerificationResult(
                 verified=True, depth=VerificationDepth.STATIC, checks=tuple(checks)
             )
-        result = self._run([binary, "models"])
+        result, isolated = self._run_models_listing(binary)
         reference = f"{profile.provider_id}/{profile.model_id}"
+        mode_note = (
+            ""
+            if isolated
+            else (
+                " (checked via the background service; this OpenCode version does "
+                "not support --standalone)"
+            )
+        )
         if result.error is not None:
             checks.append(
                 VerificationCheck(
@@ -644,7 +659,7 @@ class OpenCodeAdapter:
                     passed=False,
                     detail=(
                         f"'opencode models' exited with code {result.returncode}: "
-                        f"{output or 'no output'}"
+                        f"{output or 'no output'}{mode_note}"
                     ),
                 )
             )
@@ -661,7 +676,7 @@ class OpenCodeAdapter:
                         passed=True,
                         detail=(
                             f"'{reference}' is listed by 'opencode models' "
-                            f"({len(listed)} model references)"
+                            f"({len(listed)} model references){mode_note}"
                         ),
                     )
                 )
@@ -673,7 +688,7 @@ class OpenCodeAdapter:
                         detail=(
                             f"'{reference}' is not listed by 'opencode models' "
                             f"({len(listed)} model references); OpenCode may not have "
-                            "accepted the configuration"
+                            f"accepted the configuration{mode_note}"
                         ),
                     )
                 )
@@ -781,6 +796,18 @@ class OpenCodeAdapter:
         child_env = {**self._env, "OPENCODE_CONFIG_DIR": str(self._config_dir)}
         return self._run_command(argv, child_env)
 
+    def _run_models_listing(self, binary: str) -> tuple[CommandResult, bool]:
+        """List models, preferring the isolated ``--standalone`` mode.
+
+        Returns the command result and whether isolated mode was used.  On
+        OpenCode versions that reject the flag, the plain command is used as a
+        fallback and the caller discloses that in the check detail.
+        """
+        result = self._run([binary, "models", "--standalone"])
+        if result.error is None and result.returncode != 0 and _is_unknown_flag(result):
+            return self._run([binary, "models"]), False
+        return result, True
+
 
 def _expected_base_url(profile: ConnectionProfile) -> str:
     endpoint = profile.endpoint
@@ -789,7 +816,18 @@ def _expected_base_url(profile: ConnectionProfile) -> str:
             "OpenCode plans require a concrete endpoint in the profile; the caller "
             "must fill in the provider's default endpoint"
         )
-    return f"{endpoint.base_url}{_OPENAI_COMPATIBLE_PATH_SUFFIX}"
+    base_url = endpoint.base_url
+    if base_url.endswith(_OPENAI_COMPATIBLE_PATH_SUFFIX):
+        # The endpoint already is an OpenAI API root (for example LM Studio's
+        # http://127.0.0.1:1234/v1); OpenCode needs exactly this baseURL.
+        return base_url
+    return f"{base_url}{_OPENAI_COMPATIBLE_PATH_SUFFIX}"
+
+
+def _is_unknown_flag(result: CommandResult) -> bool:
+    """True when the command output looks like a rejected/unknown CLI flag."""
+    text = f"{result.stderr or ''}\n{result.stdout or ''}".lower()
+    return "unknown" in text and ("flag" in text or "argument" in text)
 
 
 def _first_version_token(text: str) -> str | None:

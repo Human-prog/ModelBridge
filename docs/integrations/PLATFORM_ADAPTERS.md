@@ -75,11 +75,18 @@ written.
 1. `config.parse` - the resulting file is valid JSON/JSONC;
 2. `config.target_state` - provider entry, `options.baseURL`, the model key
    and the top-level `model` match the profile exactly;
-3. `platform.live_list` - runs the OpenCode CLI (`<binary> models`, fixed
-   arguments, bounded timeout) with `OPENCODE_CONFIG_DIR` forced to the
-   adapter's directory, and checks that `"<provider>/<model>"` appears in the
-   listing. Reaching this check yields
-   `VerificationDepth.LIVE_CONNECTION`.
+3. `platform.live_list` - runs the OpenCode CLI (`<binary> models
+   --standalone`, fixed arguments, bounded timeout) with
+   `OPENCODE_CONFIG_DIR` forced to the adapter's directory, and checks that
+   `"<provider>/<model>"` appears in the listing. `--standalone` starts a
+   private server that reads exactly this configuration directory; without it
+   the command talks to any running background service, which may be bound to
+   a different (or stale) configuration - observed 2026-10-16: a custom
+   provider entry written to an isolated config directory was invisible to the
+   background service, and the plain command listed only auto-detected/local
+   providers. On OpenCode versions that reject the flag, the adapter falls
+   back to the plain command and discloses the fallback in the check detail.
+   Reaching this check yields `VerificationDepth.LIVE_CONNECTION`.
 
 If the `opencode` binary is unavailable, only the static checks run and the
 result is reported at `VerificationDepth.STATIC` with an explicit note - it is

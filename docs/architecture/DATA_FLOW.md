@@ -20,6 +20,21 @@ Trust boundary: the provider response is untrusted data. It is parsed into
 strict contract models, bounds-checked, and never executed. Model identifiers
 are opaque strings used verbatim in later requests only.
 
+OpenAI-compatible adapters (Phase 5) follow the same pattern with a single
+endpoint:
+
+```
+CLI -> ProviderRegistry -> OpenAICompatibleProviderAdapter
+                              |
+                    GET {base_url}/models    (health probe + listing + detail)
+                              |
+                    loopback endpoints: no credentials, no Authorization header
+                    non-loopback endpoints: refused without an in-memory
+                    api_key; descriptor sets credential_required so the
+                    compatibility engine blocks profiles without a
+                    credential_ref (decision 0006 - nothing stored, ever)
+```
+
 ## 2. Compatibility evaluation (no I/O)
 
 ```
@@ -122,7 +137,7 @@ CLI models refresh --> ModelRegistry.refresh(adapters)
                             |            |
                  ProviderAdapter       models.json (atomic write)
                  health_check -> /     (one versioned document)
-                 list_models  -> /api/tags (+ /api/show facts)
+                 list_models  -> provider listing (/api/tags, /v1/models, ...)
                             |
                  merge by (provider_id, model_id):
                  add / update (fingerprint changed) / confirm (last seen)

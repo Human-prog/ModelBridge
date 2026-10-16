@@ -39,6 +39,7 @@ from modelbridge.core.registry import (
 )
 from modelbridge.platforms.opencode.adapter import OpenCodeAdapter
 from modelbridge.providers.ollama.adapter import OllamaProviderAdapter
+from modelbridge.providers.openai_compatible.adapter import OpenAICompatibleProviderAdapter
 from tests.fixtures.factories import make_health, make_model, make_platform, make_provider
 
 
@@ -163,20 +164,27 @@ class TestPlatformRegistry:
 
 
 class TestFactories:
-    def test_provider_factory_registers_ollama(self) -> None:
+    def test_provider_factory_registers_both_adapters(self) -> None:
         registry = create_provider_registry()
         assert isinstance(registry, ProviderRegistry)
         assert registry.kind == "provider"
-        assert registry.keys() == ("ollama",)
-        adapter = registry.get("ollama")
-        assert isinstance(adapter, OllamaProviderAdapter)
-        assert adapter.discover().endpoint.base_url == "http://127.0.0.1:11434"
+        assert registry.keys() == ("ollama", "openai-compatible")
+        ollama = registry.get("ollama")
+        assert isinstance(ollama, OllamaProviderAdapter)
+        assert ollama.discover().endpoint.base_url == "http://127.0.0.1:11434"
+        compatible = registry.get("openai-compatible")
+        assert isinstance(compatible, OpenAICompatibleProviderAdapter)
+        assert compatible.discover().endpoint.base_url == "http://127.0.0.1:1234/v1"
+        assert compatible.discover().credential_required is False
 
     def test_provider_factory_applies_endpoint_override(self) -> None:
         endpoint = EndpointConfig(base_url="http://127.0.0.1:9999")
         registry = create_provider_registry(endpoint_override=endpoint)
-        adapter = registry.get("ollama")
-        assert adapter.discover().endpoint.base_url == "http://127.0.0.1:9999"
+        assert registry.get("ollama").discover().endpoint.base_url == "http://127.0.0.1:9999"
+        assert (
+            registry.get("openai-compatible").discover().endpoint.base_url
+            == "http://127.0.0.1:9999"
+        )
 
     def test_platform_factory_registers_opencode(self) -> None:
         registry = create_platform_registry()
