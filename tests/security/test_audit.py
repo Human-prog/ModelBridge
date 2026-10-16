@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from modelbridge.contracts.operation_v1 import (
     BackupReference,
@@ -162,3 +163,31 @@ class TestFromOperationResult:
         event = AuditEvent.from_operation_result(result, app_version="0.9.0")
         assert event.backup_id == "backup-1"
         assert event.backup_path == "C:/backups/01-config.json"
+        assert event.backup_sha256 == sha256_hex(data)
+        assert event.backup_size_bytes == len(data)
+
+
+class TestReadEvents:
+    def test_missing_log_reads_as_empty(self, tmp_path: Path) -> None:
+        assert AuditLog(tmp_path / "operations.jsonl").read_events() == ([], ())
+
+    def test_valid_records_round_trip(self, tmp_path: Path) -> None:
+        log = AuditLog(tmp_path / "operations.jsonl")
+        log.append(make_event())
+        log.append(make_event(operation_id="op-2"))
+        events, problems = log.read_events()
+        assert problems == ()
+        assert [event.operation_id for event in events] == ["op-1", "op-2"]
+
+    def test_unreadable_lines_are_reported_not_raised(self, tmp_path: Path) -> None:
+        log = AuditLog(tmp_path / "operations.jsonl")
+        log.append(make_event())
+        with log.path.open("a", encoding="utf-8") as handle:
+            handle.write("{not json}\n")
+        events, problems = log.read_events()
+        assert [event.operation_id for event in events] == ["op-1"]
+        assert len(problems) == 1
+        assert "line 2" in problems[0]
+        # The strict reader still fails loudly.
+        with pytest.raises(ValidationError, match="validation error"):
+            log.events()

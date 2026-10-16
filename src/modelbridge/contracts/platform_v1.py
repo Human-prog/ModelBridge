@@ -94,6 +94,10 @@ class ConfigurationSummary(_ContractModel):
     readable: bool
     writable: bool
     last_modified: datetime | None = None
+    active_model_ref: str | None = Field(default=None, max_length=256)
+    """The model reference the configuration currently selects, in the
+    platform's own notation (OpenCode: ``<provider>/<model>``).  ``None`` means
+    the platform cannot report it - unknown is never guessed."""
     notes: tuple[str, ...] = ()
     schema_version: Literal[1] = SCHEMA_VERSION
 

@@ -86,6 +86,15 @@ result is reported at `VerificationDepth.STATIC` with an explicit note - it is
 never reported as a live check. A failing static check short-circuits before
 the live check runs.
 
+### Inspection
+
+`inspect_configuration()` reports the resolved file path, existence,
+readability, writability, last-modified time, notes (including the
+`OPENCODE_CONFIG` disclosure), and - since Phase 3 - `active_model_ref`: the
+value of the top-level `model` key (the model the configuration selects), or
+unknown as `None` with an explicit note when the file is missing, does not
+select a model, or cannot be parsed. It never guesses a selection.
+
 ### Detection
 
 `detect()` reports `detected` (with the version from `<binary> --version` when
@@ -95,14 +104,20 @@ Missing installations are data, never exceptions.
 
 ### restore_backup
 
-Verifies the backup's SHA-256 before writing it back; a corrupted or missing
-backup is refused with `user_action_required=true`. Used by the engine's
-rollback bookkeeping and, from Phase 3, by user-facing restore commands.
+Verifies the backup's SHA-256 before writing anything back; a corrupted or
+missing backup is refused with `user_action_required=true` and no write. The
+file is replaced atomically and re-read to confirm the restored bytes match
+the recorded SHA-256. Used by the engine's automatic rollback and by the
+user-facing `rollback` command (Phase 3). A backup exists only for a file that
+existed before the change - see Known limitations for created files.
 
 ### Known limitations
 
 - comments and formatting are not preserved by an apply (disclosed in every
   preview);
+- a file that a change *created* (for example `opencode.jsonc` did not exist
+  before a switch) has no backup artifact, so the user-facing `rollback`
+  cannot remove it; automatic in-transaction rollback does remove it;
 - `OPENCODE_CONFIG` (extra merged file) is not edited;
 - the provider implementation is fixed to `@ai-sdk/openai-compatible`;
 - hosted-API providers are excluded until Phase 8 credential handling

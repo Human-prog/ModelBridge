@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import ValidationError
 
-from modelbridge.contracts.profile_v1 import ConnectionProfile
+from modelbridge.contracts.profile_v1 import ConnectionProfile, ProfileStoreDocument
 from modelbridge.contracts.provider_v1 import ModelCapability
 from modelbridge.security.redaction import contains_likely_secret
 from tests.fixtures.factories import make_profile
@@ -69,3 +69,30 @@ class TestConnectionProfile:
     def test_serialized_profile_contains_no_secret_patterns(self) -> None:
         profile = make_profile(credential_ref="ollama-local")
         assert not contains_likely_secret(profile.model_dump_json())
+
+
+class TestProfileStoreDocument:
+    def test_round_trip(self) -> None:
+        document = ProfileStoreDocument(
+            profiles=(
+                make_profile(name="one"),
+                make_profile(name="two", credential_ref="vault:main"),
+            )
+        )
+        restored = ProfileStoreDocument.model_validate_json(document.model_dump_json())
+        assert restored == document
+        assert restored.schema_version == 1
+
+    def test_empty_document_is_valid(self) -> None:
+        assert ProfileStoreDocument().profiles == ()
+
+    def test_rejects_duplicate_profile_names(self) -> None:
+        profile = make_profile(name="dup")
+        twin = profile.model_copy(update={"profile_id": "different-id"})
+        with pytest.raises(ValidationError, match="duplicate profile name"):
+            ProfileStoreDocument(profiles=(profile, twin))
+
+    def test_rejects_extra_fields(self) -> None:
+        payload = {"schema_version": 1, "profiles": [], "unexpected": True}
+        with pytest.raises(ValidationError):
+            ProfileStoreDocument.model_validate(payload)

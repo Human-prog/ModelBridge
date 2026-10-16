@@ -30,8 +30,11 @@ discover providers -> discover models -> choose model + platform
   core and adapters.
 - **Provider adapters** (`providers/`): model sources (Ollama first).
 - **Platform adapters** (`platforms/`): destinations (OpenCode first).
-- **Profiles** (`profiles/`, Phase 3): named provider/model/platform
-  connections; safe to serialize, never containing secrets.
+- **Profiles** (`core/profiles.py`, Phase 3): named provider/model/platform
+  connections persisted as one versioned JSON document
+  (`<config_dir>/profiles.json`; decision 0004). Safe to serialize, never
+  containing secrets; the CLI resolves names to profiles and the transaction
+  engine plans against them.
 
 ### Track B - Security and integrity (supporting)
 
@@ -110,7 +113,9 @@ OS access.
    `contracts/README.md`.
 4. **Configuration changes are transactions.** Preview, approval, backup,
    minimal change, validation, verification, rollback and audit are defined in
-   `docs/security/CONFIGURATION_CHANGE_POLICY.md`.
+   `docs/security/CONFIGURATION_CHANGE_POLICY.md`. Restoring a recorded backup
+   (`modelbridge rollback`) runs the same transaction with the recorded backup
+   as the change source and a fresh safety backup as the recovery point.
 5. **Secrets never leave secure storage.** Profiles carry credential
    *references*; logs and results are redacted; OS-native storage arrives in
    Phase 8.
@@ -136,7 +141,7 @@ modelbridge/
 │   ├── config/paths.py       per-user application directories
 │   ├── contracts/            versioned schemas (provider, platform, profile,
 │   │                         operation, compatibility) - see ADR-0001
-│   ├── core/                 errors, registries, compatibility engine, transaction engine
+│   ├── core/                 errors, registries, compatibility engine, transaction engine, profile store
 │   ├── providers/            provider protocol + Ollama adapter
 │   ├── platforms/            platform protocol + OpenCode adapter
 │   ├── security/             redaction, audit log; SecureCore/CodeShield/KernelGuard later

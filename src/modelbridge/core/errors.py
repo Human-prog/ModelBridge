@@ -98,3 +98,29 @@ class ConfigurationApplyError(ModelBridgeError):
     def __init__(self, platform_id: str, message: str) -> None:
         self.platform_id = platform_id
         super().__init__(f"platform {platform_id!r}: {message}")
+
+
+class ProfileStoreError(ModelBridgeError):
+    """The connection-profile store is unreadable, corrupt or cannot be written.
+
+    A broken store is reported, never silently reset or overwritten (see the
+    state-recovery policy in ``docs/ROADMAP.md``, Phase 14).
+    """
+
+
+class UnknownProfileError(ModelBridgeError):
+    """No saved profile has the requested name."""
+
+    def __init__(self, name: str, available: tuple[str, ...]) -> None:
+        self.name = name
+        self.available = available
+        known = ", ".join(available) if available else "(none)"
+        super().__init__(f"no saved profile named {name!r}; saved profiles: {known}")
+
+
+class DuplicateProfileError(ModelBridgeError):
+    """A profile with the same name is already saved."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        super().__init__(f"a profile named {name!r} already exists; use --force to replace it")

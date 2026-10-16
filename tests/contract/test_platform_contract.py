@@ -84,6 +84,26 @@ class TestConfigurationSummary:
         assert restored == summary
         assert restored.writable is False
 
+    def test_active_model_ref_defaults_to_unknown(self) -> None:
+        summary = ConfigurationSummary(
+            mechanism=ConfigurationMechanism.JSON_FILE,
+            exists=False,
+            readable=False,
+            writable=True,
+        )
+        assert summary.active_model_ref is None
+
+    def test_active_model_ref_round_trips(self) -> None:
+        summary = ConfigurationSummary(
+            mechanism=ConfigurationMechanism.JSON_FILE,
+            exists=True,
+            readable=True,
+            writable=True,
+            active_model_ref="ollama/qwen2.5-coder:7b",
+        )
+        restored = ConfigurationSummary.model_validate_json(summary.model_dump_json())
+        assert restored.active_model_ref == "ollama/qwen2.5-coder:7b"
+
 
 class TestPlatformDetection:
     def test_round_trip(self) -> None:

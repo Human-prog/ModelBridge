@@ -82,3 +82,25 @@ class ConnectionProfile(_ContractModel):
         if self.updated_at < self.created_at:
             raise ValueError("updated_at must not be earlier than created_at")
         return self
+
+
+class ProfileStoreDocument(_ContractModel):
+    """Serialized format of the connection-profile store (``profiles.json``).
+
+    The store is a single versioned JSON document (see
+    ``docs/decisions/0004-connection-profile-storage.md``): user-visible,
+    diffable, trivially backable-up and free of any runtime dependency.  It
+    never contains credential values - saveable profiles carry references only.
+    """
+
+    profiles: tuple[ConnectionProfile, ...] = ()
+    schema_version: Literal[1] = SCHEMA_VERSION
+
+    @model_validator(mode="after")
+    def _names_are_unique(self) -> ProfileStoreDocument:
+        seen: set[str] = set()
+        for profile in self.profiles:
+            if profile.name in seen:
+                raise ValueError(f"duplicate profile name {profile.name!r} in the store document")
+            seen.add(profile.name)
+        return self

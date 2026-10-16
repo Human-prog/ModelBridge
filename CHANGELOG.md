@@ -6,6 +6,38 @@ All notable changes to ModelBridge are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-10-16
+
+### Added
+
+- Saved connection profiles: `modelbridge profile create / list / show /
+  remove`, `profile seed --provider <id>` (one profile per installed model)
+  and `profile active` (reports which saved profile matches the current
+  platform configuration, or that none does). The store is a single versioned
+  JSON document (`<config_dir>/profiles.json`, decision 0004); profiles carry
+  `credential_ref` placeholders only.
+- `modelbridge switch --profile <name>`: switching addressed by saved profile
+  (provider/model arguments optional, conflicting combinations rejected).
+- `modelbridge history`: operation history read from the redacted audit log,
+  with profile names resolved from the store and explicit "(not saved)" labels
+  for ad-hoc records.
+- `modelbridge rollback --list` and `modelbridge rollback --backup <id>`:
+  restores a recorded backup through the transaction engine after verifying
+  both the backup's and the current file's SHA-256, takes a safety backup of
+  the replaced state, re-validates the result and records the operation.
+- `AuditEvent.backup_sha256` / `backup_size_bytes` so recorded backups can be
+  integrity-verified before a restore; pre-Phase-3 records without this
+  metadata are reported as not restorable instead of being guessed.
+- `ConfigurationSummary.active_model_ref`: inspection now reports the model
+  the platform configuration currently selects (OpenCode reads `model`).
+- `ProfileStoreDocument` contract (`contracts/profile_v1.py`) with duplicate
+  name rejection; `ProfileStore` (`core/profiles.py`) with corruption and
+  duplicate handling.
+- `ConfigurationTransactionEngine.restore()`: the rollback counterpart of
+  `switch()`, with `RestorePreview`, approval callback and the same
+  validate/verify/rollback-on-failure guarantees.
+- Decision record `docs/decisions/0004-connection-profile-storage.md`.
+
 ### Changed
 
 - Adopted the 20-phase roadmap (`docs/ROADMAP.md`) and migrated project records
@@ -14,6 +46,8 @@ All notable changes to ModelBridge are documented here. The format follows
   `docs/architecture/`, `docs/security/` and `docs/integrations/`; root
   `SECURITY.md` and this changelog were added; `AGENTS.md`, `README.md` and
   cross-references were updated. No functional changes.
+- `rollback --list` prints one block per backup so full paths stay copyable.
+- No new runtime dependencies in Phase 3.
 
 ## [0.2.0] - 2026-10-16
 

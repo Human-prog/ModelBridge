@@ -18,5 +18,8 @@ Phase 1 shipped `test_cli_entrypoint.py`, which runs the installed package as a
 real subprocess. Phase 2 added `test_ollama_live.py` (a real Ollama server) and
 `test_opencode_live.py` (the real `opencode` binary plus Ollama, completing a
 full switch transaction against a temporary `OPENCODE_CONFIG_DIR` - the user's
-global configuration is never touched). Both skip with an explicit reason when
-their dependency is missing.
+global configuration is never touched). Phase 3 added `test_profiles_live.py`:
+two real models switched through saved profiles with live verification, a
+byte-identical restore through the transaction engine, stale/active matching
+after hand edits, and a corrupted backup that fails safely. All of these skip
+with an explicit reason when their dependency is missing.

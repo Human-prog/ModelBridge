@@ -86,7 +86,7 @@ Acceptance criteria (met; evidence in `PHASE_STATUS.md`):
       (`VerificationDepth.LIVE_CONNECTION`) and is idempotent on re-run.
 - [x] Simulated failure paths roll back; the audit log is redacted.
 
-## Phase 3 - Connection profiles and switching
+## Phase 3 - Connection profiles and switching ✅ complete (2026-10-16)
 
 Goal: first-class, named connection profiles and safe switching between local
 models, with history and rollback exposed to the user.
@@ -100,17 +100,20 @@ installed Ollama models; live re-verification for a second model.
 
 Acceptance criteria:
 
-- [ ] Named profiles persist locally and survive process restarts; they carry
+- [x] Named profiles persist locally and survive process restarts; they carry
       `credential_ref` placeholders only (no secret values anywhere).
-- [ ] Switching between at least two real local models works end to end
+- [x] Switching between at least two real local models works end to end
       (dry-run, approval, apply, live verification) with evidence recorded.
-- [ ] The active profile is displayed accurately; a configuration changed
+- [x] The active profile is displayed accurately; a configuration changed
       outside ModelBridge is detected rather than reported as active.
-- [ ] `rollback` restores a selected backup after validation; a corrupted or
+- [x] `rollback` restores a selected backup after validation; a corrupted or
       missing backup fails safely with no writes.
-- [ ] Missing profile / unavailable model / ambiguous target fail with
+- [x] Missing profile / unavailable model / ambiguous target fail with
       actionable messages and no partial writes.
-- [ ] Tests cover success and failure paths; documentation updated.
+- [x] Tests cover success and failure paths; documentation updated.
+
+Status: ✅ complete (2026-10-16). Evidence:
+[`PHASE_STATUS.md`](PHASE_STATUS.md); version 0.3.0.
 
 ## Phase 4 - Model discovery and capability registry
 

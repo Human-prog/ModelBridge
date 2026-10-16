@@ -52,6 +52,7 @@ MODEL_ID = "fake-model"
 PLATFORM_ID = "fake-platform"
 
 ApplyBehavior = Callable[[Path], OperationResult]
+RestoreBehavior = Callable[[BackupReference], OperationResult]
 
 
 def make_fake_profile(**overrides: object) -> ConnectionProfile:
@@ -176,6 +177,9 @@ class FakePlatform:
         applied_content: bytes = b'{"fake": "applied"}\n',
         verification: VerificationResult | None = None,
         verify_error: Exception | None = None,
+        active_model_ref: str | None = None,
+        restore_behavior: RestoreBehavior | None = None,
+        restore_error: Exception | None = None,
     ) -> None:
         self.config_path = config_path
         self.calls: list[str] = []
@@ -192,6 +196,9 @@ class FakePlatform:
         self._applied_content = applied_content
         self._verification = verification
         self._verify_error = verify_error
+        self._active_model_ref = active_model_ref
+        self._restore_behavior = restore_behavior
+        self._restore_error = restore_error
 
     def detect(self) -> PlatformDetection:
         self.calls.append("detect")
@@ -219,6 +226,7 @@ class FakePlatform:
             exists=exists,
             readable=True,
             writable=True,
+            active_model_ref=self._active_model_ref,
             notes=("fake configuration summary",),
         )
 
@@ -276,6 +284,10 @@ class FakePlatform:
 
     def restore_backup(self, backup: BackupReference) -> OperationResult:
         self.calls.append("restore_backup")
+        if self._restore_error is not None:
+            raise self._restore_error
+        if self._restore_behavior is not None:
+            return self._restore_behavior(backup)
         Path(backup.source_path).parent.mkdir(parents=True, exist_ok=True)
         Path(backup.source_path).write_bytes(Path(backup.backup_path).read_bytes())
         return make_operation_result(

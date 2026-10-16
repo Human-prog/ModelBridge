@@ -257,6 +257,23 @@ class TestInspectConfiguration:
         summary = adapter.inspect_configuration()
         assert any("OPENCODE_CONFIG" in note for note in summary.notes)
 
+    def test_reports_the_currently_selected_model(self, tmp_path: Path) -> None:
+        adapter = make_adapter(tmp_path, config_text='{"model": "ollama/qwen2.5-coder:7b"}')
+        summary = adapter.inspect_configuration()
+        assert summary.active_model_ref == "ollama/qwen2.5-coder:7b"
+
+    def test_missing_selection_is_reported_as_unknown(self, tmp_path: Path) -> None:
+        adapter = make_adapter(tmp_path, config_text="{}")
+        summary = adapter.inspect_configuration()
+        assert summary.active_model_ref is None
+        assert any("does not select a default model" in note for note in summary.notes)
+
+    def test_unparseable_configuration_keeps_selection_unknown(self, tmp_path: Path) -> None:
+        adapter = make_adapter(tmp_path, config_text="{not json")
+        summary = adapter.inspect_configuration()
+        assert summary.active_model_ref is None
+        assert any("cannot be parsed" in note for note in summary.notes)
+
 
 class TestPlanConfiguration:
     def test_creates_file_for_missing_config(self, tmp_path: Path) -> None:

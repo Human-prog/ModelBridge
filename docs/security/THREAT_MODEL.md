@@ -70,6 +70,10 @@ defend against a compromised operating system or hostile local administrators.
   validation, live verification where supported, rollback on failure.
 - Plans declare `affected_paths`; nothing outside that set may be touched.
 - Backups are never deleted silently.
+- Restoring a recorded backup verifies the backup's SHA-256 before any write
+  (a corrupted or missing backup aborts with `user_action_required=true`); the
+  state being replaced is snapshotted first. Audit records without integrity
+  metadata (pre-Phase-3) are reported as not restorable rather than guessed.
 
 ### T5 - Concurrent modification clobbering user changes
 

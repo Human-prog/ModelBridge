@@ -23,7 +23,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from modelbridge.contracts.operation_v1 import (
     OperationOutcome,
@@ -56,6 +56,10 @@ class AuditEvent(BaseModel):
     affected_paths: tuple[str, ...] = ()
     backup_id: str | None = Field(default=None, max_length=64)
     backup_path: str | None = Field(default=None, max_length=2048)
+    backup_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    """SHA-256 of the backed-up content at creation time; recorded so a later
+    ``rollback`` can prove the backup file was not corrupted or altered."""
+    backup_size_bytes: int | None = Field(default=None, ge=0)
     verification_depth: VerificationDepth | None = None
     rollback_attempted: bool = False
     rollback_succeeded: bool | None = None
@@ -89,6 +93,8 @@ class AuditEvent(BaseModel):
             affected_paths=affected_paths,
             backup_id=result.backup.backup_id if result.backup is not None else None,
             backup_path=result.backup.backup_path if result.backup is not None else None,
+            backup_sha256=result.backup.sha256 if result.backup is not None else None,
+            backup_size_bytes=result.backup.size_bytes if result.backup is not None else None,
             verification_depth=verification_depth,
             rollback_attempted=result.rollback_attempted,
             rollback_succeeded=result.rollback_succeeded,
@@ -147,3 +153,24 @@ class AuditLog:
             if line.strip():
                 events.append(AuditEvent.model_validate_json(line))
         return events
+
+    def read_events(self) -> tuple[list[AuditEvent], tuple[str, ...]]:
+        """Read every record; unreadable lines are reported, never raised.
+
+        Returns ``(events, problems)`` where each problem names the offending
+        line.  Used by display commands (``history``, ``rollback``) that must
+        stay useful on a partially damaged log; the strict :meth:`events`
+        remains for callers that must fail loudly.
+        """
+        if not self._path.is_file():
+            return [], ()
+        events: list[AuditEvent] = []
+        problems: list[str] = []
+        for number, line in enumerate(self._path.read_text(encoding="utf-8").splitlines(), start=1):
+            if not line.strip():
+                continue
+            try:
+                events.append(AuditEvent.model_validate_json(line))
+            except ValidationError as exc:
+                problems.append(f"line {number}: {exc.error_count()} validation error(s)")
+        return events, tuple(problems)

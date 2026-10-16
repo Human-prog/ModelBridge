@@ -1,7 +1,7 @@
 # Configuration Change Policy
 
 This policy is normative for every ModelBridge component that modifies a user's
-platform configuration. It is enforced by `core/transactions.py` (Phase 2);
+platform configuration. It is enforced by `core/transactions.py` (Phases 2-3);
 it also binds adapters and reviewers.
 
 ## The transaction
@@ -49,6 +49,34 @@ Every configuration-changing operation executes these steps in order. The
   backup records source path, backup path, SHA-256, size and timestamp.
   Retention is user-visible.
 
+## Recorded-backup restore (`rollback`)
+
+Restoring an earlier state is itself a transaction and follows the same
+sequence with the recorded backup as the change source:
+
+1. Select a recorded backup from the audit log (only records with full
+   integrity metadata - source path, backup path, SHA-256, size - are
+   offered; older records without it are reported as not restorable instead
+   of being guessed).
+2. Verify the backup file against its recorded SHA-256 before anything else.
+   A missing or mismatched backup aborts with no writes.
+3. Show a preview with the backup metadata and the current file's SHA-256,
+   and require explicit approval.
+4. Snapshot the current state into a fresh safety backup (same rules as any
+   backup). If the source file does not currently exist, the "missing" state
+   itself is the recovery point.
+5. Restore through the platform adapter using atomic replacement.
+6. Re-read the file, compare against the recorded SHA-256, and report at
+   `STATIC` verification depth: a restore is a configuration operation, and
+   the live state was verified when the backed-up change was originally
+   applied.
+7. On any failure after the write started: roll back to the pre-restore
+   snapshot, verify that rollback, and report which recovery artifact remains.
+
+The audit event for the restore references the safety backup it created - the
+user's recovery point. When the current file already matches the backup, the
+operation succeeds as a no-op and writes nothing.
+
 ## Failure handling
 
 | Failure point | Required behaviour |
@@ -61,6 +89,7 @@ Every configuration-changing operation executes these steps in order. The
 | Post-write validation fails | Roll back, verify rollback, report |
 | Verification fails | Roll back, verify rollback, report |
 | Rollback fails | Outcome `failure`, `rollback_attempted=true`, `rollback_succeeded=false`, `user_action_required=true` with exact manual recovery steps and backup location |
+| Backup fails its integrity check before a restore | Abort with no writes; the backup is reported as unusable (never restored from memory or guesswork) |
 
 Every outcome records which phase was reached, so partial progress is
 diagnosable even when rollback itself fails.
@@ -71,10 +100,12 @@ Meaningful operations append one redacted JSON Line to
 `<data_dir>/audit/operations.jsonl` containing: operation id, timestamp,
 operation type, provider/platform/model ids, approval decision, backup
 reference, verification outcome, rollback outcome, and a redacted error
-category. Never recorded: API keys, passwords, bearer tokens, private keys,
+category. Since Phase 3, an operation that created backups also records each
+backup's SHA-256 and size - the values a later `rollback` verifies before
+restoring. Never recorded: API keys, passwords, bearer tokens, private keys,
 raw authorization headers, secret-bearing URLs, full prompts, or unrelated user
-data. The writer (Phase 2) never deletes records; retention is user-visible
-(the file is plain JSONL).
+data. The writer never deletes records; retention is user-visible (the file is
+plain JSONL).
 
 ## Manual steps
 

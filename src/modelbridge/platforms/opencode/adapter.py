@@ -357,6 +357,21 @@ class OpenCodeAdapter:
                 "the configuration file does not exist yet; a switch would create it "
                 "at the default OpenCode location"
             )
+        active_model_ref: str | None = None
+        if exists:
+            try:
+                document = load_config(config_path)
+            except ConfigFileError as exc:
+                notes.append(
+                    f"the configuration cannot be parsed ({exc.reason}); its current "
+                    "selection is unknown"
+                )
+            else:
+                model_ref = document.get("model")
+                if isinstance(model_ref, str) and model_ref.strip():
+                    active_model_ref = model_ref
+                else:
+                    notes.append("the configuration does not select a default model")
         if config_path.name == "config.json":
             notes.append(
                 "this installation uses the legacy config.json name; opencode.jsonc or "
@@ -376,6 +391,7 @@ class OpenCodeAdapter:
             readable=exists and os.access(config_path, os.R_OK),
             writable=_writable_or_creatable(config_path),
             last_modified=last_modified,
+            active_model_ref=active_model_ref,
             notes=tuple(notes),
         )
 

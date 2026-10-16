@@ -1,6 +1,6 @@
 """ModelBridge command-line interface.
 
-Phase 2 surface:
+Phase 3 surface:
 
 * ``status`` - verified build state, paths, registered adapters;
 * ``providers list`` / ``providers inspect ID`` - adapter card and live health;
@@ -8,18 +8,25 @@ Phase 2 surface:
 * ``platforms list`` / ``platforms inspect ID`` - detection, capability card
   and configuration summary;
 * ``compatibility check`` - full provider/model/platform assessment;
+* ``profile create/list/show/remove/seed/active`` - the saved connection
+  profiles and which one the current configuration matches;
 * ``switch`` - the audited configuration transaction (preview, approval,
-  backup, apply, validate, verify, rollback) with ``--dry-run``.
+  backup, apply, validate, verify, rollback) with ``--dry-run``, addressed by
+  ``--profile NAME`` or by ``--provider``/``--model``;
+* ``history`` - recent operations from the redacted audit log;
+* ``rollback`` - restore a recorded backup through the same transaction
+  discipline (integrity check, safety backup, validation, audit).
 
 Commands are never stubbed out to look complete; anything not implemented in
-this build is absent from the command list (see ``docs/ROADMAP.md``).  Named
-connection profiles arrive with Phase 3.
+this build is absent from the command list (see ``docs/ROADMAP.md``).
 """
 
 from __future__ import annotations
 
 import platform as platform_module
 import sys
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import NoReturn
 
@@ -42,6 +49,7 @@ from modelbridge.contracts.compatibility_v1 import (
     CompatibilityStatus,
 )
 from modelbridge.contracts.operation_v1 import (
+    BackupReference,
     ConfigurationPlan,
     OperationOutcome,
     ValidationResult,
@@ -57,23 +65,32 @@ from modelbridge.contracts.provider_v1 import (
 )
 from modelbridge.core.compatibility import evaluate_compatibility
 from modelbridge.core.errors import (
+    DuplicateProfileError,
     ModelBridgeError,
+    ProfileStoreError,
     UnknownAdapterError,
     UnknownModelError,
+    UnknownProfileError,
 )
+from modelbridge.core.profiles import ProfileStore
 from modelbridge.core.registry import create_platform_registry, create_provider_registry
-from modelbridge.core.transactions import ConfigurationTransactionEngine, SwitchOutcome
+from modelbridge.core.transactions import (
+    ConfigurationTransactionEngine,
+    RestoreOutcome,
+    RestorePreview,
+    SwitchOutcome,
+)
 from modelbridge.platforms.base import PlatformAdapter
 from modelbridge.providers.base import ProviderAdapter
-from modelbridge.security.audit import AuditLog
+from modelbridge.security.audit import AuditEvent, AuditLog
 from modelbridge.security.redaction import redact_exception
 
 app = typer.Typer(
     name="modelbridge",
     help=(
         "Local-first model provider connection and switching for AI development tools. "
-        "Phase 2 connects local Ollama models to OpenCode through audited configuration "
-        "transactions (preview, backup, apply, verify, rollback). "
+        "Phase 3 adds saved connection profiles, audit-log history and recorded-backup "
+        "restore on top of the Phase 2 audited configuration transactions."
         "Run 'modelbridge status' for the verified state of this build."
     ),
     no_args_is_help=True,
@@ -86,10 +103,12 @@ models_app = typer.Typer(help="Discover models offered by a provider.", no_args_
 compatibility_app = typer.Typer(
     help="Evaluate provider/model/platform compatibility.", no_args_is_help=True
 )
+profile_app = typer.Typer(help="Save and inspect named connection profiles.", no_args_is_help=True)
 app.add_typer(providers_app, name="providers")
 app.add_typer(platforms_app, name="platforms")
 app.add_typer(models_app, name="models")
 app.add_typer(compatibility_app, name="compatibility")
+app.add_typer(profile_app, name="profile")
 
 console = Console()
 
@@ -189,8 +208,8 @@ def status() -> None:
     console.print(
         "Capabilities: provider discovery and model listing (ollama); platform "
         "detection, compatibility checks and configuration transactions with "
-        "preview/backup/rollback/redacted audit (opencode). Connection profiles, "
-        "operation history and manual restore arrive with Phase 3."
+        "preview/backup/rollback/redacted audit (opencode); saved connection "
+        "profiles, audit-log history and recorded-backup restore (Phase 3)."
     )
 
 
@@ -222,6 +241,313 @@ def _load_platform(platform_id: str) -> PlatformAdapter:
         return registry.get(platform_id)
     except UnknownAdapterError as exc:
         _fail(str(exc))
+
+
+def _profile_store() -> ProfileStore:
+    return ProfileStore(resolve_paths().profiles_path)
+
+
+def _render_profile_detail(profile: ConnectionProfile) -> None:
+    table = Table("Field", "Value", show_header=False)
+    table.add_row("Name", profile.name)
+    table.add_row("Profile ID", profile.profile_id)
+    table.add_row("Provider", profile.provider_id)
+    table.add_row("Model", profile.model_id)
+    table.add_row("Platform", profile.platform_id)
+    table.add_row(
+        "Endpoint", profile.endpoint.base_url if profile.endpoint else "(provider default)"
+    )
+    if profile.endpoint is not None:
+        table.add_row("Endpoint timeout", f"{profile.endpoint.timeout_seconds:g} s")
+        table.add_row("Endpoint TLS verification", "yes" if profile.endpoint.tls_verify else "no")
+    table.add_row("Credential reference", profile.credential_ref or "(not set)")
+    table.add_row(
+        "Required capabilities",
+        ", ".join(sorted(capability.value for capability in profile.required_capabilities))
+        or "(none)",
+    )
+    table.add_row("Created", profile.created_at.astimezone().strftime("%Y-%m-%d %H:%M:%S"))
+    table.add_row("Updated", profile.updated_at.astimezone().strftime("%Y-%m-%d %H:%M:%S"))
+    console.print(table)
+
+
+def _resolve_profile_endpoint(profile: ConnectionProfile) -> ConnectionProfile:
+    """Fill in the provider's default endpoint when the profile has none.
+
+    Raises:
+        ModelBridgeError: when the provider adapter is unknown or cannot be
+            asked (callers treat that profile as unmatchable).
+    """
+    if profile.endpoint is not None:
+        return profile
+    registry = create_provider_registry()
+    provider_adapter = registry.get(profile.provider_id)
+    return profile.model_copy(update={"endpoint": provider_adapter.discover().endpoint})
+
+
+@profile_app.command("create")
+def profile_create(
+    name: str = typer.Argument(help="Unique profile name, for example 'local-coder'."),
+    provider: str = typer.Option(
+        ..., "--provider", help="Provider adapter id, for example 'ollama'."
+    ),
+    model: str = typer.Option(..., "--model", help="Model id exactly as the provider reports it."),
+    platform: str = typer.Option("opencode", "--platform", help="Platform adapter id."),
+    endpoint: str | None = typer.Option(
+        None, "--endpoint", help="Non-secret base URL override for the provider."
+    ),
+    credential_ref: str | None = typer.Option(
+        None,
+        "--credential-ref",
+        help="Opaque reference to a stored credential (never the secret value).",
+    ),
+    require: list[str] = _REQUIRE_OPTION,
+    force: bool = typer.Option(
+        False, "--force", help="Replace an existing profile with the same name."
+    ),
+) -> None:
+    """Save a named connection profile bound to a provider model and platform.
+
+    The provider is asked for the model so a typo fails now instead of at the
+    next switch.  The profile stores no secret material, only a
+    ``credential_ref`` placeholder when one is given.
+    """
+    endpoint_config = _endpoint_from_option(endpoint)
+    provider_adapter = _load_provider(provider, endpoint_config)
+    _load_platform(platform)
+    try:
+        descriptor = provider_adapter.discover()
+        provider_adapter.describe_model(model)
+    except UnknownModelError as exc:
+        _fail(
+            f"{exc}; run 'modelbridge models list --provider {provider}' to list available models"
+        )
+    except ModelBridgeError as exc:
+        _fail(redact_exception(exc))
+    try:
+        profile = ConnectionProfile(
+            name=name,
+            provider_id=provider,
+            model_id=model,
+            platform_id=platform,
+            endpoint=endpoint_config if endpoint_config is not None else descriptor.endpoint,
+            credential_ref=credential_ref,
+            required_capabilities=_parse_required_capabilities(require),
+        )
+    except ValidationError as exc:
+        _fail(f"invalid profile: {redact_exception(exc)}")
+    store = _profile_store()
+    try:
+        saved = store.add(profile, overwrite=force)
+    except (DuplicateProfileError, ProfileStoreError) as exc:
+        _fail(str(exc))
+    console.print(f"Profile [bold]{saved.name}[/bold] saved to {store.path}")
+    _render_profile_detail(saved)
+
+
+@profile_app.command("list")
+def profile_list() -> None:
+    """List saved connection profiles."""
+    store = _profile_store()
+    try:
+        profiles = store.load()
+    except ProfileStoreError as exc:
+        _fail(str(exc))
+    if not profiles:
+        console.print(
+            "No profiles are saved. Create one with 'modelbridge profile create "
+            "--provider ... --model ...', or seed one per installed model with "
+            "'modelbridge profile seed --provider ollama'."
+        )
+        return
+    table = Table("Name", "Provider", "Model", "Platform", "Endpoint")
+    for profile in profiles:
+        endpoint = profile.endpoint.base_url if profile.endpoint else "(provider default)"
+        table.add_row(
+            profile.name, profile.provider_id, profile.model_id, profile.platform_id, endpoint
+        )
+    console.print(table)
+    console.print(f"{len(profiles)} profile(s) saved at {store.path}")
+
+
+@profile_app.command("show")
+def profile_show(
+    name: str = typer.Argument(help="Saved profile name."),
+) -> None:
+    """Show one saved profile in full."""
+    store = _profile_store()
+    try:
+        profile = store.get(name)
+    except (UnknownProfileError, ProfileStoreError) as exc:
+        _fail(str(exc))
+    _render_profile_detail(profile)
+
+
+@profile_app.command("remove")
+def profile_remove(
+    name: str = typer.Argument(help="Saved profile name."),
+    yes: bool = typer.Option(False, "--yes", help="Remove without the interactive prompt."),
+) -> None:
+    """Remove a saved profile (the platform configuration is not touched)."""
+    store = _profile_store()
+    try:
+        profile = store.get(name)
+    except (UnknownProfileError, ProfileStoreError) as exc:
+        _fail(str(exc))
+    if not yes:
+        if not sys.stdin.isatty():
+            _fail(
+                "removal requires confirmation, but this session is not interactive; "
+                "re-run with --yes to remove the profile (nothing was changed)"
+            )
+        if not typer.confirm(f"Remove profile {profile.name!r}?", default=False):
+            console.print("Cancelled; nothing was changed.")
+            raise typer.Exit(code=1)
+    try:
+        store.remove(name)
+    except (UnknownProfileError, ProfileStoreError) as exc:
+        _fail(str(exc))
+    console.print(f"Profile {name!r} removed. The platform configuration was not changed.")
+
+
+@profile_app.command("seed")
+def profile_seed(
+    provider: str = typer.Option(
+        ..., "--provider", help="Provider adapter id to seed profiles from."
+    ),
+    platform: str = typer.Option(
+        "opencode", "--platform", help="Platform adapter id for the new profiles."
+    ),
+    yes: bool = typer.Option(
+        False, "--yes", help="Create the profiles without the interactive prompt."
+    ),
+) -> None:
+    """Create one profile per installed model of a provider (idempotent)."""
+    provider_adapter = _load_provider(provider, None)
+    _load_platform(platform)
+    try:
+        descriptor = provider_adapter.discover()
+        models = provider_adapter.list_models()
+    except ModelBridgeError as exc:
+        _fail(redact_exception(exc))
+    if not models:
+        console.print(f"Provider {provider!r} reports no models; nothing to seed.")
+        return
+    store = _profile_store()
+    try:
+        existing = {profile.name for profile in store.load()}
+    except ProfileStoreError as exc:
+        _fail(str(exc))
+    to_create: list[ConnectionProfile] = []
+    skipped: list[str] = []
+    for model in models:
+        name = f"{provider}/{model.model_id}"
+        if len(name) > 128:
+            skipped.append(f"{name}: name longer than 128 characters")
+            continue
+        if name in existing:
+            skipped.append(f"{name}: already saved")
+            continue
+        to_create.append(
+            ConnectionProfile(
+                name=name,
+                provider_id=provider,
+                model_id=model.model_id,
+                platform_id=platform,
+                endpoint=descriptor.endpoint,
+            )
+        )
+    if not to_create:
+        console.print(f"Nothing to do: {len(models)} model(s) reported, all already have profiles.")
+        for item in skipped:
+            console.print(f"  [dim]skipped {item}[/dim]")
+        return
+    console.print(f"{len(to_create)} profile(s) to create:")
+    for profile in to_create:
+        console.print(f"  - {profile.name}")
+    for item in skipped:
+        console.print(f"  [dim]skipped {item}[/dim]")
+    if not yes:
+        if not sys.stdin.isatty():
+            _fail(
+                "approval is required, but this session is not interactive; re-run "
+                "with --yes to create the profiles (nothing was changed)"
+            )
+        if not typer.confirm(f"Create {len(to_create)} profile(s)?", default=False):
+            console.print("Cancelled; nothing was changed.")
+            raise typer.Exit(code=1)
+    saved: list[ConnectionProfile] = []
+    try:
+        for profile in to_create:
+            saved.append(store.add(profile))
+    except (DuplicateProfileError, ProfileStoreError) as exc:
+        _fail(f"{exc} (profiles saved before the failure remain; re-run 'profile seed')")
+    console.print(f"{len(saved)} profile(s) saved to {store.path}.")
+
+
+@profile_app.command("active")
+def profile_active(
+    platform: str = typer.Option("opencode", "--platform", help="Platform adapter id."),
+) -> None:
+    """Report which saved profile matches the platform's current configuration.
+
+    A profile matches when the platform would change nothing to apply it.  A
+    configuration edited outside ModelBridge (hand-edited, or selecting another
+    model) matches no profile and is reported as such - it is never shown as
+    active.
+    """
+    platform_adapter = _load_platform(platform)
+    store = _profile_store()
+    try:
+        profiles = [profile for profile in store.load() if profile.platform_id == platform]
+    except ProfileStoreError as exc:
+        _fail(str(exc))
+    if not profiles:
+        console.print(f"No saved profiles target platform {platform!r}; nothing to compare.")
+        raise typer.Exit(code=1)
+    try:
+        summary = platform_adapter.inspect_configuration()
+    except ModelBridgeError as exc:
+        _fail(redact_exception(exc))
+    matches: list[ConnectionProfile] = []
+    problems: list[str] = []
+    for profile in profiles:
+        try:
+            filled = _resolve_profile_endpoint(profile)
+            plan = platform_adapter.plan_configuration(filled)
+            validation = platform_adapter.validate_configuration(plan, filled)
+        except ModelBridgeError as exc:
+            problems.append(f"{profile.name}: {redact_exception(exc)}")
+            continue
+        if validation.ok and not plan.modifies_files:
+            matches.append(profile)
+    if len(matches) == 1:
+        active = matches[0]
+        console.print(
+            f"[green]Active profile:[/green] [bold]{active.name}[/bold] "
+            f"({active.provider_id}/{active.model_id} -> {active.platform_id})"
+        )
+        return
+    if len(matches) > 1:
+        names = ", ".join(profile.name for profile in matches)
+        console.print(
+            "[yellow]Ambiguous:[/yellow] several saved profiles match the current "
+            f"configuration: {names}"
+        )
+        console.print("Remove or edit the duplicates so exactly one profile matches.")
+        raise typer.Exit(code=1)
+    console.print("[yellow]No saved profile matches the current configuration.[/yellow]")
+    if summary is not None and summary.active_model_ref:
+        console.print(f"The configuration currently selects: {summary.active_model_ref}")
+    else:
+        console.print("The platform did not report a current selection.")
+    console.print(
+        "The configuration may have been changed outside ModelBridge, or it selects "
+        "a model that has no saved profile (run 'modelbridge profile list')."
+    )
+    for problem in problems:
+        console.print(f"  [dim]- {problem}[/dim]")
+    raise typer.Exit(code=1)
 
 
 @providers_app.command("list")
@@ -433,17 +759,22 @@ def compatibility_check(
 
 @app.command()
 def switch(
-    provider: str = typer.Option(
-        ..., "--provider", help="Provider adapter id, for example 'ollama'."
+    profile: str | None = typer.Option(
+        None, "--profile", help="Name of a saved connection profile to switch to."
     ),
-    model: str = typer.Option(
-        ...,
+    provider: str | None = typer.Option(
+        None, "--provider", help="Provider adapter id, for example 'ollama'."
+    ),
+    model: str | None = typer.Option(
+        None,
         "--model",
         help="Model id exactly as the provider reports it, for example 'qwen2.5-coder:7b'.",
     ),
-    platform: str = typer.Option("opencode", "--platform", help="Platform adapter id."),
+    platform: str = typer.Option(
+        "opencode", "--platform", help="Platform adapter id (only with --provider/--model)."
+    ),
     endpoint: str | None = typer.Option(
-        None, "--endpoint", help="Non-secret base URL override for the provider."
+        None, "--endpoint", help="Non-secret base URL override (only with --provider/--model)."
     ),
     dry_run: bool = typer.Option(
         False, "--dry-run", help="Preview and validate everything, then stop without writing."
@@ -453,26 +784,56 @@ def switch(
     ),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Print full diagnostics."),
 ) -> None:
-    """Connect MODEL from PROVIDER to PLATFORM through an audited transaction.
+    """Connect a saved profile or a provider model to a platform through an audited transaction.
 
-    Steps: detect, inspect, health/compatibility check, plan, validate, preview,
-    approve, backup, apply, validate, verify.  Any failure after a write rolls
-    back to the backup; every outcome is recorded in the redacted audit log.
+    Address the target either with ``--profile NAME`` or with
+    ``--provider``/``--model``.  Steps: detect, inspect, health/compatibility
+    check, plan, validate, preview, approve, backup, apply, validate, verify.
+    Any failure after a write rolls back to the backup; every outcome is
+    recorded in the redacted audit log.
     """
-    endpoint_config = _endpoint_from_option(endpoint)
-    provider_adapter = _load_provider(provider, endpoint_config)
-    platform_adapter = _load_platform(platform)
-    try:
-        descriptor = provider_adapter.discover()
-    except ModelBridgeError as exc:
-        _fail(redact_exception(exc))
-    profile = ConnectionProfile(
-        name=f"{provider}/{model} -> {platform}",
-        provider_id=provider,
-        model_id=model,
-        platform_id=platform,
-        endpoint=descriptor.endpoint,
-    )
+    if profile is not None:
+        if provider is not None or model is not None:
+            _fail("use either --profile or --provider/--model, not both")
+        if endpoint is not None:
+            _fail(
+                "--endpoint applies to ad-hoc switches; saved profiles carry their own "
+                "endpoint (edit the profile with 'modelbridge profile create --force')"
+            )
+        store = _profile_store()
+        try:
+            connection_profile = store.get(profile)
+        except (UnknownProfileError, ProfileStoreError) as exc:
+            _fail(str(exc))
+        provider_adapter = _load_provider(
+            connection_profile.provider_id, connection_profile.endpoint
+        )
+        platform_adapter = _load_platform(connection_profile.platform_id)
+        try:
+            descriptor = provider_adapter.discover()
+        except ModelBridgeError as exc:
+            _fail(redact_exception(exc))
+        if connection_profile.endpoint is None:
+            connection_profile = connection_profile.model_copy(
+                update={"endpoint": descriptor.endpoint}
+            )
+    else:
+        if provider is None or model is None:
+            _fail("provide --profile NAME, or both --provider and --model")
+        endpoint_config = _endpoint_from_option(endpoint)
+        provider_adapter = _load_provider(provider, endpoint_config)
+        platform_adapter = _load_platform(platform)
+        try:
+            descriptor = provider_adapter.discover()
+        except ModelBridgeError as exc:
+            _fail(redact_exception(exc))
+        connection_profile = ConnectionProfile(
+            name=f"{provider}/{model} -> {platform}",
+            provider_id=provider,
+            model_id=model,
+            platform_id=platform,
+            endpoint=descriptor.endpoint,
+        )
     paths = resolve_paths()
     engine = ConfigurationTransactionEngine(paths=paths, audit=AuditLog(paths.audit_log_path))
     preview_shown = False
@@ -499,7 +860,7 @@ def switch(
     outcome = engine.switch(
         provider=provider_adapter,
         platform=platform_adapter,
-        profile=profile,
+        profile=connection_profile,
         approve=approve,
         dry_run=dry_run,
     )
@@ -601,6 +962,267 @@ def _render_assessment(assessment: CompatibilityAssessment) -> None:
         console.print(table)
     for limitation in assessment.limitations:
         console.print(f"  [dim]limitation: {limitation}[/dim]")
+
+
+@app.command()
+def history(
+    limit: int = typer.Option(
+        20, "--limit", min=1, max=1000, help="Show at most this many recent operations."
+    ),
+    verbose: bool = typer.Option(
+        False, "--verbose", "-v", help="Also print the recorded diagnostics."
+    ),
+) -> None:
+    """Show recent operations recorded in the redacted audit log."""
+    paths = resolve_paths()
+    audit = AuditLog(paths.audit_log_path)
+    try:
+        events, problems = audit.read_events()
+    except OSError as exc:
+        _fail(f"the audit log could not be read: {redact_exception(exc)}")
+    if not events:
+        suffix = f" ({len(problems)} unreadable record(s))" if problems else ""
+        console.print(f"No operations are recorded yet in {audit.path}.{suffix}")
+        return
+    names: dict[str, str] = {}
+    store = _profile_store()
+    try:
+        names = {profile.profile_id: profile.name for profile in store.load()}
+    except ProfileStoreError as exc:
+        console.print(
+            f"[yellow]Note: profiles could not be read ({exc}); profile names are omitted.[/yellow]"
+        )
+    recent = list(reversed(events[-limit:]))
+    table = Table("Time", "Operation", "Target", "Platform", "Outcome", "Depth", "Profile")
+    for event in recent:
+        color = _OUTCOME_COLORS.get(event.outcome, "yellow")
+        table.add_row(
+            event.timestamp.astimezone().strftime("%Y-%m-%d %H:%M:%S"),
+            event.operation_type.value,
+            f"{event.provider_id or '-'}/{event.model_id or '-'}",
+            event.platform_id or "-",
+            f"[{color}]{event.outcome.value}[/{color}]",
+            event.verification_depth.value if event.verification_depth is not None else "-",
+            _profile_cell(event, names),
+        )
+    console.print(table)
+    console.print(f"{len(recent)} of {len(events)} record(s) shown; audit log: {audit.path}")
+    if problems:
+        console.print(
+            f"[yellow]{len(problems)} record(s) could not be read:[/yellow] "
+            + "; ".join(problems[:5])
+        )
+    if verbose:
+        for event in recent:
+            if not event.diagnostics:
+                continue
+            stamp = event.timestamp.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+            console.print(f"[dim]{stamp} {event.operation_id[:8]} ({event.message})[/dim]")
+            for item in event.diagnostics:
+                console.print(f"  [dim]- {item}[/dim]")
+
+
+def _profile_cell(event: AuditEvent, names: dict[str, str]) -> str:
+    if event.profile_id is None:
+        return "-"
+    # An id that is not in the store was either an ad-hoc switch or a profile
+    # that has since been removed; both are reported without guessing which.
+    return names.get(event.profile_id, "(not saved)")
+
+
+@dataclass(frozen=True, slots=True)
+class _RecordedBackup:
+    """A backup reconstructed from one audit record."""
+
+    reference: BackupReference
+    platform_id: str
+    provider_id: str | None
+    model_id: str | None
+    recorded_at: datetime
+
+
+def _recorded_backups(events: list[AuditEvent]) -> tuple[list[_RecordedBackup], int]:
+    """Backups recorded in the audit log, newest first; plus unusable count.
+
+    Only records that carry the full integrity metadata (backup id, path,
+    SHA-256, size and the affected source path) can be restorable; older
+    records are counted as unusable rather than guessed at.
+    """
+    records: dict[tuple[str, str], _RecordedBackup] = {}
+    unusable = 0
+    for event in events:
+        if event.backup_id is None or event.backup_path is None:
+            continue
+        if (
+            event.backup_sha256 is None
+            or event.backup_size_bytes is None
+            or not event.affected_paths
+            or event.platform_id is None
+        ):
+            unusable += 1
+            continue
+        reference = BackupReference(
+            backup_id=event.backup_id,
+            source_path=event.affected_paths[0],
+            backup_path=event.backup_path,
+            sha256=event.backup_sha256,
+            size_bytes=event.backup_size_bytes,
+            # The audit timestamp is the operation's finish time: the closest
+            # recorded moment to the backup creation (which is not itself
+            # stored).
+            created_at=event.timestamp,
+        )
+        records[(reference.backup_id, reference.backup_path)] = _RecordedBackup(
+            reference=reference,
+            platform_id=event.platform_id,
+            provider_id=event.provider_id,
+            model_id=event.model_id,
+            recorded_at=event.timestamp,
+        )
+    ordered = sorted(records.values(), key=lambda record: record.recorded_at, reverse=True)
+    return ordered, unusable
+
+
+def _select_recorded_backups(records: list[_RecordedBackup], value: str) -> list[_RecordedBackup]:
+    """Resolve a ``--backup`` value: a backup id (all its files) or one path."""
+    by_id = [record for record in records if record.reference.backup_id == value]
+    if by_id:
+        return by_id
+    try:
+        wanted = Path(value)
+    except ValueError:
+        return []
+    return [record for record in records if Path(record.reference.backup_path) == wanted][:1]
+
+
+def _render_restore_preview(preview: RestorePreview) -> None:
+    backup = preview.backup
+    console.rule("Restore preview")
+    console.print(f"Source file: {preview.source_path}")
+    console.print(
+        f"Backup: {backup.backup_id} (recorded {backup.created_at.astimezone():%Y-%m-%d %H:%M:%S})"
+    )
+    console.print(f"  backup path: {backup.backup_path}")
+    console.print(f"  backup SHA-256: {backup.sha256} ({backup.size_bytes} bytes)")
+    if preview.current_exists:
+        console.print(f"  current SHA-256: {preview.current_sha256}")
+    else:
+        console.print("  current file: does not exist (the backup will recreate it)")
+    console.print("A safety backup of the current state is created before the restore.")
+
+
+def _render_restore_outcome(outcome: RestoreOutcome, *, verbose: bool) -> None:
+    result = outcome.result
+    console.rule("Restore result")
+    color = _OUTCOME_COLORS.get(result.outcome, "yellow")
+    console.print(
+        f"[{color}]{result.outcome.value.upper()}[/{color}] "
+        f"(phase reached: {result.phase_reached.value})"
+    )
+    console.print(result.message)
+    for backup in outcome.pre_restore_backups:
+        console.print(f"Safety backup of the previous state: {backup.backup_path}")
+    if result.diagnostics and (verbose or result.outcome is not OperationOutcome.SUCCESS):
+        console.print("Diagnostics:")
+        for item in result.diagnostics:
+            console.print(f"  [dim]- {item}[/dim]")
+    if result.user_action_required:
+        console.print("[red]User action required:[/red] read the message and diagnostics above.")
+
+
+@app.command()
+def rollback(
+    backup: str | None = typer.Option(
+        None, "--backup", help="Recorded backup id or backup file path to restore."
+    ),
+    list_recorded: bool = typer.Option(False, "--list", help="List recorded backups and exit."),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Check the backup and preview, then stop without writing."
+    ),
+    approve_all: bool = typer.Option(
+        False, "--yes", help="Approve the restore without the interactive prompt."
+    ),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Print full diagnostics."),
+) -> None:
+    """Restore a recorded backup through the audited transaction path.
+
+    Only backups ModelBridge recorded in the audit log (with integrity
+    metadata) can be restored; a corrupted or missing backup fails safely with
+    no writes.  The restore verifies the backup SHA-256 first, backs up the
+    current state, restores, and re-verifies the result - a failure rolls the
+    current state back.  Run with --list to choose a backup.
+    """
+    paths = resolve_paths()
+    audit = AuditLog(paths.audit_log_path)
+    try:
+        events, problems = audit.read_events()
+    except OSError as exc:
+        _fail(f"the audit log could not be read: {redact_exception(exc)}")
+    records, unusable = _recorded_backups(events)
+    if list_recorded:
+        if records:
+            # One block per backup so every path stays whole and copyable.
+            console.print(f"Recorded backups (newest first) in {audit.path}:")
+            for record in records:
+                target = f"{record.provider_id or '?'}/{record.model_id or '?'}"
+                console.print(f"  {record.reference.backup_id}")
+                console.print(f"    recorded: {record.recorded_at.astimezone():%Y-%m-%d %H:%M:%S}")
+                console.print(f"    target:   {target} (platform {record.platform_id})")
+                console.print(f"    source:   {record.reference.source_path}")
+                console.print(f"    backup:   {record.reference.backup_path}")
+        else:
+            console.print(f"No recorded backups exist in {audit.path}.")
+        if unusable:
+            console.print(
+                f"[yellow]{unusable} older record(s) have no integrity metadata and "
+                "cannot be restored by this command.[/yellow]"
+            )
+        return
+    if backup is None:
+        _fail(
+            "provide --backup <id or path>, or run 'modelbridge rollback --list' to "
+            "see recorded backups"
+        )
+    selected = _select_recorded_backups(records, backup)
+    if not selected:
+        _fail(
+            f"no recorded backup matches {backup!r}; run 'modelbridge rollback --list' "
+            "to see what can be restored"
+        )
+    if problems:
+        console.print(
+            f"[yellow]{len(problems)} audit record(s) could not be read:[/yellow] "
+            + "; ".join(problems[:5])
+        )
+    for record in selected:
+        platform_adapter = _load_platform(record.platform_id)
+        engine = ConfigurationTransactionEngine(paths=paths, audit=audit)
+
+        def approve(preview: RestorePreview) -> bool:
+            _render_restore_preview(preview)
+            if approve_all:
+                console.print("Approval: granted via --yes")
+                return True
+            if not sys.stdin.isatty():
+                console.print(
+                    "[yellow]Approval is required, but this session is not interactive. "
+                    "Re-run with --yes to approve non-interactively; nothing was "
+                    "changed.[/yellow]"
+                )
+                return False
+            return typer.confirm("Restore this backup?", default=False)
+
+        outcome = engine.restore(
+            platform=platform_adapter,
+            backup=record.reference,
+            approve=approve,
+            dry_run=dry_run,
+            provider_id=record.provider_id,
+            model_id=record.model_id,
+        )
+        _render_restore_outcome(outcome, verbose=verbose)
+        if outcome.result.outcome not in (OperationOutcome.SUCCESS, OperationOutcome.DRY_RUN):
+            raise typer.Exit(code=1)
 
 
 def _capability_cell(model: ModelDescriptor, capability: ModelCapability) -> str:

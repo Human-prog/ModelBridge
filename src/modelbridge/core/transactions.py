@@ -15,6 +15,13 @@ The engine orchestrates the transaction defined in
 8. roll back from the in-memory snapshots on any failure;
 9. append one redacted audit record for every terminal outcome.
 
+:meth:`ConfigurationTransactionEngine.restore` (Phase 3) runs the same safety
+discipline around ``PlatformAdapter.restore_backup`` so the user-facing
+``rollback`` command is also a transaction: the backup's recorded SHA-256 is
+verified before anything is touched, the current file is backed up again as a
+recovery point, the restore is validated by re-reading the file, and a failure
+rolls the current state back.
+
 The engine never writes the configuration itself and never re-derives
 platform-specific content: all file semantics live in the platform adapter.
 Rollback uses the snapshots this engine captured, so it also works when the
@@ -28,7 +35,7 @@ state is observable; the window is documented rather than papered over.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -59,7 +66,12 @@ from modelbridge.platforms.base import PlatformAdapter
 from modelbridge.providers.base import ProviderAdapter
 from modelbridge.security.audit import AuditEvent, AuditLog
 from modelbridge.security.redaction import redact_exception, redact_text
-from modelbridge.utils.files import FileSnapshot, atomic_write_bytes, snapshot_file
+from modelbridge.utils.files import (
+    FileSnapshot,
+    atomic_write_bytes,
+    sha256_hex,
+    snapshot_file,
+)
 
 ApprovalCallback = Callable[[ConfigurationPlan, ValidationResult, CompatibilityAssessment], bool]
 """Callback invoked with the preview; returns True to approve the change."""
@@ -82,11 +94,38 @@ class SwitchOutcome:
     backups: tuple[BackupReference, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class RestorePreview:
+    """What a rollback would do, shown to the user before approval."""
+
+    backup: BackupReference
+    source_path: str
+    current_exists: bool
+    current_sha256: str | None
+    already_identical: bool
+    """True when the current file already has the backup's content."""
+
+
+RestoreApprovalCallback = Callable[[RestorePreview], bool]
+"""Callback invoked with the restore preview; returns True to approve."""
+
+
+@dataclass(frozen=True, slots=True)
+class RestoreOutcome:
+    """Everything a caller needs to display a finished restore."""
+
+    result: OperationResult
+    backup: BackupReference
+    pre_restore_backups: tuple[BackupReference, ...] = ()
+    """New backups of the state that existed *before* this restore; the
+    recovery point if the user wants to undo the rollback itself."""
+
+
 class ConfigurationTransactionEngine:
     """Runs configuration transactions against a platform adapter.
 
-    One engine instance is stateless between switches; it can be reused, but
-    each :meth:`switch` call is an independent transaction.
+    One engine instance is stateless between operations; it can be reused, but
+    each :meth:`switch` or :meth:`restore` call is an independent transaction.
     """
 
     def __init__(self, *, paths: AppPaths, audit: AuditLog | None = None) -> None:
@@ -116,6 +155,36 @@ class ConfigurationTransactionEngine:
             profile=profile,
             approve=approve,
             dry_run=dry_run,
+        )
+        return run.execute()
+
+    def restore(
+        self,
+        *,
+        platform: PlatformAdapter,
+        backup: BackupReference,
+        approve: RestoreApprovalCallback | None = None,
+        dry_run: bool = False,
+        provider_id: str | None = None,
+        model_id: str | None = None,
+    ) -> RestoreOutcome:
+        """Restore a recorded backup through the full transaction discipline.
+
+        The backup file must exist and match its recorded SHA-256.  The state
+        being replaced is backed up again first, the restore is validated by
+        re-reading the file, and any failure rolls the current state back.
+        ``provider_id``/``model_id`` are recorded in the audit event for
+        context (the backup reference itself carries none).
+        """
+        run = _RestoreRun(
+            paths=self._paths,
+            audit=self._audit,
+            platform=platform,
+            backup=backup,
+            approve=approve,
+            dry_run=dry_run,
+            provider_id=provider_id,
+            model_id=model_id,
         )
         return run.execute()
 
@@ -304,7 +373,9 @@ class _SwitchRun:
                 diagnostics=(redact_exception(exc),),
             )
         try:
-            self._backups = tuple(self._create_backups(snapshots, plan))
+            self._backups = tuple(
+                _create_backups(snapshots, backup_dir=self._paths.backup_dir, label=plan.plan_id)
+            )
         except OSError as exc:
             return self._finish(
                 OperationOutcome.FAILURE,
@@ -348,7 +419,7 @@ class _SwitchRun:
                 OperationOutcome.FAILURE,
                 OperationPhase.APPLY,
                 f"applying the configuration failed ({apply_message}); "
-                f"{self._rollback_sentence(rollback_ok)}",
+                f"{_rollback_sentence(rollback_ok)}",
                 diagnostics=rollback_diagnostics,
                 rollback_attempted=True,
                 rollback_succeeded=rollback_ok,
@@ -364,8 +435,7 @@ class _SwitchRun:
             return self._finish(
                 OperationOutcome.FAILURE,
                 OperationPhase.VALIDATE,
-                f"the applied configuration failed validation; "
-                f"{self._rollback_sentence(rollback_ok)}",
+                f"the applied configuration failed validation; {_rollback_sentence(rollback_ok)}",
                 diagnostics=(*self._post_validation.errors, *rollback_diagnostics),
                 rollback_attempted=True,
                 rollback_succeeded=rollback_ok,
@@ -391,7 +461,7 @@ class _SwitchRun:
                 OperationPhase.VERIFY,
                 f"verification failed at depth {self._verification.depth.value} "
                 f"({_first_failure_detail(self._verification)}); "
-                f"{self._rollback_sentence(rollback_ok)}",
+                f"{_rollback_sentence(rollback_ok)}",
                 diagnostics=(
                     *self._check_diagnostics(self._verification),
                     *rollback_diagnostics,
@@ -439,64 +509,16 @@ class _SwitchRun:
             diagnostics=(*plan.notes, *self._check_diagnostics(self._verification)),
         )
 
-    def _create_backups(
-        self, snapshots: list[FileSnapshot], plan: ConfigurationPlan
-    ) -> list[BackupReference]:
-        created: list[BackupReference] = []
-        backup_id = f"{datetime.now(UTC):%Y%m%dT%H%M%S%fZ}-{plan.plan_id[:8]}"
-        root = self._paths.backup_dir / backup_id
-        for index, snapshot in enumerate(snapshots):
-            if not snapshot.existed or snapshot.data is None or snapshot.sha256 is None:
-                continue
-            destination = root / f"{index:02d}-{snapshot.path.name}"
-            atomic_write_bytes(destination, snapshot.data)
-            created.append(
-                BackupReference(
-                    backup_id=backup_id,
-                    source_path=str(snapshot.path),
-                    backup_path=str(destination),
-                    sha256=snapshot.sha256,
-                    size_bytes=snapshot.size_bytes if snapshot.size_bytes is not None else 0,
-                    created_at=datetime.now(UTC),
-                )
-            )
-        return created
-
     def _rollback(self, snapshots: list[FileSnapshot]) -> tuple[bool, tuple[str, ...]]:
         """Restore *snapshots*; verify each restore and report per-path problems."""
-        problems: list[str] = []
-        for snapshot in reversed(snapshots):
-            try:
-                if snapshot.existed and snapshot.data is not None and snapshot.sha256 is not None:
-                    atomic_write_bytes(snapshot.path, snapshot.data)
-                    if snapshot_file(snapshot.path).sha256 != snapshot.sha256:
-                        problems.append(
-                            f"{snapshot.path}: restored content does not match the recorded SHA-256"
-                        )
-                else:
-                    if snapshot.path.exists():
-                        snapshot.path.unlink()
-                    if snapshot.path.exists():
-                        problems.append(
-                            f"{snapshot.path}: the file created by the change could not be removed"
-                        )
-            except OSError as exc:
-                problems.append(redact_text(f"{snapshot.path}: {exc}"))
+        ok, problems = _restore_snapshots(snapshots)
         diagnostics = list(problems)
         if problems:
             diagnostics.extend(
                 f"backup available: {backup.source_path} <- {backup.backup_path}"
                 for backup in self._backups
             )
-        return (not problems, tuple(diagnostics))
-
-    def _rollback_sentence(self, rollback_ok: bool) -> str:
-        if rollback_ok:
-            return "the previous state was restored from backup and verified"
-        return (
-            "automatic rollback did not fully succeed; manual repair is required "
-            "(see diagnostics for backup locations)"
-        )
+        return ok, tuple(diagnostics)
 
     @staticmethod
     def _check_diagnostics(verification: VerificationResult) -> tuple[str, ...]:
@@ -572,6 +594,307 @@ class _SwitchRun:
                 }
             )
         return result
+
+
+class _RestoreRun:
+    """Per-transaction state and phase logic for restoring a recorded backup."""
+
+    def __init__(
+        self,
+        *,
+        paths: AppPaths,
+        audit: AuditLog | None,
+        platform: PlatformAdapter,
+        backup: BackupReference,
+        approve: RestoreApprovalCallback | None,
+        dry_run: bool,
+        provider_id: str | None,
+        model_id: str | None,
+    ) -> None:
+        self._paths = paths
+        self._audit = audit
+        self._platform = platform
+        self._backup = backup
+        self._approve = approve
+        self._dry_run = dry_run
+        self._provider_id = provider_id
+        self._model_id = model_id
+        self._started_at = datetime.now(UTC)
+        self._pre_backups: tuple[BackupReference, ...] = ()
+        self._approved: bool | None = None
+        self._verification_depth: VerificationDepth | None = None
+
+    def execute(self) -> RestoreOutcome:
+        backup = self._backup
+        backup_path = Path(backup.backup_path)
+        source_path = Path(backup.source_path)
+
+        # INSPECT: the backup file must exist and match its recorded SHA-256.
+        try:
+            data = backup_path.read_bytes()
+        except OSError as exc:
+            return self._finish(
+                OperationOutcome.FAILURE,
+                OperationPhase.INSPECT,
+                f"the backup file could not be read; nothing was written ({redact_exception(exc)})",
+                user_action_required=True,
+            )
+        actual_sha = sha256_hex(data)
+        if actual_sha != backup.sha256:
+            return self._finish(
+                OperationOutcome.FAILURE,
+                OperationPhase.INSPECT,
+                "the backup failed its integrity check; nothing was written "
+                f"(recorded SHA-256 {backup.sha256}, found {actual_sha})",
+                user_action_required=True,
+            )
+
+        # INSPECT: capture the state being replaced; it is the recovery point.
+        try:
+            current = snapshot_file(source_path)
+        except OSError as exc:
+            return self._finish(
+                OperationOutcome.FAILURE,
+                OperationPhase.INSPECT,
+                "the current file could not be read before the restore; nothing was "
+                f"written ({redact_exception(exc)})",
+                user_action_required=True,
+            )
+        already_identical = current.existed and current.sha256 == backup.sha256
+        preview = RestorePreview(
+            backup=backup,
+            source_path=str(source_path),
+            current_exists=current.existed,
+            current_sha256=current.sha256,
+            already_identical=already_identical,
+        )
+        if already_identical:
+            self._verification_depth = VerificationDepth.STATIC
+            return self._finish(
+                OperationOutcome.SUCCESS,
+                OperationPhase.COMPLETE,
+                f"{source_path} already matches backup {backup.backup_id}; "
+                "no restore was necessary (the file was not written)",
+                diagnostics=(
+                    f"current SHA-256 equals the recorded backup SHA-256 {backup.sha256}",
+                ),
+            )
+        if self._dry_run:
+            current_state = f"sha256 {current.sha256}" if current.existed else "missing"
+            return self._finish(
+                OperationOutcome.DRY_RUN,
+                OperationPhase.PREVIEW,
+                f"dry run: {source_path} would be restored from backup "
+                f"{backup.backup_id}; nothing was written",
+                diagnostics=(
+                    f"current: {current_state}",
+                    f"backup: sha256 {backup.sha256} ({backup.size_bytes} bytes, "
+                    f"recorded {backup.created_at.isoformat()})",
+                ),
+            )
+        if self._approve is not None:
+            self._approved = bool(self._approve(preview))
+            if not self._approved:
+                return self._finish(
+                    OperationOutcome.CANCELLED,
+                    OperationPhase.APPROVAL,
+                    "the restore was not approved; nothing was written",
+                )
+
+        # BACKUP: keep a recovery point of the state being replaced.
+        try:
+            self._pre_backups = tuple(
+                _create_backups(
+                    [current], backup_dir=self._paths.backup_dir, label=backup.backup_id
+                )
+            )
+        except OSError as exc:
+            return self._finish(
+                OperationOutcome.FAILURE,
+                OperationPhase.BACKUP,
+                "a safety backup of the current file could not be created; nothing was "
+                f"written ({redact_exception(exc)})",
+            )
+
+        # APPLY: the adapter restores and self-verifies; the engine re-checks.
+        try:
+            apply_result = self._platform.restore_backup(backup)
+            apply_ok = apply_result.outcome is OperationOutcome.SUCCESS
+            apply_message = apply_result.message
+        except ModelBridgeError as exc:
+            apply_ok = False
+            apply_message = redact_exception(exc)
+        if not apply_ok:
+            rollback_ok, rollback_diagnostics = self._rollback_restore(current)
+            return self._finish(
+                OperationOutcome.FAILURE,
+                OperationPhase.APPLY,
+                f"the restore failed ({apply_message}); {_rollback_sentence(rollback_ok)}",
+                diagnostics=rollback_diagnostics,
+                rollback_attempted=True,
+                rollback_succeeded=rollback_ok,
+                user_action_required=not rollback_ok,
+            )
+
+        # VALIDATE: re-read the file and compare with the recorded SHA-256.
+        try:
+            restored_sha: str | None = sha256_hex(source_path.read_bytes())
+        except OSError as exc:
+            restored_sha = None
+            read_detail = f" ({redact_exception(exc)})"
+        else:
+            read_detail = ""
+        if restored_sha != backup.sha256:
+            rollback_ok, rollback_diagnostics = self._rollback_restore(current)
+            return self._finish(
+                OperationOutcome.FAILURE,
+                OperationPhase.VALIDATE,
+                "the restored file does not match the backup SHA-256"
+                f"{read_detail}; {_rollback_sentence(rollback_ok)}",
+                diagnostics=rollback_diagnostics,
+                rollback_attempted=True,
+                rollback_succeeded=rollback_ok,
+                user_action_required=not rollback_ok,
+            )
+        self._verification_depth = VerificationDepth.STATIC
+        return self._finish(
+            OperationOutcome.SUCCESS,
+            OperationPhase.COMPLETE,
+            f"{source_path} was restored from backup {backup.backup_id} and matches "
+            "its recorded SHA-256 (static verification)",
+        )
+
+    def _rollback_restore(self, current: FileSnapshot) -> tuple[bool, tuple[str, ...]]:
+        """Restore the pre-restore state; report per-path problems."""
+        ok, problems = _restore_snapshots([current])
+        diagnostics = list(problems)
+        if problems:
+            diagnostics.extend(
+                f"backup available: {backup.source_path} <- {backup.backup_path}"
+                for backup in self._pre_backups
+            )
+        return ok, tuple(diagnostics)
+
+    def _finish(
+        self,
+        outcome: OperationOutcome,
+        phase: OperationPhase,
+        message: str,
+        *,
+        diagnostics: tuple[str, ...] = (),
+        rollback_attempted: bool = False,
+        rollback_succeeded: bool | None = None,
+        user_action_required: bool = False,
+    ) -> RestoreOutcome:
+        finished_at = datetime.now(UTC)
+        result = OperationResult(
+            operation_type=OperationType.CONFIGURATION_ROLLBACK,
+            outcome=outcome,
+            phase_reached=phase,
+            message=redact_text(message)[:4096] or "operation finished",
+            provider_id=self._provider_id,
+            platform_id=self._platform.platform_id,
+            model_id=self._model_id,
+            diagnostics=tuple(redact_text(item)[:2048] for item in diagnostics)[:100],
+            backup=self._pre_backups[0] if self._pre_backups else None,
+            rollback_attempted=rollback_attempted,
+            rollback_succeeded=rollback_succeeded,
+            user_action_required=user_action_required,
+            started_at=self._started_at,
+            finished_at=finished_at,
+        )
+        result = self._record(result)
+        return RestoreOutcome(
+            result=result,
+            backup=self._backup,
+            pre_restore_backups=self._pre_backups,
+        )
+
+    def _record(self, result: OperationResult) -> OperationResult:
+        if self._audit is None:
+            return result
+        event = AuditEvent.from_operation_result(
+            result,
+            app_version=__version__,
+            verification_depth=self._verification_depth,
+            affected_paths=(self._backup.source_path,),
+            approved=self._approved,
+        )
+        try:
+            self._audit.append(event)
+        except OSError as exc:
+            return result.model_copy(
+                update={
+                    "user_action_required": True,
+                    "diagnostics": (
+                        *result.diagnostics[:99],
+                        f"audit log write failed: {redact_exception(exc)}",
+                    ),
+                }
+            )
+        return result
+
+
+def _create_backups(
+    snapshots: Sequence[FileSnapshot], *, backup_dir: Path, label: str
+) -> list[BackupReference]:
+    """Write SHA-256-fingerprinted copies of *snapshots* into a new backup directory."""
+    created: list[BackupReference] = []
+    backup_id = f"{datetime.now(UTC):%Y%m%dT%H%M%S%fZ}-{label[:8]}"
+    root = backup_dir / backup_id
+    for index, snapshot in enumerate(snapshots):
+        if not snapshot.existed or snapshot.data is None or snapshot.sha256 is None:
+            continue
+        destination = root / f"{index:02d}-{snapshot.path.name}"
+        atomic_write_bytes(destination, snapshot.data)
+        created.append(
+            BackupReference(
+                backup_id=backup_id,
+                source_path=str(snapshot.path),
+                backup_path=str(destination),
+                sha256=snapshot.sha256,
+                size_bytes=snapshot.size_bytes if snapshot.size_bytes is not None else 0,
+                created_at=datetime.now(UTC),
+            )
+        )
+    return created
+
+
+def _restore_snapshots(snapshots: Sequence[FileSnapshot]) -> tuple[bool, tuple[str, ...]]:
+    """Restore *snapshots* (later entries first) and verify every restore.
+
+    A file that existed is rewritten from its captured bytes and re-read to
+    confirm the recorded SHA-256; a file that did not exist is removed again.
+    Returns ``(ok, problems)`` with one problem entry per failed path.
+    """
+    problems: list[str] = []
+    for snapshot in reversed(snapshots):
+        try:
+            if snapshot.existed and snapshot.data is not None and snapshot.sha256 is not None:
+                atomic_write_bytes(snapshot.path, snapshot.data)
+                if snapshot_file(snapshot.path).sha256 != snapshot.sha256:
+                    problems.append(
+                        f"{snapshot.path}: restored content does not match the recorded SHA-256"
+                    )
+            else:
+                if snapshot.path.exists():
+                    snapshot.path.unlink()
+                if snapshot.path.exists():
+                    problems.append(
+                        f"{snapshot.path}: the file created by the change could not be removed"
+                    )
+        except OSError as exc:
+            problems.append(redact_text(f"{snapshot.path}: {exc}"))
+    return (not problems, tuple(problems))
+
+
+def _rollback_sentence(rollback_ok: bool) -> str:
+    if rollback_ok:
+        return "the previous state was restored from backup and verified"
+    return (
+        "automatic rollback did not fully succeed; manual repair is required "
+        "(see diagnostics for backup locations)"
+    )
 
 
 def _first_failure_detail(verification: VerificationResult) -> str:

@@ -11,12 +11,14 @@ preview the exact change, approve it, and let ModelBridge apply, verify and -
 if anything fails - roll it back. The roadmap extends this into task routing
 and a unified local API for connected applications.
 
-## Current state: foundation and the Ollama → OpenCode slice are complete (Phases 1-2 of the roadmap)
+## Current state: foundation, the Ollama → OpenCode slice, and profile-based switching are complete (Phases 1-3 of the roadmap)
 
-The first vertical slice switches models for real: it discovers local Ollama
-models, previews and applies a minimal change to the OpenCode configuration
-with a backup, verifies the result through `opencode models`
-(`live_connection` depth) and appends a redacted audit record. Evidence with
+ModelBridge switches models for real: it discovers local Ollama models,
+stores named connection profiles, previews and applies minimal changes to the
+OpenCode configuration with a backup, verifies results through
+`opencode models` (`live_connection` depth), records a redacted audit history,
+detects configurations that no longer match any saved profile, and restores
+recorded backups byte-for-byte after verifying their SHA-256. Evidence with
 exact commands is in [`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md).
 
 | Capability | State |
@@ -29,7 +31,7 @@ exact commands is in [`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md).
 | OpenCode platform adapter (detect/plan/apply/verify/restore) | Working, verified live |
 | Transactional `switch` (dry-run, approval, backup, verify, rollback, audit) | Working, verified live |
 | Secret redaction + redacted audit log | Implemented, security-tested |
-| Named profiles, operation history, rollback command | **Not implemented - Phase 3** |
+| Named profiles, `switch --profile`, active-profile detection, history, rollback | Working, verified live (Phase 3) |
 | Routing engine, unified local API | **Not implemented - Phases 9-11** |
 | Credential vault (SecureCore) | **Not implemented - Phase 8** |
 | Dashboard, GitHub integration | **Not implemented - Phases 18-19** |
@@ -66,16 +68,25 @@ modelbridge platforms inspect opencode
 modelbridge compatibility check --provider ollama --model qwen2.5-coder:7b --platform opencode
 modelbridge switch --provider ollama --model qwen2.5-coder:7b --platform opencode --dry-run
 modelbridge switch --provider ollama --model qwen2.5-coder:7b --platform opencode
+modelbridge profile seed --provider ollama --platform opencode
+modelbridge profile list
+modelbridge profile active --platform opencode
+modelbridge switch --profile ollama/qwen2.5-coder:7b
+modelbridge history
+modelbridge rollback --list
+modelbridge rollback --backup <backup-id>
 ```
 
 `switch` is a transaction: it previews the exact change, asks for approval,
 backs the original file up under the data directory
 (`%LOCALAPPDATA%\modelbridge` on Windows), applies the smallest possible
 change, verifies the result through the platform itself, rolls back on
-failure and appends a redacted audit record. The OpenCode file is rewritten as
-strict JSON - comments and formatting are not preserved, and every preview
-says so. Commands that are not implemented are not listed in `--help`, and
-there are no hidden stubs.
+failure and appends a redacted audit record. `rollback` runs the same pipeline
+for restoring a recorded backup: it verifies the backup's SHA-256, takes a
+safety backup of the state being replaced, restores, re-validates and records
+the result. The OpenCode file is rewritten as strict JSON - comments and
+formatting are not preserved, and every preview says so. Commands that are not
+implemented are not listed in `--help`, and there are no hidden stubs.
 
 ## Quality gates
 
@@ -95,7 +106,7 @@ actions, plus dependency auditing and secret scanning.
 | Path | Contents |
 | --- | --- |
 | `src/modelbridge/contracts/` | Versioned schemas shared by core and adapters |
-| `src/modelbridge/core/` | Registries, compatibility engine, transaction engine, error hierarchy |
+| `src/modelbridge/core/` | Registries, compatibility engine, transaction engine, profile store, error hierarchy |
 | `src/modelbridge/providers/`, `platforms/` | Adapter protocols + the Ollama and OpenCode adapters |
 | `src/modelbridge/security/` | Redaction + audit log; credential vault (Phase 8) and posture checks (Phase 15) later |
 | `docs/` | Roadmap, phase status, architecture, security, integrations, decisions |
