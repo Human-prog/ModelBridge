@@ -267,15 +267,16 @@ sockets or processes.
 
 ## CI status
 
-Phase 4 head `b50eba5` and Phase 3 head `db81eee`: **CI success** (Lint and
-formatting; Type check (mypy strict); Tests on Python 3.11, 3.12 and 3.13) and
-**Security success** (Dependency audit pip-audit; Secret scan gitleaks). Phase
-2 head `1d776b5` was equally green; the `2f8ae6f` gitleaks range artefact is
-explained in the Phase 2 record (scan-range error on a root-commit base, not a
-finding; cannot recur). Results were read via the GitHub REST API using the
-machine's stored git credential - read-only; the token is never printed.
-Workflow files are unchanged since Phase 2 (pinned actions, lint/type/test
-matrix 3.11-3.13, pip-audit, gitleaks).
+Phase 5 head `a7474d0`, Phase 4 head `b50eba5` and Phase 3 head `db81eee`:
+**CI success** (Lint and formatting; Type check (mypy strict); Tests on Python
+3.11, 3.12 and 3.13) and **Security success** (Dependency audit pip-audit;
+Secret scan gitleaks). Phase 2 head `1d776b5` was equally green; the
+`2f8ae6f` gitleaks range artefact is explained in the Phase 2 record
+(scan-range error on a root-commit base, not a finding; cannot recur). Results
+were read via the GitHub REST API using the machine's stored git credential -
+read-only; the token is never printed. Workflow files are unchanged since
+Phase 2 (pinned actions, lint/type/test matrix 3.11-3.13, pip-audit,
+gitleaks).
 
 ## Not yet verified (explicitly)
 
