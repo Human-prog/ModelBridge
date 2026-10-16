@@ -1,0 +1,15 @@
+"""ModelBridge: local-first model provider connection and switching for AI development tools.
+
+Track A (core product): provider/platform adapters, compatibility evaluation,
+connection profiles, and safe configuration transactions.
+
+Track B (security support): credential protection, redaction, build and release
+integrity, read-only system diagnostics.
+
+Phase 0 ships the foundations and contracts only; see ``docs/STATUS.md`` for the
+verified state of the repository.
+"""
+
+from __future__ import annotations
+
+__version__ = "0.1.0"

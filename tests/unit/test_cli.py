@@ -1,0 +1,56 @@
+"""CLI tests exercised through the Typer test runner (no subprocesses)."""
+
+from __future__ import annotations
+
+import pytest
+from typer.testing import CliRunner
+
+from modelbridge import __version__
+from modelbridge.cli import app
+
+runner = CliRunner()
+
+
+class TestVersion:
+    def test_version_flag(self) -> None:
+        result = runner.invoke(app, ["--version"])
+        assert result.exit_code == 0
+        assert f"modelbridge {__version__}" in result.stdout
+
+
+class TestStatus:
+    def test_status_reports_build_state(self) -> None:
+        result = runner.invoke(app, ["status"])
+        assert result.exit_code == 0
+        assert "ModelBridge" in result.stdout
+        assert "provider=1" in result.stdout
+        assert "platform=1" in result.stdout
+        assert "Adapters registered: 0 provider(s), 0 platform(s)" in result.stdout
+
+    def test_status_is_honest_about_missing_capabilities(self) -> None:
+        result = runner.invoke(app, ["status"])
+        assert "not implemented" in result.stdout
+
+
+class TestProviderCommands:
+    def test_providers_list_reports_empty_registry(self) -> None:
+        result = runner.invoke(app, ["providers", "list"])
+        assert result.exit_code == 0
+        assert "No provider adapters are registered" in result.stdout
+
+
+class TestPlatformCommands:
+    def test_platforms_list_reports_empty_registry(self) -> None:
+        result = runner.invoke(app, ["platforms", "list"])
+        assert result.exit_code == 0
+        assert "No platform adapters are registered" in result.stdout
+
+
+class TestHelp:
+    @pytest.mark.parametrize("args", [[], ["--help"], ["providers"], ["platforms"]])
+    def test_help_is_displayed(self, args: list[str]) -> None:
+        result = runner.invoke(app, args)
+        # Explicit --help exits 0; bare invocation without arguments shows help
+        # with an exit code of 2 (click's no-args-is-help convention).
+        assert result.exit_code in (0, 2)
+        assert "Usage" in result.stdout

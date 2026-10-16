@@ -1,0 +1,109 @@
+# Data Flow
+
+This document traces what data moves where, and where trust boundaries sit.
+
+## 1. Provider discovery (read-only)
+
+```
+CLI -> ProviderRegistry -> ProviderAdapter.list_models()
+                                       |
+                          HTTP GET http://127.0.0.1:11434/api/tags
+                                       |
+                          Ollama server (local, untrusted input)
+                                       |
+                          Strict parsing -> ModelDescriptor[]
+                                       |
+                        CLI table (no persistence, no secrets)
+```
+
+Trust boundary: the provider response is untrusted data. It is parsed into
+strict contract models, bounds-checked, and never executed. Model identifiers
+are opaque strings used verbatim in later requests only.
+
+## 2. Compatibility evaluation (no I/O)
+
+```
+ProviderDescriptor + ModelDescriptor + PlatformDescriptor
+                 + ConnectionProfile + ProviderHealth
+                       |
+              core.compatibility.evaluate_compatibility()
+                       |
+              CompatibilityAssessment (findings + status)
+```
+
+Pure function: no filesystem, no network, no secrets. The assessment is
+serializable and shows up in CLI output and audit records.
+
+## 3. Configuration transaction (Phase 1)
+
+```
+profile -----> PlatformAdapter.plan_configuration() --> ConfigurationPlan
+                (reads config, builds in-memory change)   |
+                                                          v
+                                       Preview shown to user (redacted)
+                                                          |
+                                             explicit approval
+                                                          v
+                                       Backup (copy + SHA-256)
+                                                          |
+                                       Atomic write (temp + os.replace)
+                                                          |
+                                       Validate + verify (depth recorded)
+                                                          |
+                    +-------------------------------------+------------------+
+                    |                                                        |
+                 success                                                  failure
+                    |                                                        |
+          Audit event (redacted JSONL)                          Rollback from backup
+                                                                         |
+                                                          Verify rollback + audit event
+```
+
+Trust boundaries:
+
+- The platform configuration file is untrusted input: parsed as strict data,
+  paths validated, no code paths derived from its content.
+- The preview is generated from the plan in memory; it never re-reads or
+  re-parses untrusted data after approval (no TOCTOU through content swap; the
+  hash check covers file replacement).
+- The audit log receives identifiers and categories only - never credential
+  material, prompts or response bodies.
+
+## 4. Credentials (Phase 5 target state)
+
+```
+ConnectionProfile.credential_ref  (opaque id, safe to serialize/commit)
+            |
+            v
+SecureCore.resolve(ref)   ->  OS vault (DPAPI / Keychain / Secret Service)
+            |
+            v
+Adapter request construction (in memory)
+            |
+            v
+Redaction layer guards every log/exception/serialization path
+```
+
+Credentials exist in process memory only for the duration of one approved
+request. They are never written to profiles, backups, previews, audit records
+or command output. Phase 0 ships only the redaction layer and the
+reference-only profile schema.
+
+## 5. What is persisted, and where
+
+| Data | Location | Contents |
+| --- | --- | --- |
+| Profiles (Phase 2) | `<config_dir>/profiles.json` | No secret values; credential references only |
+| Backups (Phase 1) | `<data_dir>/backups/` | Verbatim copies of platform config files + fingerprint metadata |
+| Audit log (Phase 1) | `<data_dir>/audit/operations.jsonl` | Redacted operation records |
+| Credentials (Phase 5) | OS-native vault | Values, never files managed by ModelBridge |
+
+Directories are resolved via `config/paths.py` and are only created when an
+approved operation needs them.
+
+## 6. Network exposure
+
+- Outbound only: provider HTTP APIs via explicit, timeout-bounded clients.
+- No listening sockets in the CLI. Any future local API (Phase 10) requires
+  documented authentication, authorization, validation and opt-in before it is
+  built.

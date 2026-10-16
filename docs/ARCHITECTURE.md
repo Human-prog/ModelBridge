@@ -1,0 +1,147 @@
+# ModelBridge Architecture
+
+## Product mission
+
+ModelBridge minimizes the manual work of switching AI models, providers,
+hosting methods and development platforms. The primary product is the **model
+connection and switching engine**; every other subsystem must directly support
+it or provide a foundation for doing it safely.
+
+The reference workflow:
+
+```
+discover providers -> discover models -> choose model + platform
+  -> evaluate compatibility -> preview change -> approve
+  -> backup -> apply -> verify -> (rollback on failure) -> audit record
+```
+
+## Two tracks
+
+### Track A - ModelBridge Core (primary product)
+
+- **CLI** (`src/modelbridge/cli.py`): the user surface in Phase 0; the desktop
+  UI (Phase 10) will call the same core services.
+- **Core orchestrator** (`core/`): registries, compatibility evaluation, and -
+  from Phase 1 - planner, transactions, verification, rollback, diagnostics.
+- **Contracts** (`contracts/`): versioned data structures exchanged between
+  core and adapters.
+- **Provider adapters** (`providers/`): model sources (Ollama first).
+- **Platform adapters** (`platforms/`): destinations (OpenCode first).
+- **Profiles** (`profiles/`, Phase 2): named provider/model/platform
+  connections; safe to serialize, never containing secrets.
+
+### Track B - Security and integrity (supporting)
+
+- **Redaction** (`security/redaction.py`, Phase 0): keeps credential material
+  out of logs, diagnostics and serialized results.
+- **SecureCore** (Phase 5): OS-native credential storage; profiles hold
+  references, never values.
+- **CodeShield** (Phase 8): build/release integrity (checksums, signing,
+  verification). Obfuscation is evaluated only when justified and is never
+  described as encryption.
+- **KernelGuard** (Phase 9): read-only system security posture diagnostics
+  through supported OS interfaces; never changes settings.
+
+The tracks share contracts and tests but are not tightly coupled: the switching
+engine is testable without a desktop UI, GitHub authentication, or privileged
+OS access.
+
+## System overview
+
+```
+                    MODELBRIDGE USER
+                           |
+             +-------------+-------------+
+             |                           |
+          CLI (Phase 0)             Desktop UI (Phase 10)
+             |                           |
+             +-------------+-------------+
+                           |
+                    CORE ORCHESTRATOR
+                           |
+        +------------------+-------------------+
+        |                  |                   |
+  Profile Manager   Compatibility Engine   Diagnostics
+        |                  |                   |
+        +------------------+-------------------+
+                           |
+                  ADAPTER REGISTRIES
+              (ProviderRegistry / PlatformRegistry)
+                           |
+              +------------+------------+
+              |                         |
+       PROVIDER ADAPTERS          PLATFORM ADAPTERS
+       Ollama (P1)                OpenCode (P1)
+       OpenAI-compatible (P1)     OpenClaw (P3)
+       Hosted APIs (P6+)          Cursor (P4)
+              |                         |
+              +------------+------------+
+                           |
+                 CONFIGURATION TRANSACTION   (Phase 1)
+             +-------------+--------------+
+          Preview        Backup        Approval
+             +-------------+--------------+
+                           |
+                      Apply change
+                           |
+                      Verify result
+                 +---------+----------+
+               Success             Failure
+                 |                    |
+             Record result        Rollback
+                                      |
+                              Redacted diagnostics
+```
+
+## Architectural rules
+
+1. **No platform-specific logic in the core orchestrator.** The core requests
+   standardized operations from adapters. Provider adapters describe model
+   endpoints and capabilities; platform adapters describe configuration
+   mechanisms, plans, validation, application, verification and restore.
+2. **Capability detection, not assumption.** Platforms and models declare what
+   they support; unknown is a first-class state that never silently becomes
+   "supported" (or "unsupported").
+3. **Contracts are versioned and strict.** Pydantic models are frozen and reject
+   unknown fields; breaking changes create a new schema module. See
+   `contracts/README.md`.
+4. **Configuration changes are transactions.** Preview, approval, backup,
+   minimal change, validation, verification, rollback and audit are defined in
+   `docs/CONFIGURATION_CHANGE_POLICY.md`.
+5. **Secrets never leave secure storage.** Profiles carry credential
+   *references*; logs and results are redacted; OS-native storage arrives in
+   Phase 5.
+6. **Honest status.** Unsupported, unknown, unavailable and misconfigured are
+   distinct states in the compatibility contract and in status reporting.
+
+## Extension points
+
+| What | Where | How |
+| --- | --- | --- |
+| New provider | `providers/<name>/` | Implement `providers.base.ProviderAdapter`; register in `core.registry.create_provider_registry()` |
+| New platform | `platforms/<name>/` | Implement `platforms.base.PlatformAdapter`; register in `core.registry.create_platform_registry()` |
+| New contract version | `contracts/<name>_v2.py` | Add module + decision record; keep v1 importable |
+| New compatibility rule | `core/compatibility.py` | Add rule + finding code + tests; document severity effect |
+
+## Repository layout
+
+```
+modelbridge/
+├── pyproject.toml            packaging, ruff/mypy/pytest configuration
+├── src/modelbridge/          the installable package
+│   ├── cli.py                Typer CLI
+│   ├── config/paths.py       per-user application directories
+│   ├── contracts/            versioned schemas (provider, platform, profile,
+│   │                         operation, compatibility) - see ADR-0001
+│   ├── core/                 errors, registries, compatibility engine
+│   ├── providers/            provider adapter protocol (+ adapters later)
+│   ├── platforms/            platform adapter protocol (+ adapters later)
+│   └── security/             redaction now; SecureCore/CodeShield/KernelGuard later
+├── tests/                    unit, contract, integration, security, fixtures
+├── docs/                     architecture, phases, status, threat model, ...
+├── scripts/                  (no contents yet; added when needed)
+└── .github/                  CI, security workflow, templates
+```
+
+Substantial deviations from earlier proposals are recorded in
+`docs/decisions/`.
