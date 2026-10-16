@@ -1,0 +1,149 @@
+"""Append-only, redacted audit log for configuration operations.
+
+Every meaningful operation (preview, apply, verify, rollback) appends one JSON
+Line to ``<data_dir>/audit/operations.jsonl`` (see
+``docs/CONFIGURATION_CHANGE_POLICY.md``).  Records contain identifiers, phases,
+outcomes, backup references and redacted messages only - never credential
+material, full file contents, full prompts or unrelated user data.
+
+Defence in depth: :meth:`AuditLog.append` passes the message and diagnostics
+through :func:`modelbridge.security.redaction.redact_text` again at write time,
+so a caller that forgot to redact cannot leak a recognised credential shape
+into the log file.  Each record is flushed and fsynced so a crash cannot erase
+the record of an operation that already happened.  Records are never deleted by
+ModelBridge; retention is user-visible (the file is plain JSONL).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from modelbridge.contracts.operation_v1 import (
+    OperationOutcome,
+    OperationPhase,
+    OperationResult,
+    OperationType,
+    VerificationDepth,
+)
+from modelbridge.security.redaction import redact_text
+
+
+class AuditEvent(BaseModel):
+    """One audit record (the JSON Lines storage schema)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    event_id: str = Field(default_factory=lambda: uuid.uuid4().hex, min_length=1, max_length=64)
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    operation_id: str = Field(min_length=1, max_length=64)
+    operation_type: OperationType
+    outcome: OperationOutcome
+    phase_reached: OperationPhase
+    approved: bool | None = None
+    """The approval decision when one was requested; ``None`` when the
+    operation stopped before the approval phase."""
+    provider_id: str | None = Field(default=None, max_length=128)
+    platform_id: str | None = Field(default=None, max_length=128)
+    model_id: str | None = Field(default=None, max_length=256)
+    profile_id: str | None = Field(default=None, max_length=64)
+    affected_paths: tuple[str, ...] = ()
+    backup_id: str | None = Field(default=None, max_length=64)
+    backup_path: str | None = Field(default=None, max_length=2048)
+    verification_depth: VerificationDepth | None = None
+    rollback_attempted: bool = False
+    rollback_succeeded: bool | None = None
+    user_action_required: bool = False
+    message: str = Field(min_length=1, max_length=4096)
+    diagnostics: tuple[str, ...] = ()
+    app_version: str = Field(min_length=1, max_length=64)
+
+    @classmethod
+    def from_operation_result(
+        cls,
+        result: OperationResult,
+        *,
+        app_version: str,
+        profile_id: str | None = None,
+        verification_depth: VerificationDepth | None = None,
+        affected_paths: tuple[str, ...] = (),
+        approved: bool | None = None,
+    ) -> AuditEvent:
+        """Build an event from a finished operation result."""
+        return cls(
+            operation_id=result.operation_id,
+            operation_type=result.operation_type,
+            outcome=result.outcome,
+            phase_reached=result.phase_reached,
+            approved=approved,
+            provider_id=result.provider_id,
+            platform_id=result.platform_id,
+            model_id=result.model_id,
+            profile_id=profile_id,
+            affected_paths=affected_paths,
+            backup_id=result.backup.backup_id if result.backup is not None else None,
+            backup_path=result.backup.backup_path if result.backup is not None else None,
+            verification_depth=verification_depth,
+            rollback_attempted=result.rollback_attempted,
+            rollback_succeeded=result.rollback_succeeded,
+            user_action_required=result.user_action_required,
+            message=result.message,
+            diagnostics=result.diagnostics,
+            app_version=app_version,
+        )
+
+
+class AuditLog:
+    """Write-side and read-side access to the JSON Lines audit log."""
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+
+    @property
+    def path(self) -> Path:
+        """Location of the audit file (created on first append)."""
+        return self._path
+
+    def append(self, event: AuditEvent) -> AuditEvent:
+        """Redact, serialize and append *event*; returns the redacted record.
+
+        Raises:
+            OSError: if the log cannot be written (permissions, missing
+                volume); callers surface this to the user rather than
+                pretending the operation was recorded.
+        """
+        redacted = event.model_copy(
+            update={
+                "message": redact_text(event.message),
+                "diagnostics": tuple(redact_text(item) for item in event.diagnostics),
+            }
+        )
+        payload = json.dumps(
+            redacted.model_dump(mode="json"), ensure_ascii=False, separators=(",", ":")
+        )
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        created = not self._path.exists()
+        with self._path.open("a", encoding="utf-8", newline="\n") as handle:
+            handle.write(payload + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        if created and os.name != "nt":
+            with contextlib.suppress(OSError):
+                os.chmod(self._path, 0o600)  # best effort on exotic filesystems
+        return redacted
+
+    def events(self) -> list[AuditEvent]:
+        """Read every record back; a missing log yields an empty list."""
+        if not self._path.is_file():
+            return []
+        events: list[AuditEvent] = []
+        for line in self._path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                events.append(AuditEvent.model_validate_json(line))
+        return events

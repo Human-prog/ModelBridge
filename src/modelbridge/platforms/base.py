@@ -78,12 +78,24 @@ class PlatformAdapter(Protocol):
         """
         ...
 
-    def validate_configuration(self, plan: ConfigurationPlan) -> ValidationResult:
-        """Check a plan (or an applied change) for correctness without side effects."""
+    def validate_configuration(
+        self, plan: ConfigurationPlan, profile: ConnectionProfile
+    ) -> ValidationResult:
+        """Check a plan (or an applied change) for correctness without side effects.
+
+        The profile carries the target values the plan was computed from; both
+        are needed to re-derive and validate the proposed state.
+        """
         ...
 
-    def apply_configuration(self, plan: ConfigurationPlan) -> OperationResult:
+    def apply_configuration(
+        self, plan: ConfigurationPlan, profile: ConnectionProfile
+    ) -> OperationResult:
         """Apply an approved plan using the smallest possible change.
+
+        The change is the one described by *plan* for *profile*; nothing else
+        may be written.  The surrounding transaction (backup, approval,
+        verification, rollback) is orchestrated by the core.
 
         Raises:
             ConfigurationApplyError: for unexpected failures; expected

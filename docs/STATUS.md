@@ -1,96 +1,164 @@
 # Project Status
 
-Last updated: 2026-10-15 (Phase 0 completion report).
+Last updated: 2026-10-15 (Phase 1 completion report).
 Sources of truth: this file, `git log`, and the commands reproduced below.
 Anything not listed as verified here has not been tested.
 
 ## Current phase
 
-**Phase 0 - Foundation and shared contracts: complete locally, awaiting
-review and the first push to GitHub.**
+**Phase 1 - Ollama -> OpenCode: complete locally, awaiting review.**
 
-Phase 1 (Ollama -> OpenCode) has **not** started. No model switching exists.
+The vertical slice works end to end on the development machine: it discovered
+four real Ollama models, produced a minimal preview, applied an approved
+change to a real OpenCode configuration with a backup, verified the live
+result through `opencode models` (`VerificationDepth.LIVE_CONNECTION`) and
+wrote a redacted audit record. Simulated failures (apply, post-validation,
+verification, rollback, concurrent modification) are covered by unit tests.
+The real rollback path has not been exercised against the live installation -
+no failure occurred - see "Not yet verified".
+
+Phase 0 foundation remains as reported previously. Phase 0 and Phase 1 are
+pushed to the private GitHub repository; one Phase 0 item (a green CI run on
+GitHub) is still unverified because this machine has no authenticated GitHub
+session - see "Not yet verified".
 
 ## What works (verified)
 
 | Deliverable | State | Evidence |
 | --- | --- | --- |
-| Installable package (`pip install -e ".[dev]"`) | Works | Fresh `.venv` install; wheel builds as `modelbridge-0.1.0-py3-none-any.whl` |
-| CLI entry points (`modelbridge`, `python -m modelbridge`) | Work | `modelbridge --version` -> `modelbridge 0.1.0`; integration test runs the module in a subprocess |
-| `status` command | Works | Prints version, contract schema versions (all v1), resolved app paths, adapter counts |
-| `providers list` / `platforms list` | Work, honestly empty | Report "No ... adapters are registered" (adapters arrive with their phases) |
-| Versioned contracts (provider, platform, profile, operation, compatibility) | Defined, schema v1 | Pydantic v2, frozen, `extra="forbid"`, explicit `schema_version`; contract tests |
-| Adapter protocols (provider, platform) | Defined | `runtime_checkable` Protocols; fake adapters in registry tests must satisfy them |
-| Adapter registries + wiring seam | Work | Duplicate/unknown/misuse errors tested; factories return empty registries until Phase 1 |
-| Compatibility engine | Implemented | 20 unit tests covering all six statuses and the documented precedence |
-| Secret redaction utilities | Implemented | Security tests: bearer/`sk-`/GitHub/query/URL-userinfo patterns, benign-text preservation, redacted operation results |
-| Profile secret rejection | Implemented | Profiles reject `credential_ref` values that look like raw secrets |
-| CI workflows (lint, types, tests 3.11-3.13, coverage artifact, pip-audit, gitleaks) | Authored, pinned to SHAs | `.github/workflows/`; see "Not yet verified" |
-| Threat model + configuration-change policy | Written | `docs/THREAT_MODEL.md`, `docs/CONFIGURATION_CHANGE_POLICY.md` |
+| Installable package (`pip install -e ".[dev]"`, version 0.2.0) | Works | Python 3.12.10 venv; `modelbridge --version` |
+| CLI entry points (`modelbridge`, `python -m modelbridge`) | Work | Subprocess integration test; live commands below |
+| `status` | Works | Live: paths, schema versions, `1 provider(s) (ollama)`, `1 platform(s) (opencode)` |
+| `providers list` / `providers inspect ollama` | Work | Live: adapter card + `Health: reachable (8.8 ms)` against Ollama 0.35.1 |
+| `models list --provider ollama` | Works | Live: 4 installed models with size, parameters, quantisation, tools/vision flags |
+| `platforms list` / `platforms inspect opencode` | Work | Live: `detected` (OpenCode 1.18.33) + configuration summary of `opencode.jsonc` |
+| `compatibility check` | Works | Live: `verified_compatible` for all four installed models |
+| `switch --dry-run` | Works | Live: `DRY_RUN`, 2 planned changes, file untouched, JSON-rewrite note shown |
+| `switch --yes` (approved apply) | Works | Live: `SUCCESS`, `live_connection`, `opencode models` lists `ollama/qwen2.5-coder:7b`, backup + SHA-256 recorded |
+| Idempotence | Works | Live: an immediate second dry run reports "no file changes are required" |
+| Transaction engine (detect -> plan -> validate -> approve -> backup -> apply -> validate -> verify -> rollback -> audit) | Implemented, unit-tested including failure paths | `tests/unit/test_transactions.py` (29 tests) |
+| Concurrency guard | Implemented, unit-tested | Snapshot hash re-checked before apply; external modification aborts with no write and lists the changed file |
+| Rollback | Implemented, unit-tested with simulated failures | Restores existing files, removes created files; a failing rollback is reported with `rollback_succeeded=false`, `user_action_required=true` and the backup location |
+| Redacted audit log (JSONL, fsync per record) | Works | Live: 2 records (dry run + approved apply); security tests prove write-time redaction |
+| Secret redaction | Implemented | Bearer/`sk-`/GitHub-token/URL-userinfo/query patterns; messages redacted at the adapter and engine boundaries (unit + security tests) |
+| Ollama provider adapter | Works live | Health, listing, per-model detail (`GET /`, `GET /api/tags`, `POST /api/show`) against Ollama 0.35.1 |
+| OpenCode platform adapter | Works live | detect/inspect/plan/validate/apply/verify/restore; merge preserved the real file's `$schema` |
+| Documentation set | Updated | This file; `PROVIDER_ADAPTERS.md`; `PLATFORM_ADAPTERS.md`; `COMPATIBILITY_MATRIX.md`; `TESTING.md`; ADR-0003 |
 
 ## Verification evidence (run 2026-10-15, Windows 11, Python 3.12.10)
 
+Quality gates (repository root):
+
 ```text
-python -m venv .venv && .venv\Scripts\python -m pip install -e ".[dev]"
-  -> succeeded (quiet install)
-python -m ruff check .
-  -> All checks passed!
-python -m ruff format --check .
-  -> 52 files already formatted
-python -m mypy
-  -> Success: no issues found in 35 source files
-python -m pytest --cov=modelbridge
-  -> 133 passed in 2.96s; coverage 94% (term report)
-python -m pip_audit
-  -> No known vulnerabilities found (exit 0; local "modelbridge" package skipped: not on PyPI, expected)
-python -m pip wheel --no-deps .
-  -> modelbridge-0.1.0-py3-none-any.whl
-.venv\Scripts\modelbridge.exe --version
-  -> modelbridge 0.1.0
-.venv\Scripts\modelbridge.exe providers list
-  -> No provider adapters are registered in this build. ...
-.venv\Scripts\modelbridge.exe status
-  -> paths resolve to %LOCALAPPDATA%\modelbridge (no author nesting); 0 adapters
+.venv\Scripts\python.exe -m ruff check .          -> All checks passed!
+.venv\Scripts\python.exe -m ruff format --check . -> 78 files already formatted
+.venv\Scripts\python.exe -m mypy                  -> Success: no issues found in 56 source files
+.venv\Scripts\python.exe -m pytest -q             -> 328 passed, 2 skipped in 13.6s
+                                                     (skips: POSIX-only permission-bit tests)
+.venv\Scripts\python.exe -m pytest --cov=modelbridge
+                                                  -> 92% coverage (term report)
+.venv\Scripts\python.exe -m pip_audit             -> No known vulnerabilities found
+                                                     (local "modelbridge" package skipped: not on PyPI)
 ```
 
-Integration tests run as part of the suite: `tests/integration/test_cli_entrypoint.py`
-launches `python -m modelbridge` as a real subprocess (no mocks).
+Live runs against the real machine (Ollama 0.35.1 at `http://127.0.0.1:11434`,
+OpenCode 1.18.33 npm install):
+
+```text
+python -m modelbridge providers inspect ollama
+  -> Health: reachable (8.8 ms)
+python -m modelbridge models list --provider ollama
+  -> 4 model(s): phi4-mini:latest, phi4:latest, gemma4:26b, qwen2.5-coder:7b
+python -m modelbridge platforms inspect opencode
+  -> Detection: detected (version 1.18.33)
+python -m modelbridge compatibility check --provider ollama --model <each installed model> --platform opencode
+  -> verified_compatible (all four)
+python -m modelbridge switch --provider ollama --model qwen2.5-coder:7b --platform opencode --dry-run
+  -> DRY_RUN (phase preview): 2 change(s) to opencode.jsonc; nothing was written
+python -m modelbridge switch --provider ollama --model qwen2.5-coder:7b --platform opencode --yes
+  -> SUCCESS (phase reached: complete); verified at depth live_connection
+       pass config.parse        opencode.jsonc is valid JSON/JSONC
+       pass config.target_state ollama/qwen2.5-coder:7b is configured with
+                                baseURL http://127.0.0.1:11434/v1
+       pass platform.live_list  'ollama/qwen2.5-coder:7b' is listed by
+                                'opencode models' (11 model references)
+     backup: %LOCALAPPDATA%\modelbridge\backups\<timestamp>-<id>\00-opencode.jsonc
+             (SHA-256 4e901f9e...)
+opencode models
+  -> includes ollama/qwen2.5-coder:7b
+python -m modelbridge switch ... --dry-run      (after the apply)
+  -> DRY_RUN: "no file changes are required" (idempotent)
+audit: %LOCALAPPDATA%\modelbridge\audit\operations.jsonl
+  -> 2 redacted records: configuration_preview/dry_run;
+     configuration_apply/success (approved=true, verification_depth=live_connection,
+     user_action_required=false)
+pytest tests/integration -v
+  -> 6 passed (4 x live Ollama; 2 x live OpenCode, including a full switch
+     transaction against a temporary OPENCODE_CONFIG_DIR - the user's global
+     OpenCode configuration is never touched by the live tests)
+```
+
+Only the declared path (`opencode.jsonc`) was written by the live apply; the
+pre-existing `$schema` key survived, confirming merge semantics on the real
+file.
+
+## Test suite composition
+
+330 tests collected: 328 passed, 2 skipped (POSIX-only file-permission tests
+on Windows). Contract, unit, security and the packaging smoke test run
+anywhere; the live Ollama/OpenCode integration tests skip with an explicit
+reason when the local software is absent - a skip is never counted as
+evidence. Adapter HTTP behaviour is tested through `httpx.MockTransport` and
+the OpenCode CLI is faked through an injected command runner, so the mocked
+suites exercise the real adapter code paths without sockets or processes.
 
 ## Not yet verified (explicitly)
 
 | Item | Why | What to do |
 | --- | --- | --- |
-| CI green on GitHub | Repository has no remote yet | Create the remote and push; then confirm all jobs (including gitleaks, which personal repos run without a license) |
-| Any real provider/platform integration | Phase 1 work | Do not claim Ollama/OpenCode support until implemented and tested locally |
-| Secure credential storage | Phase 5 | Until then, adapters must not persist secrets at all |
-| Coverage upload (codecov-style) | Not configured | Coverage XML is uploaded as a CI artifact instead; revisit if a reporter is wanted |
+| CI (lint/types/tests/audit/gitleaks) green on GitHub | The repository is private and this machine has no authenticated `gh` session; anonymous API cannot read it | Run `gh auth login` once, then check the Actions tab (or open the repository in a browser) |
+| Phase 0 acceptance "CI green" checkbox | Same as above | Same as above |
+| Real rollback against the live OpenCode installation | No failure occurred during the live apply; rollback ran only against simulated failures in tests | Exercise deliberately via the Phase 2 history/rollback commands on a scratch config directory |
+| `VerificationDepth.END_TO_END` | Would mean generating a completion through the platform's model runtime; Phase 1 verifies configuration plus the platform's own model listing | Consider a bounded end-to-end check in a later phase |
+| Named profiles, model-to-model switching, operation history, rollback CLI | Phase 2 | - |
+| Other providers/platforms (OpenClaw, Cursor, hosted APIs) | Phases 3-5 | - |
+| Secure credential storage (SecureCore) | Phase 5; profiles carry `credential_ref` only until then | - |
 
 ## Documented deviations from the proposed layout
 
-- Contracts live at `src/modelbridge/contracts/` instead of top-level
-  `contracts/` (ADR-0001).
-- Docs `PROVIDER_ADAPTERS.md`, `PLATFORM_ADAPTERS.md`, `COMPATIBILITY_MATRIX.md`,
-  `TROUBLESHOOTING.md` are deferred to the phases that produce their content
-  (1-4, 7); creating them now would document nothing.
-- `profiles/` package, `core/planner.py`, `core/transactions.py`,
-  `core/verification.py`, `core/rollback.py`, `core/diagnostics.py`,
-  `security/audit.py` are deferred to Phase 1/2 - they have no honest content
-  yet.
+- Contracts live at `src/modelbridge/contracts/` (ADR-0001).
+- `core/planner.py`, `core/verification.py`, `core/rollback.py` and
+  `core/diagnostics.py` were **not** created as separate modules: their logic
+  lives in `core/transactions.py` (orchestration, snapshots, rollback
+  bookkeeping) and in the platform adapters (per-platform validate/verify/
+  restore). They can split out when they grow beyond one responsibility.
+- `docs/TROUBLESHOOTING.md` remains deferred to Phase 7, the phase that
+  produces its content.
 - `scripts/`, `examples/`, `.github/workflows/release.yml` deliberately absent
   until they have real purpose.
+- Two runtime dependencies were added for Phase 1 (httpx, json5); ADR-0003
+  records the justification, alternatives and fallback.
 
 ## Known limitations
 
-- Compatibility "VERIFIED_COMPATIBLE" means: reachable provider + no declared
-  mismatch or unknown at assessment time. It is not end-to-end proof; that
-  requires `VerificationDepth.END_TO_END` recorded per operation (Phase 1+).
-- Redaction is best-effort defence in depth, not the primary control; the
-  primary controls are profile design (references only) and SecureCore (Phase 5).
-- The CLI reports no adapters, by design, until Phase 1 registers them.
+- Compatibility `verified_compatible` means: reachable provider + no declared
+  mismatch or unknown at assessment time. It is not end-to-end proof.
+- The OpenCode apply rewrites the file as strict two-space JSON: comments and
+  formatting are not preserved. Every preview states this explicitly.
+- `OPENCODE_CONFIG` (an extra file OpenCode merges) is disclosed in plans but
+  never edited.
+- Concurrency protection is a snapshot-hash check immediately before apply,
+  not a lock: a writer that wins the race after the check can still be
+  overwritten; the abort message lists the changed file.
+- On a machine without the `opencode` binary, verification falls back to
+  STATIC with an explicit note - it is never reported as a live check.
+- Redaction is best-effort defence in depth, not the primary control; profiles
+  reference credentials instead of carrying them, and SecureCore is Phase 5.
+- Windows was the verification platform; POSIX-specific file-permission tests
+  skip on Windows.
 
-## Next milestone (Phase 1, needs review approval)
+## Next milestone (Phase 2, needs review approval)
 
-Ollama -> OpenCode vertical slice: discovery, model listing, compatibility
-check, configuration preview with backup/apply/verify/rollback, all covered by
-tests including simulated failure and concurrency paths, with at least one real
-local run recorded in this file.
+Named connection profiles; switching between at least two local models with an
+active-profile display; operation history; safe restoration; a rollback CLI
+command; repeat the live verification for a second model.

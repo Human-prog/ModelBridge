@@ -25,25 +25,26 @@ class TestStatus:
         assert "ModelBridge" in result.stdout
         assert "provider=1" in result.stdout
         assert "platform=1" in result.stdout
-        assert "Adapters registered: 0 provider(s), 0 platform(s)" in result.stdout
+        assert "1 provider(s) (ollama)" in result.stdout
+        assert "1 platform(s) (opencode)" in result.stdout
 
-    def test_status_is_honest_about_missing_capabilities(self) -> None:
+    def test_status_is_honest_about_pending_phases(self) -> None:
         result = runner.invoke(app, ["status"])
-        assert "not implemented" in result.stdout
+        assert "Phase 2" in result.stdout
 
 
 class TestProviderCommands:
-    def test_providers_list_reports_empty_registry(self) -> None:
+    def test_providers_list_shows_registered_adapters(self) -> None:
         result = runner.invoke(app, ["providers", "list"])
         assert result.exit_code == 0
-        assert "No provider adapters are registered" in result.stdout
+        assert "ollama" in result.stdout
 
 
 class TestPlatformCommands:
-    def test_platforms_list_reports_empty_registry(self) -> None:
+    def test_platforms_list_shows_registered_adapters(self) -> None:
         result = runner.invoke(app, ["platforms", "list"])
         assert result.exit_code == 0
-        assert "No platform adapters are registered" in result.stdout
+        assert "opencode" in result.stdout
 
 
 class TestHelp:

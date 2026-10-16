@@ -18,6 +18,42 @@ class ContractError(ModelBridgeError):
     """A value violated a documented contract."""
 
 
+class ProviderError(ModelBridgeError):
+    """Base class for provider communication failures.
+
+    Raised for exceptional conditions only.  Expected, well-defined outcomes
+    (an unreachable endpoint during a *health check*, a model that is not
+    installed) are returned as contract data or raised as dedicated,
+    documented errors such as :class:`UnknownModelError`.
+    """
+
+    def __init__(self, provider_id: str, detail: str) -> None:
+        self.provider_id = provider_id
+        self.detail = detail
+        super().__init__(f"provider {provider_id!r}: {detail}")
+
+
+class ProviderUnreachableError(ProviderError):
+    """The provider endpoint could not be reached (connection/TLS failure)."""
+
+
+class ProviderTimeoutError(ProviderError):
+    """A request to the provider endpoint timed out."""
+
+
+class ProviderResponseError(ProviderError):
+    """The provider returned an unusable response.
+
+    ``status_code`` is set when the failure is an HTTP error status, so
+    callers can react to specific statuses (for example a ``404`` from
+    ``/api/show`` meaning "model not installed").
+    """
+
+    def __init__(self, provider_id: str, detail: str, *, status_code: int | None = None) -> None:
+        self.status_code = status_code
+        super().__init__(provider_id, detail)
+
+
 class RegistryError(ModelBridgeError):
     """Base class for adapter registry failures."""
 

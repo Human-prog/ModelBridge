@@ -9,8 +9,9 @@ adapter instances and enforce registration invariants:
 * lookups fail with :class:`UnknownAdapterError` listing what *is* registered.
 
 The factory functions at the bottom are the single wiring seam between the core
-and concrete adapters.  Phase 0 returns empty registries; each later phase adds
-its adapter there, so no other core code changes when adapters arrive.
+and concrete adapters.  Phase 1 registers the Ollama provider adapter and the
+OpenCode platform adapter here; later phases add their adapters at the same
+place, so no other core code changes when adapters arrive.
 """
 
 from __future__ import annotations
@@ -18,9 +19,12 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from typing import Generic, TypeVar
 
+from modelbridge.contracts.provider_v1 import EndpointConfig
 from modelbridge.core.errors import ContractError, DuplicateAdapterError, UnknownAdapterError
 from modelbridge.platforms.base import PlatformAdapter
+from modelbridge.platforms.opencode.adapter import OpenCodeAdapter
 from modelbridge.providers.base import ProviderAdapter
+from modelbridge.providers.ollama.adapter import OllamaProviderAdapter
 
 AdapterT = TypeVar("AdapterT")
 
@@ -101,19 +105,21 @@ class PlatformRegistry(AdapterRegistry[PlatformAdapter]):
         super().__init__("platform", lambda adapter: adapter.platform_id, PlatformAdapter)
 
 
-def create_provider_registry() -> ProviderRegistry:
+def create_provider_registry(
+    *, endpoint_override: EndpointConfig | None = None
+) -> ProviderRegistry:
     """Build the provider registry used by the application.
 
-    Phase 0: no concrete adapters exist yet, so the registry is empty.  The
-    Ollama adapter is registered here in Phase 1.
+    ``endpoint_override`` replaces the default endpoint of adapters that
+    support a single endpoint (the CLI's ``--endpoint`` option).
     """
-    return ProviderRegistry()
+    registry = ProviderRegistry()
+    registry.register(OllamaProviderAdapter(endpoint=endpoint_override))
+    return registry
 
 
 def create_platform_registry() -> PlatformRegistry:
-    """Build the platform registry used by the application.
-
-    Phase 0: no concrete adapters exist yet, so the registry is empty.  The
-    OpenCode adapter is registered here in Phase 1.
-    """
-    return PlatformRegistry()
+    """Build the platform registry used by the application."""
+    registry = PlatformRegistry()
+    registry.register(OpenCodeAdapter())
+    return registry

@@ -21,8 +21,10 @@ discover providers -> discover models -> choose model + platform
 
 - **CLI** (`src/modelbridge/cli.py`): the user surface in Phase 0; the desktop
   UI (Phase 10) will call the same core services.
-- **Core orchestrator** (`core/`): registries, compatibility evaluation, and -
-  from Phase 1 - planner, transactions, verification, rollback, diagnostics.
+- **Core orchestrator** (`core/`): registries, compatibility evaluation and
+  the configuration transaction engine (plan -> approve -> backup -> apply ->
+  validate -> verify -> rollback -> audit orchestration in
+  `core/transactions.py`).
 - **Contracts** (`contracts/`): versioned data structures exchanged between
   core and adapters.
 - **Provider adapters** (`providers/`): model sources (Ollama first).
@@ -53,7 +55,7 @@ OS access.
                            |
              +-------------+-------------+
              |                           |
-          CLI (Phase 0)             Desktop UI (Phase 10)
+          CLI                        Desktop UI (Phase 10)
              |                           |
              +-------------+-------------+
                            |
@@ -72,12 +74,12 @@ OS access.
               |                         |
        PROVIDER ADAPTERS          PLATFORM ADAPTERS
        Ollama (P1)                OpenCode (P1)
-       OpenAI-compatible (P1)     OpenClaw (P3)
-       Hosted APIs (P6+)          Cursor (P4)
+       OpenAI-compatible (later)  OpenClaw (P3)
+       Hosted APIs (P5+)          Cursor (P4)
               |                         |
               +------------+------------+
                            |
-                 CONFIGURATION TRANSACTION   (Phase 1)
+                 CONFIGURATION TRANSACTION   (core/transactions.py)
              +-------------+--------------+
           Preview        Backup        Approval
              +-------------+--------------+
@@ -133,10 +135,11 @@ modelbridge/
 │   ├── config/paths.py       per-user application directories
 │   ├── contracts/            versioned schemas (provider, platform, profile,
 │   │                         operation, compatibility) - see ADR-0001
-│   ├── core/                 errors, registries, compatibility engine
-│   ├── providers/            provider adapter protocol (+ adapters later)
-│   ├── platforms/            platform adapter protocol (+ adapters later)
-│   └── security/             redaction now; SecureCore/CodeShield/KernelGuard later
+│   ├── core/                 errors, registries, compatibility engine, transaction engine
+│   ├── providers/            provider protocol + Ollama adapter
+│   ├── platforms/            platform protocol + OpenCode adapter
+│   ├── security/             redaction, audit log; SecureCore/CodeShield/KernelGuard later
+│   └── utils/                filesystem helpers (snapshots, atomic writes, hashing)
 ├── tests/                    unit, contract, integration, security, fixtures
 ├── docs/                     architecture, phases, status, threat model, ...
 ├── scripts/                  (no contents yet; added when needed)

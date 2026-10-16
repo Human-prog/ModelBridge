@@ -5,13 +5,13 @@ This document traces what data moves where, and where trust boundaries sit.
 ## 1. Provider discovery (read-only)
 
 ```
-CLI -> ProviderRegistry -> ProviderAdapter.list_models()
-                                       |
-                          HTTP GET http://127.0.0.1:11434/api/tags
-                                       |
+CLI -> ProviderRegistry -> ProviderAdapter
+                              |                |
+                    GET / (health)   GET /api/tags (list), POST /api/show (detail)
+                              |                |
                           Ollama server (local, untrusted input)
                                        |
-                          Strict parsing -> ModelDescriptor[]
+                          Strict parsing -> contract models
                                        |
                         CLI table (no persistence, no secrets)
 ```
@@ -86,8 +86,8 @@ Redaction layer guards every log/exception/serialization path
 
 Credentials exist in process memory only for the duration of one approved
 request. They are never written to profiles, backups, previews, audit records
-or command output. Phase 0 ships only the redaction layer and the
-reference-only profile schema.
+or command output. Phases 0-1 ship the redaction layer, the redacted audit log
+and the reference-only profile schema; no credential values exist anywhere yet.
 
 ## 5. What is persisted, and where
 

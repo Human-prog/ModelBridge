@@ -18,11 +18,11 @@ python -m venv .venv
 
 | Directory | Purpose |
 | --- | --- |
-| `tests/unit/` | Logic with fakes/mocks: registries, compatibility engine, redaction, paths, CLI |
+| `tests/unit/` | Logic with fakes/injected transports: registries, compatibility engine, adapters (MockTransport / fake command runner), transaction engine, CLI, paths |
 | `tests/contract/` | Schema guarantees: validation, serialization round-trips, secret rejection, version enforcement |
-| `tests/security/` | Security behaviour: redaction patterns, no-secrets-in-serialization |
+| `tests/security/` | Security behaviour: redaction patterns, audit-log redaction at write time, no-secrets-in-serialization |
 | `tests/integration/` | Real subprocesses/sockets/files; skip cleanly when a dependency is absent |
-| `tests/fixtures/` | Builders for valid contract objects (`factories.py`) |
+| `tests/fixtures/` | Builders for valid contract objects (`factories.py`) and configurable adapter doubles (`fake_adapters.py`) |
 
 ## Frameworks and style
 
@@ -41,6 +41,25 @@ python -m venv .venv
   configuration) run locally and explicitly; their results are recorded in
   `docs/STATUS.md` with commands and observed output.
 - Paid cloud APIs are never required for CI.
+
+## Live integration tests
+
+`tests/integration/` exercises real components:
+
+| Test | Needs | Notes |
+| --- | --- | --- |
+| `test_cli_entrypoint.py` | nothing | Runs the installed package as a real subprocess (also runs in CI) |
+| `test_ollama_live.py` | a running local Ollama | Skips with an explicit reason when unreachable |
+| `test_opencode_live.py` | Ollama + installed `opencode` | Full switch transaction against a temporary `OPENCODE_CONFIG_DIR`; the user's global OpenCode configuration is never read or written |
+
+Run them explicitly with:
+
+```powershell
+.venv\Scripts\python.exe -m pytest tests/integration -v
+```
+
+A skipped live test is reported and never counts as evidence; live results are
+recorded with commands and observed output in `docs/STATUS.md`.
 
 ## Coverage
 

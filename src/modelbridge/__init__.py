@@ -6,10 +6,10 @@ connection profiles, and safe configuration transactions.
 Track B (security support): credential protection, redaction, build and release
 integrity, read-only system diagnostics.
 
-Phase 0 ships the foundations and contracts only; see ``docs/STATUS.md`` for the
-verified state of the repository.
+Phase 1 connects local Ollama models to OpenCode through audited configuration
+transactions; see ``docs/STATUS.md`` for the verified state of the repository.
 """
 
 from __future__ import annotations
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

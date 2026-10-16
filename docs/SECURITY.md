@@ -51,7 +51,10 @@ administrator rights, it is reported as a manual step instead.
 
 - Every new dependency must be justified: capability provided, why the standard
   library is insufficient, security/maintenance implications, and how it is
-  tested.
+  tested. Phase 1 additions are recorded in ADR-0003: `httpx` (local HTTP with
+  per-phase timeouts and a first-class mock transport for tests) and `json5`
+  (JSONC parsing for OpenCode's configuration file, pure Python, no
+  transitive dependencies).
 - CI runs `pip-audit`. GitHub Actions are pinned to immutable commit SHAs
   (ADR-0002).
 - Release artifacts gain checksums, manifests and Ed25519 verification in

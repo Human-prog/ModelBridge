@@ -20,6 +20,7 @@ from modelbridge.contracts.platform_v1 import (
 )
 from modelbridge.contracts.profile_v1 import ConnectionProfile
 from modelbridge.contracts.provider_v1 import (
+    EndpointConfig,
     ModelDescriptor,
     ProviderDescriptor,
     ProviderHealth,
@@ -36,6 +37,8 @@ from modelbridge.core.registry import (
     create_platform_registry,
     create_provider_registry,
 )
+from modelbridge.platforms.opencode.adapter import OpenCodeAdapter
+from modelbridge.providers.ollama.adapter import OllamaProviderAdapter
 from tests.fixtures.factories import make_health, make_model, make_platform, make_provider
 
 
@@ -77,10 +80,14 @@ class FakePlatform:
     def plan_configuration(self, profile: ConnectionProfile) -> ConfigurationPlan:
         raise NotImplementedError
 
-    def validate_configuration(self, plan: ConfigurationPlan) -> ValidationResult:
+    def validate_configuration(
+        self, plan: ConfigurationPlan, profile: ConnectionProfile
+    ) -> ValidationResult:
         raise NotImplementedError
 
-    def apply_configuration(self, plan: ConfigurationPlan) -> OperationResult:
+    def apply_configuration(
+        self, plan: ConfigurationPlan, profile: ConnectionProfile
+    ) -> OperationResult:
         raise NotImplementedError
 
     def verify_connection(self, profile: ConnectionProfile) -> VerificationResult:
@@ -156,14 +163,25 @@ class TestPlatformRegistry:
 
 
 class TestFactories:
-    def test_provider_factory_returns_empty_registry(self) -> None:
+    def test_provider_factory_registers_ollama(self) -> None:
         registry = create_provider_registry()
         assert isinstance(registry, ProviderRegistry)
-        assert len(registry) == 0
         assert registry.kind == "provider"
+        assert registry.keys() == ("ollama",)
+        adapter = registry.get("ollama")
+        assert isinstance(adapter, OllamaProviderAdapter)
+        assert adapter.discover().endpoint.base_url == "http://127.0.0.1:11434"
 
-    def test_platform_factory_returns_empty_registry(self) -> None:
+    def test_provider_factory_applies_endpoint_override(self) -> None:
+        endpoint = EndpointConfig(base_url="http://127.0.0.1:9999")
+        registry = create_provider_registry(endpoint_override=endpoint)
+        adapter = registry.get("ollama")
+        assert adapter.discover().endpoint.base_url == "http://127.0.0.1:9999"
+
+    def test_platform_factory_registers_opencode(self) -> None:
         registry = create_platform_registry()
         assert isinstance(registry, PlatformRegistry)
-        assert len(registry) == 0
         assert registry.kind == "platform"
+        assert registry.keys() == ("opencode",)
+        adapter = registry.get("opencode")
+        assert isinstance(adapter, OpenCodeAdapter)

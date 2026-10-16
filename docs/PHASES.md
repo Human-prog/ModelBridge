@@ -17,26 +17,34 @@ Acceptance criteria:
 - [x] CLI entry point works (`modelbridge --version`, `status`).
 - [x] Contract tests pass.
 - [x] Lint and type checks pass (ruff, mypy strict).
-- [ ] CI is green on GitHub (workflows exist; remote not yet created - see STATUS.md).
+- [ ] CI is green on GitHub (workflows are pushed to the private repository;
+      a green status has not been verified yet - see STATUS.md).
 - [x] No real credentials or unsupported integrations are present.
 
-## Phase 1 - Ollama to OpenCode (next)
+## Phase 1 - Ollama to OpenCode ✅ complete locally (awaiting review)
 
 The first vertical slice: discover local Ollama models, inspect the OpenCode
 configuration, build a preview, back up, apply, verify and roll back.
 
-Acceptance criteria:
+Acceptance criteria (verified - evidence in `docs/STATUS.md`):
 
-- A real local Ollama model is discoverable.
-- ModelBridge produces a correct preview.
-- Existing unrelated OpenCode settings are preserved.
-- An approved change can be applied and verified using supported configuration behaviour.
-- Simulated failures trigger the correct rollback path.
-- No cloud key is required for the local workflow.
-- Logs contain no secrets.
-- Tests cover success and failure cases.
+- [x] A real local Ollama model is discoverable (`models list --provider ollama`
+      returned 4 installed models; live test).
+- [x] ModelBridge produces a correct preview (`switch --dry-run`: 2 planned
+      changes, affected path, JSON-rewrite note; nothing written).
+- [x] Existing unrelated OpenCode settings are preserved (the real file's
+      `$schema` survived the apply; merge tests cover extra keys/providers).
+- [x] An approved change can be applied and verified using supported
+      configuration behaviour (real run: `SUCCESS`; `opencode models` lists
+      `ollama/qwen2.5-coder:7b`; depth `live_connection`).
+- [x] Simulated failures trigger the correct rollback path (apply, validation,
+      verification, rollback and concurrency failures covered by unit tests).
+- [x] No cloud key is required for the local workflow (loopback Ollama only).
+- [x] Logs contain no secrets (write-time redaction tests; the live audit file
+      contains no credential shapes).
+- [x] Tests cover success and failure cases (328 passed, 2 skipped POSIX-only).
 
-## Phase 2 - Connection profiles and switching
+## Phase 2 - Connection profiles and switching (next)
 
 Named profiles; compatibility validation; switching between at least two local
 models; active profile display; operation history; safe restoration.
