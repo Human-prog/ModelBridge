@@ -1,4 +1,4 @@
-"""OpenCode configuration file discovery, parsing and rendering.
+"""OpenCode configuration file discovery.
 
 Facts verified 2026-10-15 against a real OpenCode 1.18.33 installation
 (Windows) and the installed binary's own resolution logic:
@@ -13,23 +13,24 @@ Facts verified 2026-10-15 against a real OpenCode 1.18.33 installation
   exists, OpenCode creates ``opencode.jsonc``.  ModelBridge follows exactly the
   same rule so it always edits the file OpenCode would read first.
 * Files may be JSON or JSONC (``//`` and ``/* */`` comments, trailing commas).
-  ModelBridge parses both (``json`` first, ``json5`` as the fallback for
-  comments/trailing commas) and always renders strict JSON with two-space
-  indentation.  Comments and original formatting are therefore not preserved
-  by an apply; the configuration plan states this explicitly in its preview.
+  Parsing and rendering are shared with the other platform adapters via
+  :mod:`modelbridge.platforms.config_file`; ModelBridge always renders strict
+  JSON with two-space indentation, so comments and original formatting are not
+  preserved by an apply - the configuration plan states this explicitly.
 """
 
 from __future__ import annotations
 
-import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
 
-import json5
-
-from modelbridge.core.errors import ModelBridgeError
+from modelbridge.platforms.config_file import (
+    ConfigFileError,
+    load_config,
+    parse_config_text,
+    render_config,
+)
 
 CONFIG_FILE_NAMES: tuple[str, ...] = ("opencode.jsonc", "opencode.json", "config.json")
 """Candidate file names in OpenCode's own precedence order."""
@@ -37,14 +38,16 @@ CONFIG_FILE_NAMES: tuple[str, ...] = ("opencode.jsonc", "opencode.json", "config
 DEFAULT_CONFIG_FILE_NAME = "opencode.jsonc"
 """Name OpenCode itself creates when no configuration file exists."""
 
-
-class ConfigFileError(ModelBridgeError):
-    """An OpenCode configuration file exists but cannot be used."""
-
-    def __init__(self, path: Path, reason: str) -> None:
-        self.path = path
-        self.reason = reason
-        super().__init__(f"{path}: {reason}")
+__all__ = [
+    "CONFIG_FILE_NAMES",
+    "DEFAULT_CONFIG_FILE_NAME",
+    "ConfigFileError",
+    "find_config_file",
+    "load_config",
+    "parse_config_text",
+    "render_config",
+    "resolve_config_dir",
+]
 
 
 def resolve_config_dir(
@@ -83,48 +86,3 @@ def find_config_file(config_dir: Path) -> Path:
         if candidate.is_file():
             return candidate
     return config_dir / DEFAULT_CONFIG_FILE_NAME
-
-
-def parse_config_text(text: str, *, path: Path) -> dict[str, Any]:
-    """Parse OpenCode configuration text (JSON or JSONC) into a mapping.
-
-    Raises:
-        ConfigFileError: when the text is not valid JSON/JSONC or the
-            top-level value is not an object.
-    """
-    stripped = text.strip()
-    if not stripped:
-        return {}
-    data: object
-    try:
-        data = json.loads(stripped)
-    except json.JSONDecodeError:
-        try:
-            data = json5.loads(stripped)
-        except Exception as exc:  # json5 raises several exception types
-            raise ConfigFileError(path, f"not valid JSON or JSONC ({exc})") from exc
-    if not isinstance(data, dict):
-        raise ConfigFileError(path, f"top-level value must be an object, got {type(data).__name__}")
-    return data
-
-
-def load_config(path: Path) -> dict[str, Any]:
-    """Load the configuration at *path*; a missing file loads as ``{}``.
-
-    Raises:
-        ConfigFileError: for unreadable or invalid files.
-    """
-    try:
-        text = path.read_text(encoding="utf-8-sig")
-    except FileNotFoundError:
-        return {}
-    except OSError as exc:
-        raise ConfigFileError(path, f"cannot be read ({exc})") from exc
-    except UnicodeDecodeError as exc:
-        raise ConfigFileError(path, "is not valid UTF-8") from exc
-    return parse_config_text(text, path=path)
-
-
-def render_config(data: dict[str, Any]) -> bytes:
-    """Render configuration data as strict JSON: two-space indent, UTF-8, newline."""
-    return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")

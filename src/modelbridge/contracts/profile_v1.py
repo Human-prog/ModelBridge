@@ -16,6 +16,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from modelbridge.contracts.provider_v1 import EndpointConfig, ModelCapability
 from modelbridge.security.redaction import contains_likely_secret
+from modelbridge.security.securecore import (
+    CredentialNotFoundError,
+    CredentialStore,
+    VaultUnavailableError,
+    get_securecore,
+)
 
 SCHEMA_VERSION: Literal[1] = 1
 
@@ -82,6 +88,34 @@ class ConnectionProfile(_ContractModel):
         if self.updated_at < self.created_at:
             raise ValueError("updated_at must not be earlier than created_at")
         return self
+
+
+def resolve_credential(profile: ConnectionProfile) -> str | None:
+    """Resolve the credential referenced by *profile.credential_ref*.
+
+    Returns the clear-text secret if a credential_ref is present and the
+    SecureCore vault can provide it.  Returns ``None`` when *profile.credential_ref*
+    is ``None`` (no credential required, e.g. loopback endpoints).
+
+    Raises:
+        ``CredentialNotFoundError``: when the reference is stored but not found.
+        ``VaultUnavailableError``: when no OS-native vault is available.
+    """
+    if profile.credential_ref is None:
+        return None
+    vault: CredentialStore = get_securecore()
+    if not vault.vault_available:
+        raise VaultUnavailableError(
+            "no OS-native credential vault available; "
+            "store the secret in secure storage and use an opaque reference"
+        )
+    try:
+        return vault.get_credential(profile.credential_ref)
+    except CredentialNotFoundError as exc:
+        # Re-raise with context
+        raise CredentialNotFoundError(
+            f"credential reference {profile.credential_ref!r} not found in vault"
+        ) from exc
 
 
 class ProfileStoreDocument(_ContractModel):

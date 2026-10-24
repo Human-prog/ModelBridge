@@ -104,7 +104,11 @@ defend against a compromised operating system or hostile local administrators.
 - ModelBridge never executes shell commands derived from model output or
   configuration content. Platform adapters may invoke platform binaries only
   with fixed, documented arguments (for example `--version` probes) and never
-  with interpolated untrusted values.
+  with interpolated untrusted values. Where a platform command consumes a
+  payload (OpenClaw's `config patch --stdin`), the payload travels as data on
+  standard input - model identifiers and endpoints are never interpreted by a
+  shell, and the platform's own validated write path is preferred when it is
+  available (decision 0007). `--allow-exec`-style flags are never passed.
 
 ### T9 - Privilege abuse
 

@@ -6,6 +6,65 @@ All notable changes to ModelBridge are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-10-16
+
+### Added
+
+- OpenClaw platform adapter (`platforms/openclaw/`, platform id `openclaw`,
+  decision 0007): detect/inspect/plan/validate/apply/verify/restore against
+  OpenClaw 2026.10.4's JSON5 configuration, verified against the real
+  installation. Configuration resolution: explicit override ->
+  `OPENCLAW_CONFIG_PATH` -> `~/.openclaw/openclaw.json` (state directory:
+  override -> `OPENCLAW_STATE_DIR` -> `~/.openclaw`); every child process
+  receives both variables set to the resolved values. A missing file is
+  valid (platform defaults); an empty file is refused with the platform's
+  own reason (`openclaw doctor --fix`).
+- Switches manage only verified fields: `models.providers.<provider_id>`
+  (`baseUrl` written verbatim; `api` from the verified `openclaw config
+  schema` mapping `ollama` -> `"ollama"`, `openai-compatible` ->
+  `"openai-completions"`; the model appended to the `models` array as
+  `{"id", "name"}`) and `agents.defaults.model` in the form the file already
+  uses (string stays a string, object keeps its fields and gets `primary`).
+  A provider with no verified mapping, or an entry configured for a
+  different `api`, is refused - never guessed, never rewritten.
+- Apply through OpenClaw's documented validated write: the managed-fields
+  patch object (never `apiKey` or other user data) goes to `openclaw config
+  patch --stdin --dry-run --json` first and then to the real `openclaw config
+  patch --stdin`; arrays are always sent in full (verified: the platform
+  refuses to shrink them, and `--replace-path` is never used). When the
+  configuration file does not exist (verified: patch cannot create files) or
+  the CLI is unavailable, ModelBridge writes the identical canonical JSON
+  atomically itself; the operation result names the writer used.
+- Live verification at `live_connection` depth: `openclaw config validate
+  --json` plus `openclaw models list --plain` (works without a gateway and
+  derives references from the configuration). Without the CLI the result
+  stays `STATIC` with an explicit "skipped" note.
+- Keyless local switching proven by test: an explicit provider entry makes
+  model references resolvable without any credential; the live suite removes
+  `OLLAMA_API_KEY` from the child environment. ModelBridge never writes
+  credentials into the configuration, and `--allow-exec`-style flags are
+  never passed.
+- Shared platform plumbing, extracted so both adapters use one reviewed
+  implementation: `platforms/command.py` (bounded-timeout command execution
+  with optional stdin and redacted errors) and `platforms/config_file.py`
+  (JSON-first/JSON5-fallback parsing and canonical rendering);
+  `utils/files.py::writable_or_creatable` moved from the OpenCode adapter.
+- Unit suites `tests/unit/test_openclaw_adapter.py` +
+  `test_openclaw_config_file.py` (86 tests: patch payload content and
+  ordering, dry-run-first, array-superset property, both fallbacks, file
+  creation, empty-file refusal, refusal paths, restore failure modes) and
+  live suite `tests/integration/test_openclaw_live.py` (6 tests against the
+  real binary with isolated state: detection, full switch, verified no-op,
+  missing-file creation, the openai-compatible `/v1` variant, and a
+  byte-identical backup/restore round trip).
+- Decision record 0007 (OpenClaw configuration surface and apply mechanism).
+
+### Changed
+
+- `status` reports two registered platforms (`opencode`, `openclaw`) and
+  states the Phase 6 OpenClaw capability.
+- `platforms list` / `platforms inspect openclaw` now include OpenClaw.
+
 ## [0.5.0] - 2026-10-16
 
 ### Added

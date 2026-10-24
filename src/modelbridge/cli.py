@@ -87,6 +87,7 @@ from modelbridge.platforms.base import PlatformAdapter
 from modelbridge.providers.base import ProviderAdapter
 from modelbridge.security.audit import AuditEvent, AuditLog
 from modelbridge.security.redaction import redact_exception
+from modelbridge.security.securecore import get_securecore
 
 app = typer.Typer(
     name="modelbridge",
@@ -220,10 +221,11 @@ def status() -> None:
         "Capabilities: provider discovery and model listing (ollama, "
         "openai-compatible); platform detection, compatibility checks and "
         "configuration transactions with preview/backup/rollback/redacted audit "
-        "(opencode); saved connection profiles, audit-log history and "
+        "(opencode, openclaw); saved connection profiles, audit-log history and "
         "recorded-backup restore (Phase 3); durable model discovery registry "
         "(Phase 4); loopback-first OpenAI-compatible endpoints with "
-        "credential-required remote policy (Phase 5)."
+        "credential-required remote policy (Phase 5); OpenClaw switches through "
+        "the documented 'openclaw config patch' validated write (Phase 6)."
     )
 
 
@@ -1383,6 +1385,156 @@ def rollback(
         _render_restore_outcome(outcome, verbose=verbose)
         if outcome.result.outcome not in (OperationOutcome.SUCCESS, OperationOutcome.DRY_RUN):
             raise typer.Exit(code=1)
+
+
+credential_app = typer.Typer(
+    help="Manage OS-native credential references (Phase 8).", no_args_is_help=True
+)
+app.add_typer(credential_app, name="credential")
+
+
+@credential_app.command("store")
+def credential_store(
+    secret: str = typer.Argument(help="The secret value to store in the OS vault."),
+) -> None:
+    """Store a secret in the OS-native credential vault.
+
+    The secret is never written to profiles, backups, audit records, or logs.
+    Only an opaque reference ID is returned and can be used in profile
+    ``--credential-ref``.  The clear-text secret is discarded immediately
+    after storage.
+
+    Raises:
+        ``VaultUnavailableError``: when no OS-native vault is available.
+        ``SecureCoreError``: when the secret looks like a raw value that
+            should not be stored directly.
+    """
+    from modelbridge.security.securecore import VaultUnavailableError, get_securecore
+
+    vault = get_securecore()
+    if not vault.vault_available:
+        _fail(
+            "no OS-native credential vault available; "
+            "cannot store secret.  This environment lacks DPAPI (Windows) "
+            "or a keyring (macOS/Linux)."
+        )
+    try:
+        reference = vault.store_credential(secret)
+    except VaultUnavailableError as exc:
+        _fail(str(exc))
+    except Exception as exc:  # broad; store_credential validates internally
+        _fail(f"failed to store credential: {redact_exception(exc)}")
+    console.print(
+        f"Credential stored.  Reference: [bold]{reference}[/bold] "
+        f"(store this reference in profiles via --credential-ref; never the secret)"
+    )
+
+
+@credential_app.command("retrieve")
+def credential_retrieve(
+    reference: str = typer.Argument(help="The opaque reference ID returned by 'store'."),
+) -> None:
+    """Retrieve a secret from the OS-native credential vault.
+
+    The secret is returned in clear text for immediate use only; it must
+    not be stored, logged, or passed to commands where it could persist.
+
+    Raises:
+        ``CredentialNotFoundError``: when the reference is unknown.
+        ``VaultUnavailableError``: when no OS-native vault is available.
+    """
+    from modelbridge.security.securecore import (
+        CredentialNotFoundError,
+        VaultUnavailableError,
+    )
+
+    vault = get_securecore()
+    if not vault.vault_available:
+        _fail(
+            "no OS-native credential vault available; "
+            "cannot retrieve secret.  This environment lacks DPAPI (Windows) "
+            "or a keyring (macOS/Linux)."
+        )
+    try:
+        secret = vault.get_credential(reference)
+    except CredentialNotFoundError as exc:
+        _fail(f"credential reference {reference!r} not found: {exc}")
+    except VaultUnavailableError as exc:
+        _fail(str(exc))
+    except Exception as exc:  # broad; get_credential validates internally
+        _fail(f"failed to retrieve credential: {redact_exception(exc)}")
+    # Secret is returned; caller must handle it carefully and not persist it.
+    console.print(f"[bold]Secret retrieved (for immediate use only):[/bold] {secret}")
+    console.print(
+        "[red]IMPORTANT:[/red] Do not store, log, or persist this value. "
+        "It is provided only for the current operation."
+    )
+
+
+@credential_app.command("rotate")
+def credential_rotate(
+    old_reference: str = typer.Argument(
+        help="The existing credential reference to rotate away from."
+    ),
+    new_secret: str = typer.Argument(help="The new secret value to store."),
+) -> None:
+    """Rotate a credential: store a new secret and return a new reference.
+
+    The old reference continues to work until profiles are updated to the new
+    reference.  Rotation is audited without exposing the old or new secret values.
+
+    Raises:
+        ``VaultUnavailableError``: when no OS-native vault is available.
+    """
+    from modelbridge.security.securecore import VaultUnavailableError
+
+    vault = get_securecore()
+    if not vault.vault_available:
+        _fail(
+            "no OS-native credential vault available; "
+            "cannot rotate credential.  This environment lacks DPAPI (Windows) "
+            "or a keyring (macOS/Linux)."
+        )
+    try:
+        new_reference = vault.rotate_credential(old_reference, new_secret)
+    except VaultUnavailableError as exc:
+        _fail(str(exc))
+    except Exception as exc:  # broad; rotate_credential validates internally
+        _fail(f"failed to rotate credential: {redact_exception(exc)}")
+    console.print(
+        f"Credential rotated.  New reference: [bold]{new_reference}[/bold] "
+        f"Update profiles with 'modelbridge profile edit --credential-ref {new_reference}'."
+    )
+
+
+@credential_app.command("delete")
+def credential_delete(
+    reference: str = typer.Argument(help="The credential reference to delete."),
+) -> None:
+    """Delete a credential from the OS-native vault.
+
+    After deletion, the reference must raise ``CredentialNotFoundError``.
+    This operation is audited without exposing the deleted secret value.
+
+    Raises:
+        ``VaultUnavailableError``: when no OS-native vault is available.
+    """
+    from modelbridge.security.securecore import VaultUnavailableError
+
+    vault = get_securecore()
+    if not vault.vault_available:
+        _fail(
+            "no OS-native credential vault available; "
+            "cannot delete credential.  This environment lacks DPAPI (Windows) "
+            "or a keyring (macOS/Linux)."
+        )
+    try:
+        vault.delete_credential(reference)
+    except VaultUnavailableError as exc:
+        _fail(str(exc))
+    except Exception as exc:  # broad; delete_credential validates internally
+        _fail(f"failed to delete credential: {redact_exception(exc)}")
+    console.print(f"Credential reference {reference!r} deleted from the vault.")
 
 
 def _capability_cell(capabilities: ModelCapabilities, capability: ModelCapability) -> str:

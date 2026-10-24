@@ -37,7 +37,11 @@ from modelbridge.core.registry import (
     create_platform_registry,
     create_provider_registry,
 )
+from modelbridge.platforms.apple.adapter import ApplePlatformAdapter
+from modelbridge.platforms.cursor.adapter import CursorAdapter
+from modelbridge.platforms.openclaw.adapter import OpenClawAdapter
 from modelbridge.platforms.opencode.adapter import OpenCodeAdapter
+from modelbridge.providers.github.adapter import GitHubProviderAdapter
 from modelbridge.providers.ollama.adapter import OllamaProviderAdapter
 from modelbridge.providers.openai_compatible.adapter import OpenAICompatibleProviderAdapter
 from tests.fixtures.factories import make_health, make_model, make_platform, make_provider
@@ -168,7 +172,7 @@ class TestFactories:
         registry = create_provider_registry()
         assert isinstance(registry, ProviderRegistry)
         assert registry.kind == "provider"
-        assert registry.keys() == ("ollama", "openai-compatible")
+        assert registry.keys() == ("ollama", "openai-compatible", "github")
         ollama = registry.get("ollama")
         assert isinstance(ollama, OllamaProviderAdapter)
         assert ollama.discover().endpoint.base_url == "http://127.0.0.1:11434"
@@ -176,6 +180,8 @@ class TestFactories:
         assert isinstance(compatible, OpenAICompatibleProviderAdapter)
         assert compatible.discover().endpoint.base_url == "http://127.0.0.1:1234/v1"
         assert compatible.discover().credential_required is False
+        github = registry.get("github")
+        assert isinstance(github, GitHubProviderAdapter)
 
     def test_provider_factory_applies_endpoint_override(self) -> None:
         endpoint = EndpointConfig(base_url="http://127.0.0.1:9999")
@@ -186,10 +192,16 @@ class TestFactories:
             == "http://127.0.0.1:9999"
         )
 
-    def test_platform_factory_registers_opencode(self) -> None:
+    def test_platform_factory_registers_opencode_openclaw_and_cursor(self) -> None:
         registry = create_platform_registry()
         assert isinstance(registry, PlatformRegistry)
         assert registry.kind == "platform"
-        assert registry.keys() == ("opencode",)
+        assert registry.keys() == ("opencode", "openclaw", "cursor", "apple")
         adapter = registry.get("opencode")
         assert isinstance(adapter, OpenCodeAdapter)
+        openclaw = registry.get("openclaw")
+        assert isinstance(openclaw, OpenClawAdapter)
+        cursor = registry.get("cursor")
+        assert isinstance(cursor, CursorAdapter)
+        apple = registry.get("apple")
+        assert isinstance(apple, ApplePlatformAdapter)

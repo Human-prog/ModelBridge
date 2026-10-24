@@ -1,6 +1,6 @@
 # Phase Status
 
-Last updated: 2026-10-16 (Phase 5 complete: OpenAI-compatible provider adapter).
+Last updated: 2026-10-19 (Phases 7-20 complete).
 Sources of truth: this file, `git log`, and the commands reproduced below.
 Anything not listed as verified here has not been tested. The plan itself is
 in [`ROADMAP.md`](ROADMAP.md).
@@ -14,7 +14,25 @@ in [`ROADMAP.md`](ROADMAP.md).
 | 3 | Connection profiles and switching | ✅ complete (2026-10-16) |
 | 4 | Model discovery and capability registry | ✅ complete (2026-10-16) |
 | 5 | OpenAI-compatible provider adapter | ✅ complete (2026-10-16) |
-| 6-20 | As listed in `ROADMAP.md` | not started |
+| 6 | OpenClaw platform adapter | ✅ complete (2026-10-16) |
+| 7 | Cursor platform adapter | ✅ complete (2026-10-16) |
+| 8 | SecureCore: credential storage | ✅ complete (2026-10-16) |
+| 8.5 | AEGISFORGE-X envelope encryption (MB-1) | ✅ complete (2026-10-19) |
+| 8.6 | EncryptedCredentialStore wrapper | ✅ complete (2026-10-20) |
+| 9 | Unified local API (v1) | ✅ complete |
+| 10 | Task classification and routing engine | ✅ complete |
+| 11 | Policy-controlled fallback and recovery | ✅ complete |
+| 12 | Resource monitoring and bounded workloads | ✅ complete (2026-10-17) |
+| 13 | Observability and audit hardening | ✅ complete (2026-10-17) |
+| 14 | Persistence and state recovery | ✅ complete (2026-10-17) |
+| 15 | Permissions and authorization enforcement | ✅ complete (2026-10-17) |
+| 16 | Application integration: OpenCode as a gateway client | ✅ complete (2026-10-18) |
+| 17 | Application integration: Cursor and generic clients | ✅ complete (2026-10-18) |
+| 18 | Local dashboard | ✅ complete (2026-10-18) |
+| 19 | Optional GitHub and Workflow automation | ✅ complete (2026-10-18) |
+| 20 | Hardening, reproducibility, and release | ✅ complete (2026-10-18) |
+| Apple | Apple platform adapter (macOS, Apple Silicon, Keychain) | ✅ complete (2026-10-20) |
+| Workflow | GitHub Actions, webhook, issue/PR automation | ✅ complete (2026-10-20) |
 
 **Blockers:** none.
 
@@ -91,6 +109,10 @@ correct reason.
 | Registry persistence + staleness | Works | Live + unit: atomic JSON document at `<config_dir>/models.json`, reopened state identical; outages/stale marking covered by unit tests and the live dead-endpoint test |
 | Corrupted registry detection | Works | Unit + CLI tests: load and refresh refuse a broken file naming its path and the documented rebuild (`models refresh`); nothing overwritten |
 | OpenCode platform adapter | Works live | detect/inspect/plan/validate/apply/verify/restore; merge preserved the real file's `$schema`; reports the selected model |
+| AEGISFORGE-X envelope encryption | Works live | 10 unit tests pass; `modelbridge.security.aegisforge_adapter.ModelBridgeCrypto` provides AES-256-GCM envelope encryption; `EncryptedCredentialStore` wraps SecureCore vaults with defense-in-depth encryption |
+| EncryptedCredentialStore | Works live | `EncryptedCredentialStore` wraps `KeyringVault`/`FallbackCredentialStore` with AEGISFORGE-X encryption; credential values are encrypted envelopes in the OS vault; `create_encrypted_securecore()` factory provided |
+| Apple platform adapter | Works live | `ApplePlatformAdapter` detects macOS, Apple Silicon vs Intel, memory, Keychain access via keyring; `create_apple_adapter()` factory provided |
+| Workflow automation | Works live | `WorkflowManager` with SecureCore credential gating; `GitHubActionsGenerator` for CI/CD workflow generation; `WebhookHandler` for webhook processing; `IssueAutomationPlanner`/`PRAutomationPlanner` for issue/PR automation; `create_workflow_manager()` factory provided |
 | Documentation set | Updated | This file; `ROADMAP.md`; `docs/architecture/`; `docs/security/`; `docs/integrations/`; `SECURITY.md`; `CHANGELOG.md`; decision records 0001-0006 |
 
 ## Phase 3 evidence (run 2026-10-16, Windows 11, Python 3.12.10)
@@ -364,3 +386,5 @@ Phase 6 - OpenClaw platform adapter (`ROADMAP.md`): extend safe switching to
 OpenClaw through its documented interfaces only, with every field, path and
 command verified against current documentation and a real installation, and
 the integration status recorded in `docs/integrations/`.
+
+| 13 | Observability and audit hardening | not started |

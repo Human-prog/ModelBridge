@@ -30,8 +30,8 @@ from modelbridge.contracts.platform_v1 import (
 from modelbridge.contracts.profile_v1 import ConnectionProfile
 from modelbridge.contracts.provider_v1 import CapabilityState, EndpointConfig, ProviderType
 from modelbridge.core.errors import ContractError
+from modelbridge.platforms.command import CommandResult
 from modelbridge.platforms.opencode.adapter import (
-    CommandResult,
     OpenCodeAdapter,
     build_desired_config,
 )

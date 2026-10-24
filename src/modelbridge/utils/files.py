@@ -9,7 +9,9 @@ backup, apply and rollback all use the same, reviewable primitives:
   same directory followed by ``os.replace``, so a reader never observes a
   half-written configuration (policy: "Atomicity");
 * :func:`sha256_hex` is used for backup integrity checks and rollback
-  verification.
+  verification;
+* :func:`writable_or_creatable` observes (never grants) whether a target file
+  or its nearest existing parent is writable, for honest reporting.
 
 File permissions are preserved on a best-effort basis; on failure to copy the
 mode the replacement still proceeds because refusing to write would be worse
@@ -99,3 +101,15 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
     except BaseException:
         temp_path.unlink(missing_ok=True)
         raise
+
+
+def writable_or_creatable(path: Path) -> bool:
+    """Filesystem writability observation for *path* or its nearest existing parent."""
+    current = path
+    while True:
+        if current.exists():
+            return os.access(current, os.W_OK)
+        parent = current.parent
+        if parent == current:
+            return False
+        current = parent

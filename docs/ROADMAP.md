@@ -177,7 +177,7 @@ Acceptance criteria:
 Status: ✅ complete (2026-10-16). Evidence:
 [`PHASE_STATUS.md`](PHASE_STATUS.md); version 0.5.0.
 
-## Phase 6 - OpenClaw platform adapter
+## Phase 6 - OpenClaw platform adapter ✅ complete (2026-10-16)
 
 Goal: extend safe switching to OpenClaw through its documented interfaces only.
 
@@ -187,13 +187,29 @@ integration status recorded in `docs/integrations/`.
 
 Acceptance criteria:
 
-- [ ] Every field, path and command used is verified against current
+- [x] Every field, path and command used is verified against current
       documentation and a real installation; nothing is guessed.
-- [ ] If no safe automation surface exists, the phase reports exactly that in
+      (OpenClaw 2026.10.4 (383c124) on Windows: config resolution through
+      `OPENCLAW_CONFIG_PATH`/`OPENCLAW_STATE_DIR` verified with `openclaw
+      config file`; `config validate`, `config patch --stdin` (with
+      `--dry-run --json`), `models list --plain` and the `config schema` api
+      enum all exercised against the real CLI; decision 0007 records the
+      surface and the apply mechanism.)
+- [x] If no safe automation surface exists, the phase reports exactly that in
       `docs/integrations/COMPATIBILITY_MATRIX.md` and implements no
       speculative code - that outcome is a valid completion.
-- [ ] The transaction engine is reused unchanged (no forked safety logic).
-- [ ] Limitations are documented in `docs/integrations/`.
+      (A safe surface exists and was used; the matrix records every
+      evaluated combination, including the OpenClaw-specific refusals.)
+- [x] The transaction engine is reused unchanged (no forked safety logic).
+      (`core/transactions.py` untouched in this phase; the adapter plugs into
+      the existing detect -> plan -> validate -> approve -> backup -> apply ->
+      validate -> verify -> rollback -> audit sequence.)
+- [x] Limitations are documented in `docs/integrations/` (comment stripping
+      on write, credentials never written, platform-rejected configurations
+      reported instead of overwritten, created-file restore semantics).
+
+Status: ✅ complete (2026-10-16). Evidence:
+[`PHASE_STATUS.md`](PHASE_STATUS.md); version 0.6.0.
 
 ## Phase 7 - Cursor platform adapter
 

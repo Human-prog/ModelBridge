@@ -42,9 +42,7 @@ import copy
 import os
 import re
 import shutil
-import subprocess
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
@@ -72,6 +70,8 @@ from modelbridge.contracts.platform_v1 import (
 from modelbridge.contracts.profile_v1 import ConnectionProfile
 from modelbridge.contracts.provider_v1 import CapabilityState, ProviderType
 from modelbridge.core.errors import ContractError, ModelBridgeError
+from modelbridge.platforms.command import CommandResult
+from modelbridge.platforms.command import run_command as _default_command_runner
 from modelbridge.platforms.opencode.config_file import (
     ConfigFileError,
     find_config_file,
@@ -81,10 +81,9 @@ from modelbridge.platforms.opencode.config_file import (
     resolve_config_dir,
 )
 from modelbridge.security.redaction import redact_text
-from modelbridge.utils.files import atomic_write_bytes, sha256_hex
+from modelbridge.utils.files import atomic_write_bytes, sha256_hex, writable_or_creatable
 
 _NPM_PACKAGE = "@ai-sdk/openai-compatible"
-_COMMAND_TIMEOUT_SECONDS = 60
 _VERSION_PATTERN = re.compile(r"\d+\.\d+\.\d+\S*")
 _DETAIL_LIMIT = 2048
 _PROVIDER_DISPLAY_NAMES = {"ollama": "Ollama (local)"}
@@ -100,61 +99,8 @@ class UnsafeConfigError(ModelBridgeError):
         super().__init__(reason)
 
 
-@dataclass(frozen=True, slots=True)
-class CommandResult:
-    """Outcome of running a platform command.
-
-    ``error`` is set when the command could not be executed or timed out; in
-    that case ``returncode`` is negative and ``stdout``/``stderr`` are empty.
-    """
-
-    returncode: int
-    stdout: str
-    stderr: str
-    error: str | None = None
-
-
 CommandRunner = Callable[[Sequence[str], Mapping[str, str] | None], CommandResult]
-
-
-def _default_command_runner(
-    argv: Sequence[str], env: Mapping[str, str] | None = None
-) -> CommandResult:
-    """Run *argv* with a bounded timeout, capturing text output.
-
-    Only fixed argument lists and resolved absolute binary paths are used; the
-    command string never contains user-controlled fragments (threat ``T8``).
-    """
-    try:
-        completed = subprocess.run(  # noqa: S603 - fixed argv, absolute binary, shell=False
-            list(argv),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=_COMMAND_TIMEOUT_SECONDS,
-            check=False,
-            env=dict(env) if env is not None else None,
-        )
-    except subprocess.TimeoutExpired:
-        return CommandResult(
-            returncode=-1,
-            stdout="",
-            stderr="",
-            error=f"command timed out after {_COMMAND_TIMEOUT_SECONDS}s",
-        )
-    except OSError as exc:  # includes FileNotFoundError
-        return CommandResult(
-            returncode=-1,
-            stdout="",
-            stderr="",
-            error=redact_text(str(exc)) or type(exc).__name__,
-        )
-    return CommandResult(
-        returncode=completed.returncode,
-        stdout=completed.stdout or "",
-        stderr=completed.stderr or "",
-    )
+"""Runs a platform command with fixed arguments and an explicit child environment."""
 
 
 def build_desired_config(
@@ -396,7 +342,7 @@ class OpenCodeAdapter:
             additional_paths=(),
             exists=exists,
             readable=exists and os.access(config_path, os.R_OK),
-            writable=_writable_or_creatable(config_path),
+            writable=writable_or_creatable(config_path),
             last_modified=last_modified,
             active_model_ref=active_model_ref,
             notes=tuple(notes),
@@ -833,15 +779,3 @@ def _is_unknown_flag(result: CommandResult) -> bool:
 def _first_version_token(text: str) -> str | None:
     match = _VERSION_PATTERN.search(text)
     return match.group(0) if match else None
-
-
-def _writable_or_creatable(path: Path) -> bool:
-    """Filesystem writability observation for *path* or its nearest existing parent."""
-    current = path
-    while True:
-        if current.exists():
-            return os.access(current, os.W_OK)
-        parent = current.parent
-        if parent == current:
-            return False
-        current = parent

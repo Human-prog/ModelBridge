@@ -11,21 +11,24 @@ preview the exact change, approve it, and let ModelBridge apply, verify and -
 if anything fails - roll it back. The roadmap extends this into task routing
 and a unified local API for connected applications.
 
-## Current state: foundation, switching and discovery are complete (Phases 1-5 of the roadmap)
+## Current state: foundation, switching and discovery are complete (Phases 1-6 of the roadmap)
 
 ModelBridge switches models for real: it discovers local Ollama models and
 generic OpenAI-compatible servers (LM Studio, llama.cpp, vLLM, ...) into a
 durable registry, stores named connection profiles, previews and applies
-minimal changes to the OpenCode configuration with a backup, verifies results
-through `opencode models --standalone` (`live_connection` depth), records a
-redacted audit history, detects configurations that no longer match any saved
-profile, restores recorded backups byte-for-byte after verifying their SHA-256,
-and keeps discovered model knowledge across refreshes (stale entries are
-marked, never deleted; unknown capabilities stay unknown). OpenAI-compatible
-endpoints follow a loopback-first policy: only loopback addresses work without
-credentials, remote endpoints are refused until a credential reference is
-configured. Evidence with exact commands is in
-[`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md).
+minimal changes to the OpenCode and OpenClaw configurations with a backup,
+verifies results through each platform's own CLI (`live_connection` depth),
+records a redacted audit history, detects configurations that no longer match
+any saved profile, restores recorded backups byte-for-byte after verifying
+their SHA-256, and keeps discovered model knowledge across refreshes (stale
+entries are marked, never deleted; unknown capabilities stay unknown).
+OpenAI-compatible endpoints follow a loopback-first policy: only loopback
+addresses work without credentials, remote endpoints are refused until a
+credential reference is configured. OpenClaw switches go through the
+platform's documented `config patch` validated write when available (with an
+atomic ModelBridge fallback when it cannot run), never write credentials, and
+are verified keyless against a real installation. Evidence with exact
+commands is in [`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md).
 
 | Capability | State |
 | --- | --- |
@@ -36,6 +39,7 @@ configured. Evidence with exact commands is in
 | Ollama provider adapter (health, listing, per-model detail) | Working, verified live |
 | OpenAI-compatible provider adapter (loopback-first, capability-honest) | Working, verified live (Phase 5; Ollama `/v1` layer + real-socket fixtures) |
 | OpenCode platform adapter (detect/plan/apply/verify/restore) | Working, verified live |
+| OpenClaw platform adapter (documented `config patch` validated write, keyless local switching, atomic fallback) | Working, verified live (Phase 6; real CLI switch + automated live suite, isolated state) |
 | Transactional `switch` (dry-run, approval, backup, verify, rollback, audit) | Working, verified live |
 | Secret redaction + redacted audit log | Implemented, security-tested |
 | Named profiles, `switch --profile`, active-profile detection, history, rollback | Working, verified live (Phase 3) |
@@ -55,8 +59,11 @@ The authoritative, evidence-based status is in
 - An OpenAI-compatible local server such as LM Studio, llama.cpp or vLLM
   (for `--provider openai-compatible`, endpoint overridable)
 - OpenCode installed (for `--platform opencode`)
+- OpenClaw installed (for `--platform openclaw`; JSON5 configuration, written
+  through its documented `config patch` command when available)
 - No cloud account, API key, or GitHub login is required for any current or
-  planned local workflow (Ollama or a local OpenAI-compatible server → OpenCode).
+  planned local workflow (Ollama or a local OpenAI-compatible server →
+  OpenCode or OpenClaw).
 
 ## Install (development)
 
@@ -66,6 +73,63 @@ cd modelbridge
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
 ```
+
+## Install (Windows desktop application)
+
+To install ModelBridge as a desktop application accessible from Windows Start Menu search:
+
+```powershell
+# Clone and install
+git clone <repository-url>
+cd modelbridge
+
+# Run the installer
+.\installer\install.bat
+
+# Or manually create shortcuts
+.\installer\create_shortcuts.bat
+```
+
+After installation, you can launch ModelBridge from:
+- **Desktop**: Double-click `ModelBridge.url`
+- **Start Menu**: `Start > All Programs > ModelBridge > ModelBridge.url`
+- **Taskbar**: Right-click the desktop shortcut → "Pin to taskbar"
+- **Windows Search**: Type "ModelBridge" in the Windows search bar
+- **Command line**: `modelbridge --help` or `modelbridge.bat --help`
+
+### Example commands
+
+```powershell
+modelbridge --version
+modelbridge status
+modelbridge providers inspect ollama
+modelbridge models list --provider ollama
+modelbridge platforms inspect opencode
+modelbridge compatibility check --provider ollama --model qwen2.5-coder:7b --platform opencode
+modelbridge switch --provider ollama --model qwen2.5-coder:7b --platform opencode --dry-run
+modelbridge switch --provider ollama --model qwen2.5-coder:7b --platform opencode
+modelbridge profile seed --provider ollama --platform opencode
+modelbridge profile list
+modelbridge profile active --platform opencode
+modelbridge switch --profile ollama/qwen2.5-coder:7b
+modelbridge history
+modelbridge rollback --list
+modelbridge rollback --backup <backup-id>
+modelbridge models refresh
+modelbridge models stored
+modelbridge models show qwen2.5-coder:7b --provider ollama
+modelbridge providers inspect openai-compatible
+modelbridge models list --provider openai-compatible --endpoint http://127.0.0.1:11434/v1
+modelbridge models refresh --provider openai-compatible --endpoint http://127.0.0.1:11434/v1
+modelbridge compatibility check --provider openai-compatible --model qwen2.5-coder:7b --platform opencode --endpoint http://127.0.0.1:11434/v1
+modelbridge switch --provider openai-compatible --model qwen2.5-coder:7b --platform opencode --endpoint http://127.0.0.1:11434/v1 --dry-run
+modelbridge platforms list
+modelbridge platforms inspect openclaw
+modelbridge compatibility check --provider ollama --model qwen2.5-coder:7b --platform openclaw
+modelbridge switch --provider ollama --model qwen2.5-coder:7b --platform openclaw --dry-run
+modelbridge switch --provider ollama --model qwen2.5-coder:7b --platform openclaw
+```
+
 
 ## Use
 
@@ -93,6 +157,11 @@ modelbridge models list --provider openai-compatible --endpoint http://127.0.0.1
 modelbridge models refresh --provider openai-compatible --endpoint http://127.0.0.1:11434/v1
 modelbridge compatibility check --provider openai-compatible --model qwen2.5-coder:7b --platform opencode --endpoint http://127.0.0.1:11434/v1
 modelbridge switch --provider openai-compatible --model qwen2.5-coder:7b --platform opencode --endpoint http://127.0.0.1:11434/v1 --dry-run
+modelbridge platforms list
+modelbridge platforms inspect openclaw
+modelbridge compatibility check --provider ollama --model qwen2.5-coder:7b --platform openclaw
+modelbridge switch --provider ollama --model qwen2.5-coder:7b --platform openclaw --dry-run
+modelbridge switch --provider ollama --model qwen2.5-coder:7b --platform openclaw
 ```
 
 `switch` is a transaction: it previews the exact change, asks for approval,
@@ -160,3 +229,83 @@ actions, plus dependency auditing and secret scanning.
 
 Not yet selected - an owner decision that must be made before any public
 release.
+
+## Install (Docker)
+
+Run ModelBridge as a Docker container:
+
+```bash
+# Clone the repository
+git clone <repository-url>
+cd modelbridge
+
+# Build and run with Docker Compose
+docker compose up -d
+
+# Or build and run with plain Docker
+docker build -t modelbridge:0.6.0 .
+docker run -d \
+  --name modelbridge \
+  -p 8765:8765 \
+  -p 8766:8766 \
+  -v modelbridge-config:/app/config \
+  -v modelbridge-data:/app/data \
+  -v modelbridge-cache:/app/cache \
+  modelbridge:0.6.0
+```
+
+Access the API at `http://localhost:8765` and the dashboard at `http://localhost:8766`.
+
+Stop with:
+```bash
+docker compose down
+```
+
+## Install (Ubuntu Server)
+
+Install ModelBridge as a systemd service on Ubuntu 22.04+:
+
+```bash
+# Clone the repository
+git clone <repository-url>
+cd modelbridge
+
+# Run the installer (requires sudo)
+sudo bash install-ubuntu.sh
+```
+
+The installer will:
+1. Install Python 3.12 and build dependencies
+2. Create the `modelbridge` system user
+3. Install ModelBridge to `/opt/modelbridge`
+4. Create systemd service at `/etc/systemd/system/modelbridge.service`
+5. Start and enable the service
+
+Manage the service with:
+```bash
+sudo systemctl status modelbridge
+sudo systemctl start modelbridge
+sudo systemctl stop modelbridge
+sudo systemctl restart modelbridge
+journalctl -u modelbridge -f  # View logs
+```
+
+Run ModelBridge commands as the `modelbridge` user:
+```bash
+sudo -u modelbridge /opt/modelbridge/.venv/bin/modelbridge status
+sudo -u modelbridge /opt/modelbridge/.venv/bin/modelbridge providers list
+sudo -u modelbridge /opt/modelbridge/.venv/bin/modelbridge route explain "code generation"
+```
+
+Web API: `http://localhost:8765`  
+Dashboard: `http://localhost:8766`  
+Config: `/etc/modelbridge`  
+Data: `/var/lib/modelbridge`  
+Cache: `/var/cache/modelbridge`
+
+Example usage:
+```bash
+sudo -u modelbridge /opt/modelbridge/.venv/bin/modelbridge status
+sudo -u modelbridge /opt/modelbridge/.venv/bin/modelbridge providers list
+sudo -u modelbridge /opt/modelbridge/.venv/bin/modelbridge route explain "code generation"
+```

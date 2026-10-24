@@ -21,9 +21,13 @@ from typing import Generic, TypeVar
 
 from modelbridge.contracts.provider_v1 import EndpointConfig
 from modelbridge.core.errors import ContractError, DuplicateAdapterError, UnknownAdapterError
+from modelbridge.platforms.apple.adapter import ApplePlatformAdapter
 from modelbridge.platforms.base import PlatformAdapter
+from modelbridge.platforms.cursor.adapter import CursorAdapter
+from modelbridge.platforms.openclaw.adapter import OpenClawAdapter
 from modelbridge.platforms.opencode.adapter import OpenCodeAdapter
 from modelbridge.providers.base import ProviderAdapter
+from modelbridge.providers.github.adapter import GitHubProviderAdapter
 from modelbridge.providers.ollama.adapter import OllamaProviderAdapter
 from modelbridge.providers.openai_compatible.adapter import OpenAICompatibleProviderAdapter
 
@@ -117,6 +121,7 @@ def create_provider_registry(
     registry = ProviderRegistry()
     registry.register(OllamaProviderAdapter(endpoint=endpoint_override))
     registry.register(OpenAICompatibleProviderAdapter(endpoint=endpoint_override))
+    registry.register(GitHubProviderAdapter())
     return registry
 
 
@@ -124,4 +129,7 @@ def create_platform_registry() -> PlatformRegistry:
     """Build the platform registry used by the application."""
     registry = PlatformRegistry()
     registry.register(OpenCodeAdapter())
+    registry.register(OpenClawAdapter())
+    registry.register(CursorAdapter())
+    registry.register(ApplePlatformAdapter())
     return registry

@@ -14,6 +14,7 @@ defined points. The protocol is defined in
 | Adapter | Platform ID | Configuration mechanism | Since |
 | --- | --- | --- | --- |
 | OpenCode | `opencode` | JSON file | Phase 2 |
+| OpenClaw | `openclaw` | JSON5 file, written through the platform's validated `config patch` | Phase 6 |
 
 ## OpenCode
 
@@ -132,3 +133,137 @@ existed before the change - see Known limitations for created files.
 - capability requirements are not declared by OpenCode itself
   (`required_model_capabilities` is empty; per-profile `--require` flags are
   the caller's tool).
+
+
+## OpenClaw
+
+Source: `src/modelbridge/platforms/openclaw/adapter.py`, `config_file.py`,
+and the shared command runner `src/modelbridge/platforms/command.py`.
+Verified against OpenClaw 2026.10.4 (383c124, npm-installed on Windows,
+Node 26) on 2026-10-16, including every command and field below against the
+real installation; decision 0007 records the apply mechanism.
+
+### Configuration file resolution
+
+- **File**: explicit adapter override -> `OPENCLAW_CONFIG_PATH` ->
+  `~/.openclaw/openclaw.json`. **State directory**: override ->
+  `OPENCLAW_STATE_DIR` -> `~/.openclaw`. Verified: with both variables set to
+  a scratch directory, `openclaw config file` printed exactly that path.
+  Every child process the adapter runs receives both variables set to the
+  resolved values, so the CLI always reads the file under test.
+- A **missing** file is valid (OpenClaw applies documented defaults). An
+  **empty** file is not: `openclaw config validate` reports `JSON5 parse
+  failed` (verified), so the adapter refuses to treat it as empty
+  configuration and points at the platform's remedy (`openclaw doctor
+  --fix`).
+- Parsing is shared with the OpenCode adapter
+  (`platforms/config_file.py`): JSON first, JSON5 fallback (comments,
+  trailing commas, unquoted keys).
+
+### What a switch changes (and nothing else)
+
+1. `models.providers.<provider_id>`: created when missing with the profile
+   endpoint's `baseUrl` (verbatim), the verified `api` value, and the model
+   as `{"id": ..., "name": ...}`.
+2. `models.providers.<provider_id>.models`: the target model is appended if
+   absent; existing rows are kept verbatim (the array is never shrunk).
+3. `agents.defaults.model`: set to `"<provider_id>/<model_id>"` in the form
+   the file already uses - a string stays a string; an object keeps its other
+   fields and gets `primary`. A configuration with no model field gets
+   `{"primary": "<ref>"}` (the form the platform's own examples use).
+
+The verified `api` mapping (against the `openclaw config schema` enum):
+`ollama` -> `"ollama"`, `openai-compatible` -> `"openai-completions"`. A
+provider with no verified mapping is refused (no guessing), and an existing
+entry configured for a different `api` is never rewritten.
+
+### Apply semantics
+
+- **Primary writer (documented validated write)**: the computed patch object
+  - only the managed fields, never `apiKey` or other user data - is sent to
+  `openclaw config patch --stdin --dry-run --json` first (verified: `ok` /
+  machine-readable `errors`, no writes), then to `openclaw config patch
+  --stdin`. OpenClaw validates the existing configuration, merges, validates
+  the result (including model-reference resolution) and performs one write.
+  It rewrites the file as canonical two-space JSON and warns "Config write
+  will strip JSON5 comments".
+- **Fallback writer**: when the configuration file does not exist (verified:
+  patch refuses to create files, exit 1) or the CLI is unavailable,
+  ModelBridge writes the same canonical JSON atomically. The operation result
+  always names which writer ran.
+- Arrays are always sent in full (a superset of existing rows) because patch
+  arrays replace; the platform's shrink protection therefore never triggers,
+  and `--replace-path` is never used. `--allow-exec` is never passed.
+- Platform refusals are reported with OpenClaw's own redacted message;
+  nothing is written on failure. Detectable human-decision textures
+  ("config is invalid", "requires authentication", "unknown model") set
+  `user_action_required`.
+
+### Credentials
+
+Verified keyless behaviour: an explicit `models.providers.ollama` entry with
+`baseUrl`/`api`/`models` makes model references resolvable with no credential,
+while a reference without an explicit entry falls back to OpenClaw's bundled
+catalog, whose Ollama provider demands `OLLAMA_API_KEY`. Because a switch
+always creates the explicit entry, local switching needs no key; ModelBridge
+never writes credential material into the configuration. The live integration
+suite runs with `OLLAMA_API_KEY` removed from the child environment and
+passes, so keyless operation is a tested property.
+
+### Verification
+
+1. `config.parse` - the file parses as JSON5 and is non-empty;
+2. `config.target_state` - provider entry with the expected `baseUrl`, `api`
+   and model row, and `agents.defaults.model` selecting the target;
+3. `platform.validate` - runs `<binary> config validate --json` with the
+   configuration variables forced, expecting `{"valid": true}` (issues are
+   reported verbatim when invalid);
+4. `platform.live_list` - runs `<binary> models list --plain` and checks
+   that `"<provider>/<model>"` appears. This works without a gateway (it
+   warns on stderr that it shows "the local cached model catalog") and
+   derives references from the configuration.
+
+Checks 1-3 passing plus check 4 yields `VerificationDepth.LIVE_CONNECTION`.
+Without the `openclaw` binary only the static checks run, the result stays
+`STATIC` with an explicit "skipped" note, and it is never reported as live.
+
+### Inspection
+
+`inspect_configuration()` reports the resolved path, existence, readability,
+writability, last-modified time, notes, and `active_model_ref`: the string
+form of `agents.defaults.model` or its `primary` value; `None` with an
+explicit note when the file is missing, does not select a default model, or
+cannot be parsed.
+
+### Detection
+
+`detect()` reports `detected` (version from `<binary> --version` when
+available; a missing configuration file is noted, not an error),
+`config_missing` (state directory exists, no configuration file - run
+OpenClaw once), or `not_installed`. Detection is configuration-based when the
+CLI is absent but a configuration file exists, and says that live
+verification will be unavailable.
+
+### restore_backup
+
+Identical discipline to OpenCode: SHA-256 verified before any write,
+atomic replacement, re-read to confirm the restored bytes, and
+`user_action_required=true` for corrupted/missing backups or write failures.
+Used by the engine's automatic rollback and by `rollback`.
+
+### Known limitations
+
+- OpenClaw rewrites the file as canonical JSON and strips JSON5 comments when
+  it writes (its own writer does the same); hand-written comments and
+  formatting are not preserved - every plan states this;
+- a file that a change *created* has no backup artifact (same rule as
+  OpenCode; automatic in-transaction rollback removes created files);
+- changes go through the platform's validated write when the CLI is
+  available, so a configuration OpenClaw itself rejects (schema or
+  model-reference errors) is reported and left unchanged instead of being
+  overwritten;
+- ModelBridge never writes credentials; providers that require
+  authentication must be configured manually until SecureCore (Phase 8);
+- `accepted_provider_types` = `{local_server, openai_compatible}`; hosted
+  APIs and per-agent overrides beyond `agents.defaults.model` are out of
+  scope for this phase.
