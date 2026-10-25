@@ -89,7 +89,8 @@ class ModelBridgeCrypto:
         """Generate a cryptographically random 256-bit master key."""
         if not _AEGISFORGE_AVAILABLE:
             raise AegisForgeUnavailableError("AEGISFORGE-X is not installed")
-        return _af_generate_key()  # type: ignore[no-any-return]
+        key: bytes = _af_generate_key()
+        return key
 
     def seal_profile(self, data: bytes, aad: bytes = b"") -> bytes:
         """Encrypt and authenticate profile data into a versioned envelope.
@@ -102,7 +103,10 @@ class ModelBridgeCrypto:
         Returns:
             bytes: Versioned envelope (v1 format).
         """
-        return _af_encrypt(data, self._key, associated_data=aad, mode=self.PRODUCTION_MODE)  # type: ignore[no-any-return]
+        envelope: bytes = _af_encrypt(
+            data, self._key, associated_data=aad, mode=self.PRODUCTION_MODE
+        )
+        return envelope
 
     def open_profile(self, envelope: bytes, aad: bytes = b"") -> bytes:
         """Verify and decrypt a profile envelope.
@@ -111,11 +115,15 @@ class ModelBridgeCrypto:
             InvalidTagError (or subclass) if authentication fails.
             No plaintext is returned on failure.
         """
-        return _af_decrypt(envelope, self._key, associated_data=aad, mode=self.PRODUCTION_MODE)  # type: ignore[no-any-return]
+        plaintext: bytes = _af_decrypt(
+            envelope, self._key, associated_data=aad, mode=self.PRODUCTION_MODE
+        )
+        return plaintext
 
     def inspect_envelope(self, envelope: bytes) -> dict[str, Any]:
         """Return envelope metadata without decrypting."""
-        return _af_inspect(envelope)  # type: ignore[no-any-return]
+        metadata: dict[str, Any] = _af_inspect(envelope)
+        return metadata
 
     @staticmethod
     def derive_key_from_password(password: bytes, salt: bytes | None = None) -> tuple[bytes, bytes]:
@@ -132,7 +140,7 @@ class ModelBridgeCrypto:
         key = _af_derive_key(password, salt)
         return key, salt
 
-    def rotate_key(self, new_key: bytes, profiles: list[bytes]) -> list[bytes]:
+    def rotate_key(self, new_key: bytes, profiles: list[tuple[bytes, bytes]]) -> list[bytes]:
         """Re-encrypt a list of profile envelopes under a new key.
 
         Args:

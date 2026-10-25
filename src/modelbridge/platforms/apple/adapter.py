@@ -42,6 +42,7 @@ from modelbridge.contracts.platform_v1 import (
     PlatformDetection,
     PlatformFeature,
 )
+from modelbridge.contracts.profile_v1 import ConnectionProfile
 from modelbridge.platforms.base import PlatformAdapter
 
 
@@ -99,7 +100,8 @@ class ApplePlatformAdapter(PlatformAdapter):
             import psutil
 
             mem = psutil.virtual_memory()
-            return round(mem.total / (1024**3), 1)  # type: ignore[no-any-return]
+            total: int = mem.total
+            return round(total / (1024**3), 1)
         except ImportError:
             # Try reading /proc/meminfo (Linux only) or sysctl (macOS)
             if self._system == "Darwin":
@@ -193,60 +195,91 @@ class ApplePlatformAdapter(PlatformAdapter):
             ),
         )
 
-    def plan_configuration(self, profile: object) -> ConfigurationPlan:
+    def plan_configuration(self, profile: ConnectionProfile) -> ConfigurationPlan:
         """macOS does not have a single config file to modify - returns no-op plan."""
         return ConfigurationPlan(
-            plan_id="apple-plan",
             platform_id=self.platform_id,
-            profile_id="",
-            provider_id="apple",
-            model_id="",
+            profile_id=profile.profile_id,
+            provider_id=profile.provider_id,
+            model_id=profile.model_id,
             modifies_files=False,
             is_destructive=False,
-            affected_paths=[],
+            affected_paths=(),
             preview_lines=(),
             notes=(
                 "macOS does not have a single model-provider configuration file. "
-                "Configure individual providers (Ollama, OpenCode, etc.) instead."
+                "Configure individual providers (Ollama, OpenCode, etc.) instead.",
             ),
             created_at=datetime.now(UTC),
         )
 
-    def validate_configuration(self, plan: ConfigurationPlan, profile: object) -> ValidationResult:
+    def validate_configuration(
+        self, plan: ConfigurationPlan, profile: ConnectionProfile
+    ) -> ValidationResult:
         """Validate that no macOS-specific configuration changes are needed."""
+        del plan, profile
         return ValidationResult(
             ok=True,
             errors=(),
             warnings=(
                 "macOS does not have a single model-provider configuration file. "
-                "Configure individual providers (Ollama, OpenCode, etc.) instead."
+                "Configure individual providers (Ollama, OpenCode, etc.) instead.",
             ),
         )
 
-    def apply_configuration(self, plan: ConfigurationPlan, profile: object) -> OperationResult:
+    def apply_configuration(
+        self, plan: ConfigurationPlan, profile: ConnectionProfile
+    ) -> OperationResult:
         """macOS adapter does not modify configuration files."""
+        del profile
         return OperationResult(
             operation_id="apple-noop",
             operation_type=OperationType.CONFIGURATION_APPLY,
             outcome=OperationOutcome.SUCCESS,
             phase_reached=OperationPhase.COMPLETE,
             message="macOS does not require configuration changes for model providers.",
-            provider_id="apple",
+            provider_id=plan.provider_id,
             model_id=None,
             platform_id=self.platform_id,
             started_at=datetime.now(UTC),
         )
 
-    def verify_connection(self, profile: object) -> VerificationResult:
-        """Verify macOS system state - no model serving on macOS itself."""
-        checks: list[VerificationCheck] = []
-        checks.append(
+    def verify_connection(self, profile: ConnectionProfile) -> VerificationResult:
+        """Verify macOS system state - no model serving on macOS itself.
+
+        On another operating system there is nothing to verify, so the result
+        is honestly ``verified=False`` rather than a static "pass".
+        """
+        del profile  # macOS exposes no provider connection of its own
+        if self._system != "Darwin":
+            return VerificationResult(
+                verified=False,
+                depth=VerificationDepth.STATIC,
+                checks=(
+                    VerificationCheck(
+                        name="apple.platform",
+                        passed=False,
+                        detail=f"Not running on macOS (platform: {self._system})",
+                    ),
+                ),
+            )
+
+        arch = "Apple Silicon" if self._is_apple_silicon else "Intel"
+        checks: list[VerificationCheck] = [
             VerificationCheck(
                 name="apple.platform",
                 passed=True,
-                detail=f"macOS {self._macos_version} ({'Apple Silicon' if self._is_apple_silicon else 'Intel'})",
+                detail=f"macOS {self._macos_version} ({arch})",
             )
-        )
+        ]
+        if self._memory_gb is not None:
+            checks.append(
+                VerificationCheck(
+                    name="apple.memory",
+                    passed=True,
+                    detail=f"{self._memory_gb} GB total memory",
+                )
+            )
 
         return VerificationResult(
             verified=True,
@@ -276,6 +309,16 @@ class ApplePlatformAdapter(PlatformAdapter):
             return False
         return self._run_applescript("return 1") is not None
 
+    @staticmethod
+    def _applescript_quote(value: str) -> str:
+        """Escape a value for use inside an AppleScript string literal."""
+        return (
+            value.replace("\\", "\\\\")
+            .replace('"', '\\"')
+            .replace("\r", "\\r")
+            .replace("\n", "\\n")
+        )
+
     def show_notification(self, title: str, message: str) -> bool:
         """Display a macOS notification via AppleScript.
 
@@ -284,11 +327,8 @@ class ApplePlatformAdapter(PlatformAdapter):
         if self._system != "Darwin":
             return False
         script = (
-            'display notification "'
-            + message.replace('"', '\\"')
-            + '" with title "'
-            + title.replace('"', '\\"')
-            + '"'
+            f'display notification "{self._applescript_quote(message)}"'
+            f' with title "{self._applescript_quote(title)}"'
         )
         return self._run_applescript(script) is not None
 
@@ -296,8 +336,11 @@ class ApplePlatformAdapter(PlatformAdapter):
         """Retrieve a credential from macOS Keychain via keyring.
 
         This delegates to the `keyring` library which uses macOS Keychain
-        on macOS. Returns the credential value or None if not found.
+        on macOS. Returns the credential value or None if not found or when
+        not running on macOS (the helper never touches another OS vault).
         """
+        if self._system != "Darwin":
+            return None
         try:
             import keyring
 
@@ -310,6 +353,8 @@ class ApplePlatformAdapter(PlatformAdapter):
 
         Returns True if stored successfully.
         """
+        if self._system != "Darwin":
+            return False
         try:
             import keyring
 
@@ -323,6 +368,8 @@ class ApplePlatformAdapter(PlatformAdapter):
 
         Returns True if deleted or did not exist.
         """
+        if self._system != "Darwin":
+            return False
         try:
             import keyring
 

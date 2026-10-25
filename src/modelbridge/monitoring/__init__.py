@@ -116,7 +116,9 @@ def capture() -> SystemMetrics:
 
             statex = MEMORYSTATUSEX()
             statex.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
-            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(statex))
+            windll = getattr(ctypes, "windll", None)
+            if windll is not None:
+                windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(statex))
             total_bytes = statex.ullTotalPhys
             available_bytes = statex.ullAvailPhys
             cpu_percent_val = float(statex.dwMemoryLoad)

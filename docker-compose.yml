@@ -1,37 +1,44 @@
 # docker-compose.yml for ModelBridge
-# Run ModelBridge with Docker Compose for easy local deployment
+# Run ModelBridge with Docker Compose for easy local deployment.
 #
 # Usage:
 #   docker compose up -d
 #   docker compose logs -f
 #   docker compose down
+#
+# Ollama is optional and stays behind a profile:
+#   docker compose --profile ollama up -d
 
 services:
   modelbridge:
     build: .
     container_name: modelbridge
     restart: unless-stopped
+    command: ["serve"]
     ports:
-      - "8765:8765"   # Local API server
-      - "8766:8766"   # Local dashboard
+      # Publish to loopback by default.  Change to "0.0.0.0:8765:8765" only
+      # when the API is meant to be reachable from another machine; it has no
+      # authentication.
+      - "127.0.0.1:8765:8765"   # Local API server
+      - "127.0.0.1:8766:8766"   # Local dashboard
     environment:
-      - MODELBRIDGE_HOME=/app
       - MODELBRIDGE_CONFIG_DIR=/app/config
       - MODELBRIDGE_DATA_DIR=/app/data
       - MODELBRIDGE_CACHE_DIR=/app/cache
       - MODELBRIDGE_HOST=0.0.0.0
       - MODELBRIDGE_PORT=8765
       - MODELBRIDGE_DASHBOARD_PORT=8766
+      - MODELBRIDGE_ALLOW_REMOTE=1
       - PYTHONUNBUFFERED=1
       - PYTHONDONTWRITEBYTECODE=1
-      # Optional: Set to your Ollama host if running on another container/host
-      - OLLAMA_HOST=http://host.docker.internal:11434
+      # Works when the optional ollama profile is enabled.
+      - MODELBRIDGE_OLLAMA_URL=http://ollama:11434
     volumes:
       - modelbridge-config:/app/config
       - modelbridge-data:/app/data
       - modelbridge-cache:/app/cache
     healthcheck:
-      test: ["CMD", "python", "-c", "import httpx; r=httpx.get('http://127.0.0.1:8765/api/status', timeout=5); exit(0 if r.status_code==200 else 1)"]
+      test: ["CMD", "python", "-c", "import urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8765/api/status', timeout=5); raise SystemExit(0 if r.status == 200 else 1)"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -39,13 +46,14 @@ services:
     networks:
       - modelbridge-net
 
-# Optional: Run Ollama alongside ModelBridge (for local model inference)
-ollama:
+  # Optional: run Ollama alongside ModelBridge for local inference.
+  ollama:
     image: ollama/ollama:latest
     container_name: modelbridge-ollama
     restart: unless-stopped
+    profiles: ["ollama"]
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"
     volumes:
       - ollama-data:/root/.ollama
     networks:

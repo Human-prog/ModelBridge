@@ -8,16 +8,6 @@ from __future__ import annotations
 
 import pytest
 
-try:
-    from aegisforge.api import InvalidTagError
-except ImportError:  # pragma: no cover - aegisforge not installed
-
-    class InvalidTagError(Exception):
-        """Fallback exception class when aegisforge is not installed."""
-
-        pass
-
-
 from modelbridge.security.aegisforge_adapter import (
     ModelBridgeCrypto,
 )
@@ -29,6 +19,14 @@ from modelbridge.security.securecore import (
     VaultUnavailableError,
     create_encrypted_securecore,
 )
+
+
+def _invalid_tag_error() -> type[Exception]:
+    """Return AEGISFORGE-X's InvalidTagError (call only when available)."""
+    from aegisforge.errors import InvalidTagError
+
+    return InvalidTagError
+
 
 pytestmark = pytest.mark.skipif(
     not ModelBridgeCrypto.available(),
@@ -90,20 +88,24 @@ class TestEncryptedCredentialStore:
         ref = store1.store_credential("my-secret")
 
         crypto2_store = EncryptedCredentialStore(wrapped_store, crypto2)
-        with pytest.raises(InvalidTagError):
+        with pytest.raises(_invalid_tag_error()):
             crypto2_store.get_credential(ref)
 
-    def test_tampered_envelope_rejected(self, encrypted_store: EncryptedCredentialStore) -> None:
+    def test_tampered_envelope_rejected(
+        self,
+        wrapped_store: FallbackCredentialStore,
+        encrypted_store: EncryptedCredentialStore,
+    ) -> None:
         """Tampering with the stored ciphertext is detected."""
         ref = encrypted_store.store_credential("my-secret")
 
-        # Tamper with the stored ciphertext directly in the wrapped store
-        tampered_hex = encrypted_store._wrapped.get_credential(ref)
-        tampered_bytes = bytearray(bytes.fromhex(tampered_hex))
+        # Tamper with the stored ciphertext in place (the fallback vault's
+        # get is one-shot, so read the raw entry directly without consuming it).
+        tampered_bytes = bytearray(bytes.fromhex(wrapped_store._store[ref]))
         tampered_bytes[-5] ^= 0xFF
-        encrypted_store._wrapped.store_credential(tampered_bytes.hex())
+        wrapped_store._store[ref] = tampered_bytes.hex()
 
-        with pytest.raises(InvalidTagError):
+        with pytest.raises(_invalid_tag_error()):
             encrypted_store.get_credential(ref)
 
     def test_delete_credential(self, encrypted_store: EncryptedCredentialStore) -> None:
@@ -121,7 +123,6 @@ class TestEncryptedCredentialStore:
         """Rotating a credential produces a new reference and new ciphertext."""
         encrypted_store = EncryptedCredentialStore(wrapped_store, crypto)
         old_ref = encrypted_store.store_credential("old-secret")
-        assert encrypted_store.get_credential(old_ref) == "old-secret"
 
         new_ref = encrypted_store.rotate_credential(old_ref, "new-secret")
         assert new_ref != old_ref
@@ -170,7 +171,7 @@ class TestEncryptedCredentialStore:
         with pytest.raises(SecureCoreError):
             encrypted_store.store_credential("sk-1234567890abcdef")
 
-    def test_create_encrypted_securecore_factory() -> None:
+    def test_create_encrypted_securecore_factory(self) -> None:
         """The factory function creates a working encrypted store."""
         store = create_encrypted_securecore()
         assert isinstance(store, EncryptedCredentialStore)

@@ -9,6 +9,7 @@ import pytest
 
 from modelbridge.persistence import (
     CorruptionError,
+    Migration,
     MigrationManager,
     PersistenceStore,
     StateDocument,
@@ -16,7 +17,6 @@ from modelbridge.persistence import (
     compute_checksum,
     doctor_check,
 )
-from modelbridge.persistence import StateDocument as SD
 
 
 class TestChecksum:
@@ -124,24 +124,11 @@ class TestMigrationManager:
         manager = MigrationManager(tmp_path)
         assert manager.pending() == []
 
-        def migrate_v1(doc):
+        def migrate_v1(doc: StateDocument) -> StateDocument:
             doc.data["migrated"] = True
             return doc
 
-        migration = SD  # Just to avoid unused import warning
-        del migration
-
-        manager.register(
-            type(
-                "Migration",
-                (),
-                {
-                    "version": 1,
-                    "description": "Add migrated flag",
-                    "migrate": staticmethod(migrate_v1),
-                },
-            )()
-        )
+        manager.register(Migration(version=1, description="Add migrated flag", migrate=migrate_v1))
         pending = manager.pending()
         assert len(pending) == 1
         assert pending[0].version == 1
@@ -149,20 +136,12 @@ class TestMigrationManager:
     def test_apply_migration(self, tmp_path: Path) -> None:
         manager = MigrationManager(tmp_path)
 
-        def migrate_v1(doc):
+        def migrate_v1(doc: StateDocument) -> StateDocument:
             doc.data["v1_applied"] = True
             return doc
 
         manager.register(
-            type(
-                "Migration",
-                (),
-                {
-                    "version": 1,
-                    "description": "Add v1_applied flag",
-                    "migrate": staticmethod(migrate_v1),
-                },
-            )()
+            Migration(version=1, description="Add v1_applied flag", migrate=migrate_v1)
         )
 
         doc = StateDocument(version=0, data={"original": True}, checksum="")
@@ -174,21 +153,11 @@ class TestMigrationManager:
     def test_no_pending_after_apply(self, tmp_path: Path) -> None:
         manager = MigrationManager(tmp_path)
 
-        def migrate_v1(doc):
+        def migrate_v1(doc: StateDocument) -> StateDocument:
             doc.data["v1"] = True
             return doc
 
-        manager.register(
-            type(
-                "Migration",
-                (),
-                {
-                    "version": 1,
-                    "description": "v1",
-                    "migrate": staticmethod(migrate_v1),
-                },
-            )()
-        )
+        manager.register(Migration(version=1, description="v1", migrate=migrate_v1))
         manager.apply(
             StateDocument(version=0, data={}, checksum=""),
             tmp_path / "test.json",

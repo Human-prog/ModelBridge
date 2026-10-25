@@ -24,6 +24,11 @@ Acceptance criteria:
 
 from __future__ import annotations
 
+import json
+import logging
+import threading
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -31,8 +36,14 @@ DASHBOARD_HOST = "127.0.0.1"
 DASHBOARD_PORT = 8766
 """Default loopback host and port for the local dashboard."""
 
+API_PORT_FALLBACK = 8765
+"""API port used when the dashboard is created without an API server."""
+
 DASHBOARD_PATH = Path(__file__).parent / "static"
 """Path to the dashboard static assets (HTML, CSS, JS)."""
+
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+LOGGER = logging.getLogger(__name__)
 
 
 class LocalDashboard:
@@ -54,10 +65,14 @@ class LocalDashboard:
         host: str = DASHBOARD_HOST,
         port: int = DASHBOARD_PORT,
         api_server: Any | None = None,
+        allow_remote: bool = False,
     ) -> None:
         self.host = host
         self.port = port
         self.api_server = api_server
+        self.allow_remote = allow_remote
+        self._server: ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
         self._is_running = False
 
     @property
@@ -66,29 +81,41 @@ class LocalDashboard:
         return self._is_running
 
     def start(self) -> None:
-        """Start the dashboard server.
+        """Bind the socket and serve the dashboard on a background thread.
 
-        Binds to loopback by default. Non-loopback binding requires explicit
-        opt-in configuration plus authentication.
+        Loopback-only by default; a non-loopback host requires
+        ``allow_remote=True``.  The dashboard has no authentication.
         """
         if self._is_running:
             return
-
-        # Validate loopback-only policy
-        if self.host not in ("127.0.0.1", "localhost", "::1"):
-            import logging
-
-            logging.getLogger(__name__).warning(
-                "Non-loopback dashboard binding %s:%s requires explicit "
-                "opt-in configuration plus authentication",
-                self.host,
-                self.port,
+        if self.host not in _LOOPBACK_HOSTS and not self.allow_remote:
+            raise ValueError(
+                f"refusing to bind the dashboard to non-loopback host {self.host!r}: "
+                "it has no authentication. Pass --allow-remote (or set "
+                "MODELBRIDGE_ALLOW_REMOTE=1) only behind a trusted network boundary."
             )
-
+        server = _DashboardServer((self.host, self.port), _DashboardRequestHandler, self)
+        self._server = server
+        self.port = int(server.server_address[1])
+        self._thread = threading.Thread(
+            target=server.serve_forever,
+            name="modelbridge-dashboard",
+            daemon=True,
+        )
+        self._thread.start()
         self._is_running = True
+        LOGGER.info("Serving dashboard on http://%s:%s", self.host, self.port)
 
     def stop(self) -> None:
-        """Stop the dashboard server."""
+        """Stop serving and close the socket."""
+        if not self._is_running or self._server is None:
+            return
+        self._server.shutdown()
+        self._server.server_close()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+        self._server = None
+        self._thread = None
         self._is_running = False
 
     def get_status(self) -> dict[str, Any]:
@@ -101,7 +128,7 @@ class LocalDashboard:
             "host": self.host,
             "port": self.port,
             "is_running": self.is_running,
-            "loopback_only": self.host in ("127.0.0.1", "localhost", "::1"),
+            "loopback_only": self.host in _LOOPBACK_HOSTS,
             "static_assets": DASHBOARD_PATH.exists(),
             "schema_version": 1,
         }
@@ -110,12 +137,66 @@ class LocalDashboard:
         """Return the dashboard HTML page.
 
         Returns a self-contained HTML page with embedded CSS and JS that
-        works without internet connection (local assets only).
+        works without internet connection (local assets only).  The API port
+        is injected so the page also works when the dashboard is reached
+        through a remote host name.
 
         Returns:
             HTML string for the dashboard page.
         """
-        return _DASHBOARD_HTML
+        api_port = getattr(self.api_server, "port", API_PORT_FALLBACK)
+        return _DASHBOARD_HTML.replace("__API_PORT__", str(api_port))
+
+
+class _DashboardServer(ThreadingHTTPServer):
+    """HTTP server carrying the dashboard instance the handler serves."""
+
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        handler: type[BaseHTTPRequestHandler],
+        dashboard: LocalDashboard,
+    ) -> None:
+        self.dashboard = dashboard
+        super().__init__(server_address, handler)
+
+
+class _DashboardRequestHandler(BaseHTTPRequestHandler):
+    """Serve the self-contained dashboard page and its own status."""
+
+    server: _DashboardServer
+
+    def log_message(self, format: str, *args: object) -> None:
+        LOGGER.debug("dashboard %s - %s", self.address_string(), format % args)
+
+    def do_GET(self) -> None:
+        path = self.path.split("?", 1)[0]
+        dashboard = self.server.dashboard
+        if path in ("/", "/index.html"):
+            body = dashboard.get_dashboard_html().encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/api/status":
+            body = json.dumps(dashboard.get_status(), default=str).encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self.send_response(HTTPStatus.NOT_FOUND)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(b'{"error": "not found"}')
 
 
 # Self-contained dashboard HTML with embedded CSS/JS.
@@ -161,6 +242,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   .btn-danger:hover { background: #d70018; }
   .badge { display: inline-block; padding: 2px 8px; border-radius: 12px;
            font-size: 12px; background: #e5e5ea; color: #1d1d1f; }
+  .badge-ok { background: #e5e5ea; color: #1d1d1f; }
   .badge-verified { background: #34c759; color: #fff; }
   .badge-pending { background: #ff9500; color: #fff; }
   .badge-unsupported { background: #ff3b30; color: #fff; }
@@ -183,8 +265,8 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
 <header>
   <h1>ModelBridge Dashboard</h1>
   <p>Local-first model connection, routing and orchestration</p>
-  <span class="status-indicator status-ok"></span>
-  <span id="loopback-indicator">Loopback-only</span>
+  <span id="posture-indicator" class="status-indicator status-unknown"></span>
+  <span id="loopback-indicator">Checking posture...</span>
   <span class="loopback-badge">Local assets only</span>
 </header>
 
@@ -213,16 +295,16 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     </div>
 
     <div class="card">
-      <h2>Models</h2>
+      <h2>Known Models</h2>
       <div id="models-content">
         <p class="muted">Loading models...</p>
       </div>
     </div>
 
     <div class="card">
-      <h2>Resource Monitoring</h2>
+      <h2>Runtime</h2>
       <div id="resources-content">
-        <p class="muted">Loading resources...</p>
+        <p class="muted">Loading runtime information...</p>
       </div>
     </div>
 
@@ -235,20 +317,27 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   </div>
 
   <div class="card">
-    <h2>Switch Preview / Approve</h2>
-    <div id="switch-content">
-      <p class="muted">Switch actions map to the same backend authorization
-         and transaction paths as the CLI. No UI-only shortcuts.</p>
+    <h2>Local API</h2>
+    <div id="api-content">
+      <p class="muted">Loading API information...</p>
     </div>
   </div>
 </div>
 
 <script>
-  const API_BASE = 'http://127.0.0.1:8765';
+  const API_HOST = window.location.hostname || '127.0.0.1';
+  const API_BASE = `http://${API_HOST}:__API_PORT__`;
+  const HTML_ESCAPES = {
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  };
+
+  function esc(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (ch) => HTML_ESCAPES[ch]);
+  }
 
   async function fetchJSON(path) {
     try {
-      const response = await fetch(`${API_BASE}${path}`);
+      const response = await fetch(`${API_BASE}${path}`, { cache: 'no-store' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return await response.json();
     } catch (error) {
@@ -257,100 +346,148 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     }
   }
 
+  function showUnavailable(id, message) {
+    document.getElementById(id).innerHTML = `
+      <p class="empty-state">${esc(message)}<br>
+        <span class="muted">Start the local API with <strong>modelbridge serve</strong>.</span>
+      </p>`;
+  }
+
   async function refreshStatus() {
     const status = await fetchJSON('/api/status');
-    if (status) {
-      document.getElementById('status-content').innerHTML = `
-        <p><strong>Running:</strong> ${status.is_running ? 'Yes' : 'No'}</p>
-        <p><strong>Host:</strong> ${status.host}</p>
-        <p><strong>Port:</strong> ${status.port}</p>
-        <p><strong>Loopback-only:</strong> ${status.loopback_only ? 'Yes' : 'No'}</p>
-        <p><strong>Providers:</strong> ${status.providers?.join(', ') || 'none'}</p>
-      `;
+    const indicator = document.getElementById('posture-indicator');
+    const label = document.getElementById('loopback-indicator');
+    if (!status) {
+      indicator.className = 'status-indicator status-error';
+      label.textContent = 'API unreachable';
+      showUnavailable('status-content', 'No response from the local API.');
+      return;
     }
+    const loopback = status.loopback_only === true;
+    indicator.className = `status-indicator ${loopback ? 'status-ok' : 'status-warn'}`;
+    label.textContent = loopback
+      ? `Loopback-only on ${API_HOST}:${status.port}`
+      : `Remote access enabled on ${API_HOST}:${status.port} (no authentication)`;
+    document.getElementById('status-content').innerHTML = `
+      <p><strong>Running:</strong> ${status.is_running ? 'Yes' : 'No'}</p>
+      <p><strong>API host:</strong> ${esc(status.host)}</p>
+      <p><strong>API port:</strong> ${esc(status.port)}</p>
+      <p><strong>Loopback-only:</strong> ${loopback ? 'Yes' : 'No'}</p>
+      <p><strong>Providers:</strong> ${esc((status.providers || []).join(', ') || 'none')}</p>
+    `;
   }
 
   async function loadProviders() {
     const providers = await fetchJSON('/api/providers');
-    if (providers) {
-      const html = providers.map(p => `
-        <tr>
-          <td><strong>${p.provider_id}</strong></td>
-          <td>${p.display_name}</td>
-          <td>${p.provider_type}</td>
-          <td><span class="badge ${p.credential_required ? 'badge-pending' : 'badge-ok'}">
-            ${p.credential_required ? 'credential-required' : 'no-credential'}
-          </span></td>
-        </tr>
-      `).join('');
-      document.getElementById('providers-content').innerHTML = `
-        <table><thead><tr><th>ID</th><th>Name</th><th>Type</th><th>Credential</th></tr></thead>
-        <tbody>${html}</tbody></table>
-      `;
+    if (!providers) {
+      showUnavailable('providers-content', 'Provider state unavailable.');
+      return;
     }
+    const html = providers.map((p) => `
+      <tr>
+        <td><strong>${esc(p.provider_id)}</strong></td>
+        <td>${esc(p.display_name)}</td>
+        <td>${esc(p.provider_type)}</td>
+        <td><span class="badge ${p.credential_required === true ? 'badge-pending' : (p.credential_required === false ? 'badge-verified' : 'badge-ok')}">
+          ${p.credential_required === true ? 'credential-required' : (p.credential_required === false ? 'no-credential' : 'unknown')}
+        </span></td>
+      </tr>
+    `).join('');
+    document.getElementById('providers-content').innerHTML = `
+      <table><thead><tr><th>ID</th><th>Name</th><th>Type</th><th>Credential</th></tr></thead>
+      <tbody>${html}</tbody></table>
+    `;
+  }
+
+  function platformBadgeClass(status) {
+    if (status === 'detected') return 'badge-verified';
+    if (status === 'not_installed') return 'badge-unsupported';
+    return 'badge-pending';
   }
 
   async function loadPlatforms() {
     const platforms = await fetchJSON('/api/platforms');
-    if (platforms) {
-      const html = platforms.map(p => `
-        <tr>
-          <td><strong>${p.platform_id}</strong></td>
-          <td>${p.display_name}</td>
-          <td><span class="badge badge-${p.status === 'verified' ? 'verified' : 'pending'}">
-            ${p.status}
-          </span></td>
-        </tr>
-      `).join('');
-      document.getElementById('platforms-content').innerHTML = `
-        <table><thead><tr><th>ID</th><th>Name</th><th>Status</th></tr></thead>
-        <tbody>${html}</tbody></table>
-      `;
+    if (!platforms) {
+      showUnavailable('platforms-content', 'Platform detection unavailable.');
+      return;
     }
+    const html = platforms.map((p) => `
+      <tr>
+        <td><strong>${esc(p.platform_id)}</strong></td>
+        <td>${esc(p.display_name)}</td>
+        <td><span class="badge ${platformBadgeClass(p.status)}">${esc(p.status)}</span></td>
+      </tr>
+    `).join('');
+    document.getElementById('platforms-content').innerHTML = `
+      <table><thead><tr><th>ID</th><th>Name</th><th>Status</th></tr></thead>
+      <tbody>${html}</tbody></table>
+    `;
   }
 
   async function loadModels() {
     const models = await fetchJSON('/api/models');
-    if (models) {
-      const html = models.data?.map(m => `
-        <tr>
-          <td><strong>${m.id}</strong></td>
-          <td>${m.owned_by}</td>
-          <td>${m.display_name || '-'}</td>
-          <td><span class="badge badge-ok">listed</span></td>
-        </tr>
-      `).join('') || '<tr><td colspan="4" class="empty-state">No models found</td></tr>';
-      document.getElementById('models-content').innerHTML = `
-        <table><thead><tr><th>Model ID</th><th>Provider</th><th>Display Name</th><th>Status</th></tr></thead>
-        <tbody>${html}</tbody></table>
-      `;
+    if (!models) {
+      showUnavailable('models-content', 'Stored model registry unavailable.');
+      return;
     }
+    if (models.error) {
+      document.getElementById('models-content').innerHTML = `
+        <p class="empty-state">The model registry could not be read.</p>
+        <p class="muted">${esc(models.error)}</p>
+        <p class="muted">Run <strong>modelbridge models refresh</strong> after moving the broken file away.</p>
+      `;
+      return;
+    }
+    const rows = models.data || [];
+    const html = rows.map((m) => `
+      <tr>
+        <td><strong>${esc(m.id)}</strong></td>
+        <td>${esc(m.owned_by)}</td>
+        <td>${esc(m.display_name || '-')}</td>
+        <td><span class="badge ${m.stale ? 'badge-pending' : 'badge-verified'}">
+          ${m.stale ? 'stale' : 'recorded'}
+        </span></td>
+      </tr>
+    `).join('');
+    document.getElementById('models-content').innerHTML = rows.length === 0
+      ? `<p class="empty-state">No models recorded yet.<br>
+           <span class="muted">Run <strong>modelbridge models refresh</strong>.</span></p>`
+      : `<table><thead><tr><th>Model ID</th><th>Provider</th><th>Display Name</th><th>State</th></tr></thead>
+         <tbody>${html}</tbody></table>`;
   }
 
   async function loadResources() {
     const diagnostics = await fetchJSON('/api/diagnostics');
-    if (diagnostics) {
-      const sys = diagnostics.system_info || {};
-      const mem = '';
-      document.getElementById('resources-content').innerHTML = `
-        <p><strong>Platform:</strong> ${sys.platform || 'unknown'}</p>
-        <p><strong>Python:</strong> ${sys.python_version || 'unknown'}</p>
-        <p class="muted">Resource monitoring via local API. No kernel driver used.</p>
-      `;
+    if (!diagnostics) {
+      showUnavailable('resources-content', 'Runtime information unavailable.');
+      return;
     }
+    const sys = diagnostics.system_info || {};
+    const stats = diagnostics.registry_stats || {};
+    const audit = diagnostics.audit_summary || {};
+    document.getElementById('resources-content').innerHTML = `
+      <p><strong>Platform:</strong> ${esc(sys.platform || 'unknown')}</p>
+      <p><strong>Python:</strong> ${esc(sys.python_version || 'unknown')}</p>
+      <p><strong>Registered providers:</strong> ${esc(stats.providers ?? 0)}</p>
+      <p><strong>Registered platforms:</strong> ${esc(stats.platforms ?? 0)}</p>
+      <p class="muted">Content-free diagnostics; prompts and completions are never exported.</p>
+    `;
+    document.getElementById('audit-content').innerHTML = `
+      <p><strong>Total events:</strong> ${esc(audit.total_records ?? 0)}</p>
+      <p><strong>Event types:</strong> ${esc(JSON.stringify(audit.event_types || {}))}</p>
+      <p><strong>Outcomes:</strong> ${esc(JSON.stringify(audit.outcomes || {}))}</p>
+      <p class="muted">Audit log is append-only and content-free.</p>
+    `;
   }
 
-  async function loadAudit() {
-    const audit = await fetchJSON('/api/audit');
-    if (audit) {
-      const summary = audit.audit_summary || {};
-      document.getElementById('audit-content').innerHTML = `
-        <p><strong>Total events:</strong> ${summary.total_records || 0}</p>
-        <p><strong>Event types:</strong> ${JSON.stringify(summary.event_types || {})}</p>
-        <p><strong>Outcomes:</strong> ${JSON.stringify(summary.outcomes || {})}</p>
-        <p class="muted">Audit log is append-only and content-free.</p>
-      `;
-    }
+  function loadApiCard() {
+    document.getElementById('api-content').innerHTML = `
+      <p><strong>Base URL:</strong> <code>${esc(API_BASE)}</code></p>
+      <p class="muted">OpenAI-compatible clients use <code>/v1/models</code> and
+         <code>/v1/chat/completions</code>. Configuration switches remain CLI
+         transactions: <strong>modelbridge switch ...</strong> previews, asks for
+         approval, backs up and rolls back exactly like the command line.</p>
+    `;
   }
 
   // Initialize
@@ -359,7 +496,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   loadPlatforms();
   loadModels();
   loadResources();
-  loadAudit();
+  loadApiCard();
 
   // Auto-refresh every 30 seconds
   setInterval(() => {
@@ -368,7 +505,6 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     loadPlatforms();
     loadModels();
     loadResources();
-    loadAudit();
   }, 30000);
 </script>
 </body>
@@ -381,6 +517,7 @@ def create_dashboard(
     host: str = DASHBOARD_HOST,
     port: int = DASHBOARD_PORT,
     api_server: Any | None = None,
+    allow_remote: bool = False,
 ) -> LocalDashboard:
     """Create a local dashboard instance.
 
@@ -388,8 +525,14 @@ def create_dashboard(
         host: The host to bind to (loopback-only by default).
         port: The port to bind to.
         api_server: The local API server instance this dashboard serves.
+        allow_remote: Explicit opt-in for a non-loopback bind (no auth).
 
     Returns:
         A configured LocalDashboard instance.
     """
-    return LocalDashboard(host=host, port=port, api_server=api_server)
+    return LocalDashboard(
+        host=host,
+        port=port,
+        api_server=api_server,
+        allow_remote=allow_remote,
+    )

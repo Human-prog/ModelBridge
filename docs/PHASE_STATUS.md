@@ -1,6 +1,6 @@
 # Phase Status
 
-Last updated: 2026-10-19 (Phases 7-20 complete).
+Last updated: 2026-10-25 (Phases 1-20 plus extensions complete; MB-2/MB-3 added).
 Sources of truth: this file, `git log`, and the commands reproduced below.
 Anything not listed as verified here has not been tested. The plan itself is
 in [`ROADMAP.md`](ROADMAP.md).
@@ -33,6 +33,8 @@ in [`ROADMAP.md`](ROADMAP.md).
 | 20 | Hardening, reproducibility, and release | ✅ complete (2026-10-18) |
 | Apple | Apple platform adapter (macOS, Apple Silicon, Keychain) | ✅ complete (2026-10-20) |
 | Workflow | GitHub Actions, webhook, issue/PR automation | ✅ complete (2026-10-20) |
+| 8.7 | Encrypted profile store (MB-2) | ✅ complete (2026-10-25) |
+| 8.8 | Cross-platform profile sync (MB-3) | ✅ complete (2026-10-25) |
 
 **Blockers:** none.
 
@@ -109,11 +111,13 @@ correct reason.
 | Registry persistence + staleness | Works | Live + unit: atomic JSON document at `<config_dir>/models.json`, reopened state identical; outages/stale marking covered by unit tests and the live dead-endpoint test |
 | Corrupted registry detection | Works | Unit + CLI tests: load and refresh refuse a broken file naming its path and the documented rebuild (`models refresh`); nothing overwritten |
 | OpenCode platform adapter | Works live | detect/inspect/plan/validate/apply/verify/restore; merge preserved the real file's `$schema`; reports the selected model |
-| AEGISFORGE-X envelope encryption | Works live | 10 unit tests pass; `modelbridge.security.aegisforge_adapter.ModelBridgeCrypto` provides AES-256-GCM envelope encryption; `EncryptedCredentialStore` wraps SecureCore vaults with defense-in-depth encryption |
-| EncryptedCredentialStore | Works live | `EncryptedCredentialStore` wraps `KeyringVault`/`FallbackCredentialStore` with AEGISFORGE-X encryption; credential values are encrypted envelopes in the OS vault; `create_encrypted_securecore()` factory provided |
+| AEGISFORGE-X envelope encryption | Works (unit) | `modelbridge.security.aegisforge_adapter.ModelBridgeCrypto` provides AES-256-GCM envelope encryption; 10 unit tests pass with the `crypto` extra installed (`aegisforge-x` 0.1.0.dev0, `cryptography`, `argon2-cffi`); tests skip cleanly when AEGISFORGE-X is absent |
+| EncryptedCredentialStore | Works (unit) | `EncryptedCredentialStore` wraps `KeyringVault`/`FallbackCredentialStore` with AEGISFORGE-X encryption; credential values are encrypted envelopes in the OS vault; `create_encrypted_securecore()` factory provided; 12 unit tests pass with the `crypto` extra (rotation stores the rotated ciphertext under the wrapped vault's reference; tampering fails authentication with no plaintext returned) |
+| EncryptedProfileStore (MB-2) | Works (unit) | 11 unit tests pass with the `crypto` extra installed; profiles are stored as AES-256-GCM envelopes behind an `MBENC1:` magic prefix; wrong key and corrupted data raise `ProfileStoreError` (never a silent reset); plaintext stores migrate via `migrate_to_encrypted()` |
+| Cross-platform profile sync (MB-3) | Works (unit) | 9 unit tests pass with the `crypto` extra installed; versioned envelopes carry JSON profiles with platform-bound AAD; last-write-wins merge on `updated_at` with explicit conflict reporting; unknown schema versions are rejected |
 | Apple platform adapter | Works live | `ApplePlatformAdapter` detects macOS, Apple Silicon vs Intel, memory, Keychain access via keyring; `create_apple_adapter()` factory provided |
 | Workflow automation | Works live | `WorkflowManager` with SecureCore credential gating; `GitHubActionsGenerator` for CI/CD workflow generation; `WebhookHandler` for webhook processing; `IssueAutomationPlanner`/`PRAutomationPlanner` for issue/PR automation; `create_workflow_manager()` factory provided |
-| Documentation set | Updated | This file; `ROADMAP.md`; `docs/architecture/`; `docs/security/`; `docs/integrations/`; `SECURITY.md`; `CHANGELOG.md`; decision records 0001-0006 |
+| Documentation set | Updated | This file; `ROADMAP.md`; `docs/architecture/`; `docs/security/`; `docs/integrations/`; `SECURITY.md`; `CHANGELOG.md`; decision records 0001-0008 |
 
 ## Phase 3 evidence (run 2026-10-16, Windows 11, Python 3.12.10)
 

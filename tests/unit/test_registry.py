@@ -168,6 +168,12 @@ class TestPlatformRegistry:
 
 
 class TestFactories:
+    @pytest.fixture(autouse=True)
+    def _clear_endpoint_environment(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Keep factory defaults independent of the developer's shell."""
+        monkeypatch.delenv("MODELBRIDGE_OLLAMA_URL", raising=False)
+        monkeypatch.delenv("MODELBRIDGE_OPENAI_COMPATIBLE_URL", raising=False)
+
     def test_provider_factory_registers_both_adapters(self) -> None:
         registry = create_provider_registry()
         assert isinstance(registry, ProviderRegistry)
@@ -191,6 +197,34 @@ class TestFactories:
             registry.get("openai-compatible").discover().endpoint.base_url
             == "http://127.0.0.1:9999"
         )
+
+    def test_provider_factory_reads_endpoint_environment(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("MODELBRIDGE_OLLAMA_URL", "http://ollama:11434")
+        monkeypatch.setenv("MODELBRIDGE_OPENAI_COMPATIBLE_URL", "http://lmstudio:1234/v1")
+        registry = create_provider_registry()
+        assert registry.get("ollama").discover().endpoint.base_url == "http://ollama:11434"
+        assert (
+            registry.get("openai-compatible").discover().endpoint.base_url
+            == "http://lmstudio:1234/v1"
+        )
+
+    def test_explicit_endpoint_override_beats_environment(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("MODELBRIDGE_OLLAMA_URL", "http://ollama:11434")
+        endpoint = EndpointConfig(base_url="http://127.0.0.1:9999")
+        registry = create_provider_registry(endpoint_override=endpoint)
+        assert registry.get("ollama").discover().endpoint.base_url == "http://127.0.0.1:9999"
+
+    def test_blank_endpoint_environment_keeps_defaults(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("MODELBRIDGE_OLLAMA_URL", "   ")
+        monkeypatch.delenv("MODELBRIDGE_OPENAI_COMPATIBLE_URL", raising=False)
+        registry = create_provider_registry()
+        assert registry.get("ollama").discover().endpoint.base_url == "http://127.0.0.1:11434"
 
     def test_platform_factory_registers_opencode_openclaw_and_cursor(self) -> None:
         registry = create_platform_registry()

@@ -323,18 +323,23 @@ class EncryptedCredentialStore(CredentialStore):
         return plaintext.decode("utf-8")
 
     def rotate_credential(self, old_reference: str, new_secret: str) -> str:
-        """Rotate a credential: encrypt new secret and store in wrapped vault."""
+        """Rotate a credential: encrypt new secret and store in wrapped vault.
+
+        Returns the wrapped vault's reference for the new ciphertext.  The old
+        reference remains valid until the caller updates dependent profiles.
+        """
         if not self._available:
             raise VaultUnavailableError(
                 "Encrypted credential store unavailable: "
                 "underlying vault or AEGISFORGE-X not available"
             )
-        new_reference = uuid.uuid4().hex
+        if contains_likely_secret(new_secret):
+            raise SecureCoreError("refusing to store what looks like a raw secret")
         envelope = self._crypto.seal_profile(
             new_secret.encode("utf-8"), aad=b"modelbridge:credential"
         )
         try:
-            self._wrapped.store_credential(envelope.hex())
+            new_reference = self._wrapped.rotate_credential(old_reference, envelope.hex())
         except Exception as exc:
             _LOGGER.exception("Failed to store rotated credential")
             raise SecureCoreError(f"Failed to rotate credential: {exc}") from exc

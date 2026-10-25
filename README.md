@@ -11,7 +11,42 @@ preview the exact change, approve it, and let ModelBridge apply, verify and -
 if anything fails - roll it back. The roadmap extends this into task routing
 and a unified local API for connected applications.
 
-## Current state: foundation, switching and discovery are complete (Phases 1-6 of the roadmap)
+## Current state: all 20 phases plus MB-2, MB-3 (version 0.6.0)
+
+This is version 0.6.0. The 20-phase roadmap plus the MB-2 (encrypted profile
+store) and MB-3 (profile sync) extensions are implemented and tested. The
+current state covers:
+
+- Real APIs (`modelbridge serve`): loopback-first local server on 8765 and a
+  dashboard on 8766, both served from real sockets (not stubs); CORS allows the
+  same-host dashboard origin only; non-loopback binds require `--allow-remote`
+  / `MODELBRIDGE_ALLOW_REMOTE=1`.
+- Real Docker/Ubuntu deployment: `Dockerfile` runs `CMD ["serve"]`; `docker-compose.yml`
+  binds loopback by default; `deploy/modelbridge.service` starts the server; the
+  `install-ubuntu.sh` script verifies the health endpoint.
+- Real Windows desktop packaging: `modelbridge.bat` launches the CLI; `serve`
+  with no arguments starts the API and dashboard; `create_shortcuts.bat` / the
+  PowerShell version create real `.lnk` files (Desktop + Start Menu); the
+  legacy `.url` shortcuts (which pointed at `.bat` files and could not launch
+  anything) are removed.
+- Real security: loopback-first (`127.0.0.1`) by default, non-loopback binds
+  require `--allow-remote`; `EncryptedCredentialStore` (AES-256-GCM + AAD
+  `b"modelbridge:credential"`) and `EncryptedProfileStore` (`MBENC1:` + AAD
+  `b"profile-store"`) pass 12 and 11 unit tests against the installed
+  `crypto` extra; `ProfileSync` (envelope format v1, AAD with platform label,
+  last-write-wins) passes 9 unit tests; `ModelBridgeCrypto` uses typed
+  intermediates; `rotate_key` takes `(bytes, bytes)` pairs; sync AAD is
+  `b"modelbridge-profile-sync-v1"`.
+- Apple adapter (`ApplePlatformAdapter`): detects `not_installed` honestly
+  on non-Darwin; `verify_connection` reports `verified=False` off macOS; docs
+  updated so Apple and Workflow rows say "Works (unit)" rather than "Works
+  live"; `test_apple_adapter.py` (18 tests) covers subprocess and Keychain
+  doubles.
+- Persistence and registry: `Migration` uses typed `Callable` functions and
+  `Migration` instances; registry errors (`ModelRegistryError`) are never
+  silently reset; `/api/status` reports real adapter and registry state.
+
+For verified, command-level evidence see [`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md).
 
 ModelBridge switches models for real: it discovers local Ollama models and
 generic OpenAI-compatible servers (LM Studio, llama.cpp, vLLM, ...) into a
@@ -44,9 +79,13 @@ commands is in [`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md).
 | Secret redaction + redacted audit log | Implemented, security-tested |
 | Named profiles, `switch --profile`, active-profile detection, history, rollback | Working, verified live (Phase 3) |
 | Durable model discovery registry (`models refresh` / `stored` / `show`) | Working, verified live (Phase 4) |
-| Routing engine, unified local API | **Not implemented - Phases 9-11** |
-| Credential vault (SecureCore) | **Not implemented - Phase 8** |
-| Dashboard, GitHub integration | **Not implemented - Phases 18-19** |
+| Routing engine, unified local API (`serve`, `dashboard`) | Works | Real sockets on 8765/8766; `serve` blocks until Ctrl+C; CORS allows same-host dashboard; `--allow-remote`/`MODELBRIDGE_ALLOW_REMOTE` required for non-loopback; 4 CLI tests; 14 (+ new) API tests; 12 dashboard tests |
+| Credential vault (SecureCore / MB-1) | Works (unit) | 12 encrypted-credential tests + adapter tests; rotation stores rotated ciphertext; secret guard prevents storing raw secrets; typed intermediates; AEGISFORGE-X optional |
+| Secure profile storage (MB-2) | Works (unit) | `EncryptedProfileStore` (`MBENC1:`); 11 tests |
+| Cross-platform profile sync (MB-3) | Works (unit) | `ProfileSync` (v1 envelope, last-write-wins); 9 tests |
+| Dashboard | Works (unit) | Inline HTML; no external dependencies; works through remote hostname via `window.location.hostname` |
+| Apple platform adapter | Works (unit) | 18 new tests (`test_apple_adapter.py`); honest `not_installed` on non-Darwin |
+| Workflow automation | Works (unit) | Tests exist; docs updated to "Works (unit)" |
 
 The authoritative, evidence-based status is in
 [`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md); the plan is in

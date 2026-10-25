@@ -5,17 +5,26 @@
 :: from Windows Start Menu search
 ::==============================================================
 
-@setlocal enableextensions enabledelayedexpansion
+@setlocal enableextensions
 
-:: Set colors
 color 0A
 
 echo.
 echo ============================================================
 echo   ModelBridge Installer v0.6.0
-echo   Local-First Model Connection & Routing System
+echo   Local-First Model Connection ^& Routing System
 echo ============================================================
 echo.
+
+:: Repository root (this script lives in <root>\installer).
+for %%I in ("%~dp0..") do set "MB_HOME=%%~fI"
+
+if not exist "%MB_HOME%\pyproject.toml" (
+    echo ERROR: pyproject.toml not found in "%MB_HOME%"
+    echo Run this installer from a full clone of the repository.
+    pause
+    exit /b 1
+)
 
 :: Check Python
 python --version >nul 2>&1
@@ -26,10 +35,10 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [1/5] Checking virtual environment...
-if not exist ".venv\Scripts\activate.bat" (
+echo [1/4] Checking virtual environment...
+if not exist "%MB_HOME%\.venv\Scripts\python.exe" (
     echo Creating virtual environment...
-    python -m venv .venv
+    python -m venv "%MB_HOME%\.venv"
     if errorlevel 1 (
         echo ERROR: Failed to create virtual environment
         pause
@@ -37,67 +46,52 @@ if not exist ".venv\Scripts\activate.bat" (
     )
 )
 
-echo [2/5] Installing dependencies...
-call ".venv\Scripts\activate.bat"
-pip install -e ".[dev]" >nul 2>&1
+echo [2/4] Installing ModelBridge...
+"%MB_HOME%\.venv\Scripts\python.exe" -m pip install --upgrade pip >nul
+"%MB_HOME%\.venv\Scripts\python.exe" -m pip install -e "%MB_HOME%"
 if errorlevel 1 (
-    echo WARNING: Some dependencies may have failed to install
-    echo You can run 'pip install -e ".[dev]"' manually
+    echo ERROR: Installation failed. Run this command to see the details:
+    echo   "%MB_HOME%\.venv\Scripts\python.exe" -m pip install -e "%MB_HOME%"
+    pause
+    exit /b 1
 )
 
-echo [3/5] Creating shortcuts...
-
-:: Get the current directory
-set "MB_HOME=%~dp0"
-set "MB_HOME=%MB_HOME:~0,-1%"
-
-:: Create desktop shortcut
-set "DESKTOP=%USERPROFILE%\Desktop"
-if exist "%DESKTOP%" (
-    echo Creating desktop shortcut...
-    echo ^[InternetShortcut^] > "%DESKTOP%\ModelBridge.url"
-    echo URL=file:///%MB_HOME%\modelbridge.bat >> "%DESKTOP%\ModelBridge.url"
-    echo IconIndex=0 >> "%DESKTOP%\ModelBridge.url"
-    echo IconFile=%MB_HOME%\modelbridge.ico >> "%DESKTOP%\ModelBridge.url"
+echo [3/4] Creating Desktop and Start Menu shortcuts...
+call "%MB_HOME%\installer\create_shortcuts.bat"
+if errorlevel 1 (
+    echo ERROR: Shortcut creation failed.
+    pause
+    exit /b 1
 )
 
-:: Create Start Menu shortcut
-set "STARTMENU=%APPDATA%\Microsoft\Windows\Start Menu\Programs"
-if exist "%STARTMENU%" (
-    mkdir "%STARTMENU%\ModelBridge" 2>nul
-    echo Creating Start Menu shortcut...
-    echo ^[InternetShortcut^] > "%STARTMENU%\ModelBridge\ModelBridge.url"
-    echo URL=file:///%MB_HOME%\modelbridge.bat >> "%STARTMENU%\ModelBridge\ModelBridge.url"
-    echo IconIndex=0 >> "%STARTMENU%\ModelBridge\ModelBridge.url"
-    echo IconFile=%MB_HOME%\modelbridge.ico >> "%STARTMENU%\ModelBridge\ModelBridge.url"
-)
+echo [4/4] Creating uninstaller...
+> "%MB_HOME%\uninstall.bat" echo @echo off
+>> "%MB_HOME%\uninstall.bat" echo echo Removing ModelBridge shortcuts and virtual environment...
+>> "%MB_HOME%\uninstall.bat" echo powershell -NoProfile -ExecutionPolicy Bypass -File "%%~dp0installer\create_shortcuts.ps1" -Root "%%~dp0." -Remove
+>> "%MB_HOME%\uninstall.bat" echo if exist "%%~dp0.venv" rd /s /q "%%~dp0.venv"
+>> "%MB_HOME%\uninstall.bat" echo echo Shortcuts and the virtual environment were removed.
+>> "%MB_HOME%\uninstall.bat" echo echo User profiles and configuration were kept.
+>> "%MB_HOME%\uninstall.bat" echo pause
 
-echo [4/5] Creating uninstaller...
-echo @echo off > "%MB_HOME%\uninstall.bat"
-echo echo Uninstalling ModelBridge... >> "%MB_HOME%\uninstall.bat"
-echo rd /s /q "%MB_HOME%\.venv" >> "%MB_HOME%\uninstall.bat"
-echo del "%DESKTOP%\ModelBridge.url" 2^>nul >> "%MB_HOME%\uninstall.bat"
-echo rd /s /q "%STARTMENU%\ModelBridge" 2^>nul >> "%MB_HOME%\uninstall.bat"
-echo echo ModelBridge uninstalled. >> "%MB_HOME%\uninstall.bat"
-echo pause >> "%MB_HOME%\uninstall.bat"
-
-echo [5/5] Complete!
 echo.
 echo ============================================================
 echo   ModelBridge has been installed successfully!
 echo ============================================================
 echo.
-echo You can now launch ModelBridge from:
-echo   - Desktop: ModelBridge.url
-echo   - Start Menu: ModelBridge > ModelBridge.url
-echo   - Command line: modelbridge --help
-echo   - Run: modelbridge.bat
+echo Launch it from:
+echo   - Windows Search: type "ModelBridge"
+echo   - Desktop: ModelBridge
+echo   - Start Menu: ModelBridge ^> ModelBridge
+echo   - Command line: modelbridge.bat --help
+echo.
+echo With no arguments the launcher starts the API on port 8765 and the
+echo dashboard on port 8766, then waits until you press Ctrl+C.
 echo.
 echo Example commands:
-echo   modelbridge status
-echo   modelbridge providers list
-echo   modelbridge platforms list
-echo   modelbridge route explain "code generation"
+echo   modelbridge.bat status
+echo   modelbridge.bat providers list
+echo   modelbridge.bat models refresh
+echo   modelbridge.bat serve --help
 echo.
 echo Press any key to exit...
 pause >nul

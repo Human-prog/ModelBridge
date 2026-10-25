@@ -397,9 +397,13 @@ def check_os_interface(interface_name: str) -> PostureCheck:
         try:
             import ctypes
 
-            ctypes.windll.kernel32.GetVersion()
-            available = True
-            details = "Windows API (kernel32) is accessible"
+            windll = getattr(ctypes, "windll", None)
+            if windll is not None:
+                windll.kernel32.GetVersion()
+                available = True
+                details = "Windows API (kernel32) is accessible"
+            else:
+                details = "Windows API (kernel32) is not available"
         except Exception as e:
             details = f"Windows API is not accessible: {e}"
     elif system in ("Linux", "Darwin"):

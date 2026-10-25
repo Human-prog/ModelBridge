@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import platform as platform_module
 import sys
+import threading
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -36,6 +37,9 @@ from rich.console import Console
 from rich.table import Table
 
 from modelbridge import __version__
+from modelbridge.api.server import DEFAULT_HOST as API_DEFAULT_HOST
+from modelbridge.api.server import DEFAULT_PORT as API_DEFAULT_PORT
+from modelbridge.api.server import LocalAPIServer
 from modelbridge.config.paths import resolve_paths
 from modelbridge.contracts import (
     compatibility_v1,
@@ -83,6 +87,7 @@ from modelbridge.core.transactions import (
     RestorePreview,
     SwitchOutcome,
 )
+from modelbridge.dashboard import DASHBOARD_PORT, LocalDashboard
 from modelbridge.platforms.base import PlatformAdapter
 from modelbridge.providers.base import ProviderAdapter
 from modelbridge.security.audit import AuditEvent, AuditLog
@@ -225,8 +230,82 @@ def status() -> None:
         "recorded-backup restore (Phase 3); durable model discovery registry "
         "(Phase 4); loopback-first OpenAI-compatible endpoints with "
         "credential-required remote policy (Phase 5); OpenClaw switches through "
-        "the documented 'openclaw config patch' validated write (Phase 6)."
+        "the documented 'openclaw config patch' validated write (Phase 6); "
+        "local API and dashboard ('serve'); routing, permissions, persistence "
+        "and workflow automation (Phases 9-20); optional AEGISFORGE-X "
+        "profile encryption with the 'crypto' extra."
     )
+
+
+@app.command()
+def serve(
+    host: str = typer.Option(
+        API_DEFAULT_HOST,
+        "--host",
+        envvar="MODELBRIDGE_HOST",
+        help="Bind address. Loopback unless --allow-remote is set.",
+    ),
+    port: int = typer.Option(
+        API_DEFAULT_PORT,
+        "--port",
+        envvar="MODELBRIDGE_PORT",
+        min=0,
+        max=65535,
+        help="Local API port (0 chooses an ephemeral port).",
+    ),
+    dashboard_port: int = typer.Option(
+        DASHBOARD_PORT,
+        "--dashboard-port",
+        envvar="MODELBRIDGE_DASHBOARD_PORT",
+        min=0,
+        max=65535,
+        help="Dashboard port (0 chooses an ephemeral port).",
+    ),
+    no_dashboard: bool = typer.Option(
+        False,
+        "--no-dashboard",
+        help="Serve only the local API.",
+    ),
+    allow_remote: bool = typer.Option(
+        False,
+        "--allow-remote",
+        envvar="MODELBRIDGE_ALLOW_REMOTE",
+        help=(
+            "Allow a non-loopback bind. The API and dashboard have no "
+            "authentication; expose them only behind a trusted boundary."
+        ),
+    ),
+) -> None:
+    """Serve the local API (and dashboard) until interrupted."""
+    api = LocalAPIServer(host=host, port=port, allow_remote=allow_remote)
+    dashboard: LocalDashboard | None = None
+    api_started = False
+    try:
+        try:
+            api.start()
+            api_started = True
+            if not no_dashboard:
+                dashboard = LocalDashboard(
+                    host=host,
+                    port=dashboard_port,
+                    api_server=api,
+                    allow_remote=allow_remote,
+                )
+                dashboard.start()
+        except (OSError, ValueError) as exc:
+            _fail(f"cannot start the local server: {exc}")
+
+        console.print(f"API: http://{host}:{api.port}  (Ctrl+C to stop)")
+        if dashboard is not None:
+            console.print(f"Dashboard: http://{host}:{dashboard.port}")
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        console.print("\nStopping.")
+    finally:
+        if dashboard is not None:
+            dashboard.stop()
+        if api_started:
+            api.stop()
 
 
 def _print_path(label: str, path: Path) -> None:

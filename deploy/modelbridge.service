@@ -1,12 +1,17 @@
 # ModelBridge systemd service unit
 # Install to: /etc/systemd/system/modelbridge.service
 # Then run: sudo systemctl daemon-reload && sudo systemctl enable --now modelbridge
+#
+# Security note: the API and dashboard have no authentication. This unit binds
+# 0.0.0.0 so the server is reachable, but the host firewall must restrict
+# ports 8765/8766 to trusted networks. Set MODELBRIDGE_ALLOW_REMOTE=0 and
+# MODELBRIDGE_HOST=127.0.0.1 to keep it loopback-only.
 
 [Unit]
 Description=ModelBridge - Local-First Model Connection & Routing System
-Documentation=https://github.com/modelbridge/modelbridge
-After=network.target
-Wants=network.target
+Documentation=https://github.com/Human-prog/ModelBridge
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
@@ -20,10 +25,11 @@ Environment="MODELBRIDGE_CACHE_DIR=/var/cache/modelbridge"
 Environment="MODELBRIDGE_HOST=0.0.0.0"
 Environment="MODELBRIDGE_PORT=8765"
 Environment="MODELBRIDGE_DASHBOARD_PORT=8766"
+Environment="MODELBRIDGE_ALLOW_REMOTE=1"
 Environment="PYTHONUNBUFFERED=1"
 Environment="PYTHONDONTWRITEBYTECODE=1"
 ExecStartPre=/usr/bin/install -d -o modelbridge -g modelbridge -m 0755 /etc/modelbridge /var/lib/modelbridge /var/cache/modelbridge
-ExecStart=/opt/modelbridge/.venv/bin/python -m modelbridge.cli
+ExecStart=/opt/modelbridge/.venv/bin/python -m modelbridge.cli serve
 Restart=on-failure
 RestartSec=5
 # Security hardening

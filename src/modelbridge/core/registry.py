@@ -16,6 +16,7 @@ place, so no other core code changes when adapters arrive.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Iterator
 from typing import Generic, TypeVar
 
@@ -110,17 +111,42 @@ class PlatformRegistry(AdapterRegistry[PlatformAdapter]):
         super().__init__("platform", lambda adapter: adapter.platform_id, PlatformAdapter)
 
 
+def _endpoint_from_environment(variable: str) -> EndpointConfig | None:
+    """Read an optional provider base URL from the environment.
+
+    Empty or absent values keep the adapter's documented default.  The
+    variable is validated by ``EndpointConfig`` so a malformed URL fails at
+    startup with a schema error instead of at the first request.
+    """
+    raw = os.environ.get(variable, "").strip()
+    if not raw:
+        return None
+    return EndpointConfig(base_url=raw)
+
+
 def create_provider_registry(
     *, endpoint_override: EndpointConfig | None = None
 ) -> ProviderRegistry:
     """Build the provider registry used by the application.
 
     ``endpoint_override`` replaces the default endpoint of adapters that
-    support a single endpoint (the CLI's ``--endpoint`` option).
+    support a single endpoint (the CLI's ``--endpoint`` option).  When no
+    override is given, ``MODELBRIDGE_OLLAMA_URL`` and
+    ``MODELBRIDGE_OPENAI_COMPATIBLE_URL`` provide the same function for the
+    long-running API/dashboard (for example in Docker).
     """
     registry = ProviderRegistry()
-    registry.register(OllamaProviderAdapter(endpoint=endpoint_override))
-    registry.register(OpenAICompatibleProviderAdapter(endpoint=endpoint_override))
+    registry.register(
+        OllamaProviderAdapter(
+            endpoint=endpoint_override or _endpoint_from_environment("MODELBRIDGE_OLLAMA_URL")
+        )
+    )
+    registry.register(
+        OpenAICompatibleProviderAdapter(
+            endpoint=endpoint_override
+            or _endpoint_from_environment("MODELBRIDGE_OPENAI_COMPATIBLE_URL")
+        )
+    )
     registry.register(GitHubProviderAdapter())
     return registry
 
