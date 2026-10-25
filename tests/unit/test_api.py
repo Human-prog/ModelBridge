@@ -48,7 +48,7 @@ def running_server(isolated_home: Path) -> Iterator[LocalAPIServer]:
 
 def _get(url: str, *, headers: dict[str, str] | None = None) -> tuple[int, bytes, dict[str, str]]:
     request = urllib.request.Request(url, headers=headers or {})  # noqa: S310 - verified loopback HTTP
-    with urllib.request.urlopen(request, timeout=5) as response:
+    with urllib.request.urlopen(request, timeout=5) as response:  # noqa: S310 - verified loopback HTTP
         return response.status, response.read(), dict(response.headers)
 
 
@@ -59,7 +59,7 @@ def _post(url: str, payload: bytes) -> tuple[int, bytes]:
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=5) as response:
+    with urllib.request.urlopen(request, timeout=5) as response:  # noqa: S310 - verified loopback HTTP
         return response.status, response.read()
 
 
