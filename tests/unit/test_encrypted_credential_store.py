@@ -173,7 +173,8 @@ class TestEncryptedCredentialStore:
 
     def test_create_encrypted_securecore_factory(self) -> None:
         """The factory function creates a working encrypted store."""
-        store = create_encrypted_securecore()
+        crypto = ModelBridgeCrypto(ModelBridgeCrypto.generate_master_key())
+        store = create_encrypted_securecore(crypto=crypto)
         assert isinstance(store, EncryptedCredentialStore)
         assert store.vault_available is True
 

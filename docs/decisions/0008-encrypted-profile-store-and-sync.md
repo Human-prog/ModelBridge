@@ -98,15 +98,19 @@ plaintext secret material, no dependency beyond an optional `crypto` extra.
 
 AEGISFORGE-X keeps its crypto backends as optional extras upstream
 (`argon2-cffi` for the KDF, `cryptography` for AES-GCM). ModelBridge's
-`crypto` extra therefore declares all three:
+`crypto` extra installs those backends:
 
 ```toml
 crypto = [
-    "aegisforge-x @ file:///C:/Users/Arega/Desktop/Projects/Cipher",
     "cryptography>=41",
     "argon2-cffi>=23",
 ]
 ```
+
+Cipher is intentionally local-only and is not declared as a package-index
+dependency. To enable the integration while developing from sibling checkouts,
+install it separately with `pip install -e "../Cipher[aes-gcm,kdf]"`, then
+install ModelBridge's `crypto` extra.
 
 Without the extra, `ModelBridgeCrypto.available()` is `False`, the
 encryption-dependent tests skip, and the plaintext `ProfileStore` path keeps

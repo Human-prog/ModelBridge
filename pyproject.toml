@@ -38,7 +38,6 @@ dev = [
     "ruff>=0.6",
 ]
 crypto = [
-    "aegisforge-x @ file:///C:/Users/Arega/Desktop/Projects/Cipher",
     "cryptography>=41",
     "argon2-cffi>=23",
 ]

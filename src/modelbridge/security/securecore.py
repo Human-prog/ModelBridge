@@ -395,7 +395,8 @@ def reset_securecore_for_testing() -> None:
 
 def create_encrypted_securecore(
     wrapped: CredentialStore | None = None,
-    crypto: ModelBridgeCrypto | None = None,
+    *,
+    crypto: ModelBridgeCrypto,
 ) -> EncryptedCredentialStore:
     """Create an AEGISFORGE-X-encrypted credential store.
 
@@ -406,9 +407,9 @@ def create_encrypted_securecore(
     Args:
         wrapped: The underlying credential store.  Defaults to the active
             SecureCore instance (keyring vault or fallback).
-        crypto: A configured :class:`ModelBridgeCrypto` instance.  If not
-            provided, a new master key is generated and the caller is
-            responsible for storing it securely (e.g., in SecureCore itself).
+        crypto: A configured :class:`ModelBridgeCrypto` instance. The caller
+            must persist its master key in a secure, durable store so existing
+            credentials remain decryptable after restart.
 
     Returns:
         An :class:`EncryptedCredentialStore` that encrypts all credential
@@ -417,8 +418,6 @@ def create_encrypted_securecore(
     Raises:
         AegisForgeUnavailableError: If AEGISFORGE-X is not installed.
     """
-    if crypto is None:
-        crypto = ModelBridgeCrypto(ModelBridgeCrypto.generate_master_key())
     if wrapped is None:
         wrapped = get_securecore()
     return EncryptedCredentialStore(wrapped, crypto)
