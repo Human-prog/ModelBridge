@@ -89,10 +89,10 @@ def capture() -> SystemMetrics:
     if p == "Darwin":
         try:  # pragma: no cover - platform-specific
             # nosec: S607 - os.sysconf is macOS system utility
-            total_bytes = os.sysconf("SC_PHYS_PAGES") * os.sysconf(  # type: ignore[attr-defined]
-                "SC_PAGE_SIZE"
-            )
-            available_bytes = total_bytes  # approximation
+            sysconf = getattr(os, "sysconf", None)
+            if sysconf is not None:
+                total_bytes = sysconf("SC_PHYS_PAGES") * sysconf("SC_PAGE_SIZE")
+                available_bytes = total_bytes  # approximation
         except Exception:  # noqa: S110 - fallback when sysconf unavailable; pragma: no cover
             pass
 

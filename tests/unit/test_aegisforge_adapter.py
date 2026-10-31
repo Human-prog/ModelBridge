@@ -13,7 +13,8 @@ def _invalid_tag_error() -> type[Exception]:
     """Return AEGISFORGE-X's InvalidTagError (call only when available)."""
     from aegisforge.errors import InvalidTagError
 
-    return InvalidTagError
+    exc_cls: type[Exception] = InvalidTagError
+    return exc_cls
 
 
 pytestmark = pytest.mark.skipif(
