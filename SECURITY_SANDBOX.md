@@ -10,7 +10,7 @@ grep -aE 'sk-[a-zA-Z0-9]{20,}' /tmp/dashboard.html /opt/modelbridge-data/audit/*
 # Verify .env only holds KEY, not provider secrets
 cat /etc/modelbridge/.env | grep -i "KEY\|SECRET\|TOKEN"
 ```
-Expected: `MODELBRIDGE_API_KEY=MB-KEY-2026` only; no provider secrets.
+Expected: `MODELBRIDGE_API_KEY=<YOUR_API_KEY>` only; no provider secrets.
 
 ## T2 — Credentials embedded in endpoint URLs
 ```bash
@@ -50,7 +50,7 @@ ss -tlnp | grep 8765
 echo "Nginx auth (no key = 401):"
 curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/api/status || echo "403/401 (expected without key)"
 echo "With key:"
-curl -fsS -o /dev/null -w "%{http_code}" -H "X-Api-Key: MB-KEY-2026" http://127.0.0.1:8080/api/status || echo "200 (expected)"
+curl -fsS -o /dev/null -w "%{http_code}" -H "X-Api-Key: <YOUR_API_KEY>" http://127.0.0.1:8080/api/status || echo "200 (expected)"
 echo "Remote bind check (should NOT listen on 0.0.0.0:8765):"
 ss -tlnp | grep '0\.0\.0\.0:8765' || echo "No public 8765 — loopback only (correct)"
 ```
@@ -89,6 +89,6 @@ echo "Systemd: $(systemctl is-active modelbridge)"
 echo "Health: $(curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/health || echo FAIL)"
 echo "Dashboard (8766): $(curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/ || echo FAIL)"
 echo "Dashboard HTML size: $(ls -la /tmp/dashboard.html 2>/dev/null | awk '{print $5}') bytes"
-echo "Nginx auth test (with key): $(curl -fsS -o /dev/null -w '%{http_code}' -H 'X-Api-Key: MB-KEY-2026' http://127.0.0.1:8080/api/status || echo FAIL)"
+echo "Nginx auth test (with key): $(curl -fsS -o /dev/null -w '%{http_code}' -H 'X-Api-Key: <YOUR_API_KEY>' http://127.0.0.1:8080/api/status || echo FAIL)"
 echo "Tailscale proxy: $(curl -fsS -o /dev/null -w '%{http_code}' https://home3013.tail53635c.ts.net/ || echo FAIL — check Tailscale on client device)"
 ```

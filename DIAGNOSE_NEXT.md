@@ -40,10 +40,10 @@ Run the remaining checks:
 
 If that returns {"status":"ok"}, apply nginx Option 1 auth config:
   sudo tee /etc/nginx/sites-available/modelbridge > /dev/null << 'NGEOF'
-  server { listen 0.0.0.0:8080; location / { proxy_pass http://127.0.0.1:8765; if ($http_x_api_key != "MB-KEY-2026") { return 401; } } }
+  server { listen 0.0.0.0:8080; location / { proxy_pass http://127.0.0.1:8765; if ($http_x_api_key != "<YOUR_API_KEY>") { return 401; } } }
   sudo nginx -t && sudo systemctl restart nginx
 NGEOF
 
-Then access via: curl -H "X-Api-Key: MB-KEY-2026" http://<server-ip>:8080/api/status
+Then access via: curl -H "X-Api-Key: <YOUR_API_KEY>" http://<server-ip>:8080/api/status
 
 If health still fails after diagnostics, the read-only filesystem may be immutable. In that case, keep /var/lib/modelbridge as the data dir and run: chmod 777 /var/lib/modelbridge.

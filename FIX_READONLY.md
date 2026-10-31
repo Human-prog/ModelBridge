@@ -47,10 +47,10 @@ Option 3 — If you want to keep /var/lib/modelbridge path:
 === AFTER HEALTH RETURNS ===
 Then apply nginx Option 1 auth:
   sudo tee /etc/nginx/sites-available/modelbridge > /dev/null << 'NGEOF'
-  server { listen 0.0.0.0:8080; location / { proxy_pass http://127.0.0.1:8765; if ($http_x_api_key != "MB-KEY-2026") { return 401; } } }
+  server { listen 0.0.0.0:8080; location / { proxy_pass http://127.0.0.1:8765; if ($http_x_api_key != "<YOUR_API_KEY>") { return 401; } } }
   sudo nginx -t && sudo systemctl restart nginx
 NGEOF
 
 Then test external access:
-  curl -H "X-Api-Key: MB-KEY-2026" http://<server-ip>:8080/api/status
+  curl -H "X-Api-Key: <YOUR_API_KEY>" http://<server-ip>:8080/api/status
   → Expected: {"host":"0.0.0.0",...} (same as curl without key, but 401 without key)
