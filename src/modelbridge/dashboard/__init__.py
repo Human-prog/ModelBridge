@@ -309,6 +309,16 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     </div>
 
     <div class="card">
+      <h2>Add API Key</h2>
+      <form id="key-form" onsubmit="addKey(event)">
+        <label for="key-input">New key (min 8 chars):</label>
+        <input id="key-input" type="password" placeholder="Enter new API key" style="width:100%;padding:6px;border:1px solid #d2d2d7;border-radius:6px;margin:4px 0;" />
+        <button type="submit" class="btn" style="margin-top:8px;">Save Key</button>
+        <p id="key-status" class="muted" style="margin-top:8px;"></p>
+      </form>
+    </div>
+
+    <div class="card">
       <h2>Recent Audit Events</h2>
       <div id="audit-content">
         <p class="muted">Loading audit events...</p>
@@ -488,6 +498,37 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
          transactions: <strong>modelbridge switch ...</strong> previews, asks for
          approval, backs up and rolls back exactly like the command line.</p>
     `;
+  }
+
+  async function addKey(event) {
+    event.preventDefault();
+    const input = document.getElementById('key-input');
+    const status = document.getElementById('key-status');
+    const val = input.value;
+    if (!val || val.length < 8) {
+      status.textContent = 'Key must be at least 8 characters.';
+      status.style.color = '#ff3b30';
+      return;
+    }
+    try {
+      const response = await fetch(`${API_BASE}/api/add-key`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: val }),
+        cache: 'no-store'
+      });
+      if (response.ok) {
+        status.textContent = 'Key saved. Restart service to apply.';
+        status.style.color = '#34c759';
+        input.value = '';
+      } else {
+        status.textContent = 'Failed: ' + (await response.text());
+        status.style.color = '#ff3b30';
+      }
+    } catch (e) {
+      status.textContent = 'Error: ' + e.message;
+      status.style.color = '#ff3b30';
+    }
   }
 
   // Initialize
