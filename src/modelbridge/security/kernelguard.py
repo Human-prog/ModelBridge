@@ -15,6 +15,7 @@ from __future__ import annotations
 import platform
 from typing import Any, Literal, TypedDict
 
+
 class PostureReport(TypedDict):
     system: str
     checks: dict[str, Any]
@@ -28,7 +29,9 @@ class KernelGuard:
     def __init__(self) -> None:
         self._system = platform.system()
 
-    def check_secure_boot(self) -> dict[str, Literal["enabled", "disabled", "unavailable", "unsupported", "unknown"] | str]:
+    def check_secure_boot(
+        self,
+    ) -> dict[str, Literal["enabled", "disabled", "unavailable", "unsupported", "unknown"] | str]:
         """Report Secure Boot state (read-only)."""
         # Privilege: typically none for query APIs; document anyway.
         privilege_doc = "Requires OS query APIs (no privilege escalation); read-only."
@@ -38,7 +41,9 @@ class KernelGuard:
             "notes": "Does not change firmware settings.",
         }
 
-    def check_vbs(self) -> dict[str, Literal["enabled", "disabled", "unavailable", "unsupported", "unknown"] | str]:
+    def check_vbs(
+        self,
+    ) -> dict[str, Literal["enabled", "disabled", "unavailable", "unsupported", "unknown"] | str]:
         """Report Virtualization-Based Security status."""
         privilege_doc = "Requires OS query APIs (read-only); may require admin for some interfaces."
         return {
@@ -47,7 +52,9 @@ class KernelGuard:
             "notes": "Reports only; does not enable/disable VBS.",
         }
 
-    def check_hvci(self) -> dict[str, Literal["enabled", "disabled", "unavailable", "unsupported", "unknown"] | str]:
+    def check_hvci(
+        self,
+    ) -> dict[str, Literal["enabled", "disabled", "unavailable", "unsupported", "unknown"] | str]:
         """Report Hypervisor-Protected Code Integrity status."""
         privilege_doc = "Requires OS query APIs (read-only)."
         return {
@@ -56,7 +63,9 @@ class KernelGuard:
             "notes": "Does not modify code-integrity policy.",
         }
 
-    def check_driver_signing_policy(self) -> dict[str, Literal["enabled", "disabled", "unavailable", "unsupported", "unknown"] | str]:
+    def check_driver_signing_policy(
+        self,
+    ) -> dict[str, Literal["enabled", "disabled", "unavailable", "unsupported", "unknown"] | str]:
         """Report driver-signing policy state."""
         privilege_doc = "Requires OS query APIs (read-only)."
         return {
@@ -79,7 +88,9 @@ class KernelGuard:
             note="KernelGuard reports posture only; it does not certify or enforce anything.",
         )
 
-    def _query_status(self, feature: str, privilege_doc: str) -> Literal["enabled", "disabled", "unavailable", "unsupported", "unknown"]:
+    def _query_status(
+        self, feature: str, privilege_doc: str
+    ) -> Literal["enabled", "disabled", "unavailable", "unsupported", "unknown"]:
         # Read-only query: in production this calls OS APIs; here we return
         # the appropriate unknown/unsupported value rather than inventing
         # a system state. Actual checks must be tested with fixtures.
