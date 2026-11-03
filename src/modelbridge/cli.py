@@ -274,9 +274,7 @@ def dashboard(
         dashboard.start()
     except (OSError, ValueError) as exc:
         _fail(f"cannot start the dashboard: {exc}")
-    console.print(
-        f"Dashboard: http://{host}:{dashboard.port} (api on {host}:{api_port})"
-    )
+    console.print(f"Dashboard: http://{host}:{dashboard.port} (api on {host}:{api_port})")
     try:
         threading.Event().wait()
     except KeyboardInterrupt:
