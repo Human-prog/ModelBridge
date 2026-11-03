@@ -87,7 +87,7 @@ from modelbridge.core.transactions import (
     RestorePreview,
     SwitchOutcome,
 )
-from modelbridge.dashboard import DASHBOARD_PORT, LocalDashboard
+from modelbridge.dashboard import DASHBOARD_HOST, DASHBOARD_PORT, LocalDashboard
 from modelbridge.platforms.base import PlatformAdapter
 from modelbridge.providers.base import ProviderAdapter
 from modelbridge.security.audit import AuditEvent, AuditLog
@@ -235,6 +235,54 @@ def status() -> None:
         "and workflow automation (Phases 9-20); optional AEGISFORGE-X "
         "profile encryption with the 'crypto' extra."
     )
+
+
+@app.command()
+def dashboard(
+    host: str = typer.Option(
+        DASHBOARD_HOST,
+        "--host",
+        envvar="MODELBRIDGE_DASHBOARD_HOST",
+        help="Bind address. Loopback unless --allow-remote is set.",
+    ),
+    port: int = typer.Option(
+        DASHBOARD_PORT,
+        "--port",
+        envvar="MODELBRIDGE_DASHBOARD_PORT",
+        min=0,
+        max=65535,
+        help="Dashboard port (0 chooses an ephemeral port).",
+    ),
+    api_port: int = typer.Option(
+        API_DEFAULT_PORT,
+        "--api-port",
+        envvar="MODELBRIDGE_API_PORT",
+        min=0,
+        max=65535,
+        help="Local API port the dashboard proxies to.",
+    ),
+    allow_remote: bool = typer.Option(
+        False,
+        "--allow-remote",
+        envvar="MODELBRIDGE_ALLOW_REMOTE",
+        help="Allow a non-loopback bind. The dashboard has no authentication.",
+    ),
+) -> None:
+    """Serve only the local dashboard on top of an already-running API."""
+    dashboard = LocalDashboard(host=host, port=port, allow_remote=allow_remote)
+    try:
+        dashboard.start()
+    except (OSError, ValueError) as exc:
+        _fail(f"cannot start the dashboard: {exc}")
+    console.print(
+        f"Dashboard: http://{host}:{dashboard.port} (api on {host}:{api_port})"
+    )
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        console.print("\nStopping.")
+    finally:
+        dashboard.stop()
 
 
 @app.command()

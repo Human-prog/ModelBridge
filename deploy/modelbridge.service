@@ -28,7 +28,7 @@ Environment="MODELBRIDGE_DASHBOARD_PORT=8766"
 Environment="MODELBRIDGE_ALLOW_REMOTE=0"
 Environment="PYTHONUNBUFFERED=1"
 Environment="PYTHONDONTWRITEBYTECODE=1"
-ExecStartPre=/usr/bin/install -d -o modelbridge -g modelbridge -m 0755 /etc/modelbridge /var/lib/modelbridge /var/cache/modelbridge
+ExecStartPre=/usr/bin/install -d -o modelbridge -g modelbridge -m 0755 /etc/modelbridge /var/lib/modelbridge /var/cache/modelbridge /var/log/modelbridge
 ExecStart=/opt/modelbridge/.venv/bin/python -m modelbridge.cli serve
 Restart=on-failure
 RestartSec=5
@@ -37,7 +37,7 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/etc/modelbridge /var/lib/modelbridge /var/cache/modelbridge
+ReadWritePaths=/etc/modelbridge /var/lib/modelbridge /var/cache/modelbridge /var/log/modelbridge
 # Capability restrictions
 CapabilityBoundingSet=
 AmbientCapabilities=
