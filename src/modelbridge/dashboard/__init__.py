@@ -209,56 +209,100 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
 <title>ModelBridge Dashboard</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0b0e13;
+    --card: #111827;
+    --card-hover: #161e30;
+    --border: #374151;
+    --border-hover: #4b5563;
+    --text: #e5e7eb;
+    --text-muted: #9ca3af;
+    --accent: #60a5fa;
+    --accent-hover: #3b82f6;
+    --success: #4ade80;
+    --warning: #fbbf24;
+    --danger: #f87171;
+    --muted-bg: #1f2937;
+    --code-bg: #0b1120;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-         background: #f5f5f7; color: #1d1d1f; line-height: 1.5; }
-  .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
-  header { background: #1d1d1f; color: #fff; padding: 20px; margin-bottom: 20px; }
-  header h1 { font-size: 24px; font-weight: 600; }
-  header p { opacity: 0.8; font-size: 14px; margin-top: 4px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-          gap: 20px; margin-bottom: 20px; }
-  .card { background: #fff; border: 1px solid #d2d2d7; border-radius: 12px;
-          padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
-  .card h2 { font-size: 18px; margin-bottom: 16px; color: #1d1d1f; }
-  .card h3 { font-size: 16px; margin: 16px 0 8px; color: #1d1d1f; }
+         background: var(--bg); color: var(--text); line-height: 1.5; }
+  .container { max-width: 1000px; margin: 0 auto; padding: 24px; }
+  header { padding: 0 0 28px; border-bottom: 1px solid var(--border); margin-bottom: 24px; }
+  header h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.5px; }
+  header p { color: var(--text-muted); font-size: 14px; margin-top: 6px; }
   .status-indicator { display: inline-block; width: 8px; height: 8px;
-                      border-radius: 50%; margin-right: 8px; vertical-align: middle; }
-  .status-ok { background: #34c759; }
-  .status-warn { background: #ff9500; }
-  .status-error { background: #ff3b30; }
-  .status-unknown { background: #8e8e93; }
-  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid #e5e5ea;
-           font-size: 14px; }
-  th { background: #f5f5f7; font-weight: 600; color: #1d1d1f; }
-  tr:hover { background: #f5f5f7; }
-  .btn { background: #007aff; color: #fff; border: none; border-radius: 8px;
-         padding: 8px 16px; font-size: 14px; cursor: pointer; margin-right: 8px; }
-  .btn:hover { background: #0062cc; }
-  .btn:disabled { background: #8e8e93; cursor: not-allowed; }
-  .btn-secondary { background: #8e8e93; }
-  .btn-secondary:hover { background: #737376; }
-  .btn-danger { background: #ff3b30; }
-  .btn-danger:hover { background: #d70018; }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 12px;
-           font-size: 12px; background: #e5e5ea; color: #1d1d1f; }
-  .badge-ok { background: #e5e5ea; color: #1d1d1f; }
-  .badge-verified { background: #34c759; color: #fff; }
-  .badge-pending { background: #ff9500; color: #fff; }
-  .badge-unsupported { background: #ff3b30; color: #fff; }
-  .muted { color: #8e8e93; font-size: 13px; }
-  .loopback-badge { background: #007aff; color: #fff; font-size: 12px;
-                    padding: 2px 8px; border-radius: 12px; margin-left: 8px; }
-  .empty-state { text-align: center; padding: 40px; color: #8e8e93; }
-  .empty-state p { margin-top: 8px; }
-  .refresh-btn { float: right; background: #8e8e93; color: #fff; border: none;
-                 border-radius: 8px; padding: 6px 12px; font-size: 13px;
-                 cursor: pointer; }
-  .refresh-btn:hover { background: #737376; }
-  pre { background: #f5f5f7; padding: 12px; border-radius: 8px;
-        font-size: 12px; overflow-x: auto; margin-top: 8px; }
-  .section-title { font-size: 16px; font-weight: 600; margin: 20px 0 12px;
-                   color: #1d1d1f; display: flex; align-items: center; }
+                      border-radius: 50%; margin-right: 8px; vertical-align: middle; flex-shrink: 0; }
+  .status-ok { background: var(--success); box-shadow: 0 0 0 4px rgba(74, 222, 128, 0.2); }
+  .status-warn { background: var(--warning); box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.2); }
+  .status-error { background: var(--danger); box-shadow: 0 0 0 4px rgba(248, 113, 113, 0.2); }
+  .status-unknown { background: var(--text-muted); box-shadow: 0 0 0 4px rgba(156, 163, 175, 0.2); }
+  .loopback-badge { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px;
+                    background: var(--muted-bg); border: 1px solid var(--border);
+                    color: var(--accent); font-size: 11px; font-weight: 600;
+                    padding: 2px 8px; border-radius: 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+          gap: 16px; margin-bottom: 24px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+          padding: 20px; transition: border-color 0.2s, box-shadow 0.2s; }
+  .card:hover { border-color: var(--border-hover); box-shadow: 0 8px 24px -4px rgba(0,0,0,0.35); }
+  .card h2 { font-size: 17px; font-weight: 700; margin-bottom: 8px; color: var(--text); letter-spacing: -0.3px; }
+  .card h3 { font-size: 14px; font-weight: 600; margin: 14px 0 6px; color: var(--text); }
+  .card p { font-size: 13.5px; color: var(--text-muted); line-height: 1.6; }
+  .muted { color: var(--text-muted); font-size: 12.5px; }
+  .section-title { font-size: 12px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase;
+                   color: var(--text-muted); margin: 18px 0 8px; display: flex; align-items: center; gap: 8px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); color: var(--text); }
+  th { font-weight: 700; color: var(--text-muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; }
+  tr:hover { background: rgba(255,255,255,0.03); }
+  .btn { display: inline-flex; align-items: center; gap: 6px; background: var(--accent); color: #07142c;
+         border: none; border-radius: 8px; padding: 7px 14px; font-size: 13px; font-weight: 700;
+         cursor: pointer; transition: background 0.15s, transform 0.05s; }
+  .btn:hover { background: var(--accent-hover); }
+  .btn:active { transform: translateY(0.5px); }
+  .btn:disabled { background: #475569; color: #94a3b8; cursor: not-allowed; }
+  .btn-secondary { background: transparent; color: var(--text); border: 1px solid var(--border);
+                   border-radius: 8px; padding: 7px 14px; font-size: 13px; font-weight: 600;
+                   cursor: pointer; transition: all 0.15s; }
+  .btn-secondary:hover { border-color: var(--border-hover); background: var(--muted-bg); }
+  .btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-outline { background: transparent; color: var(--accent); border: 1px solid var(--accent);
+                 border-radius: 8px; padding: 7px 14px; font-size: 13px; font-weight: 700;
+                 cursor: pointer; transition: all 0.15s; }
+  .btn-outline:hover { background: var(--accent); color: #07142c; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px;
+           font-size: 11px; font-weight: 700; letter-spacing: 0.3px; border: 1px solid transparent; }
+  .badge-ok { background: rgba(74, 222, 128, 0.12); color: var(--success); border-color: rgba(74, 222, 128, 0.35); }
+  .badge-verified { background: rgba(74, 222, 128, 0.12); color: var(--success); border-color: rgba(74, 222, 128, 0.35); }
+  .badge-pending { background: rgba(251, 191, 36, 0.12); color: var(--warning); border-color: rgba(251, 191, 36, 0.35); }
+  .badge-unsupported { background: rgba(248, 113, 113, 0.12); color: var(--danger); border-color: rgba(248, 113, 113, 0.35); }
+  label { display: block; font-size: 12px; font-weight: 700; color: var(--text); margin-bottom: 4px; letter-spacing: 0.3px; }
+  select, input { width: 100%; background: var(--muted-bg); border: 1px solid var(--border);
+                  color: var(--text); border-radius: 8px; padding: 8px 12px; font-size: 13px;
+                  appearance: none; transition: border-color 0.15s, box-shadow 0.15s; }
+  select:focus, input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.15); }
+  select option { background: var(--card); color: var(--text); }
+  select[multiple], select[size] { height: auto; }
+  .result-panel { background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px;
+                  padding: 14px; margin-top: 12px; font-size: 12.5px; color: var(--text); }
+  .result-panel p { margin: 6px 0; }
+  .result-panel pre { background: transparent; padding: 0; margin: 8px 0 0; font-size: 11.5px;
+                      color: var(--text-muted); overflow-x: auto; border: none; white-space: pre-wrap; word-break: break-all; }
+  .result-panel pre code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .empty-state { text-align: center; padding: 52px 24px; color: var(--text-muted); }
+  .empty-state p { margin-top: 12px; font-size: 13px; }
+  .refresh-btn { background: transparent; color: var(--text-muted); border: 1px solid var(--border);
+                 border-radius: 8px; padding: 6px 12px; font-size: 12px; cursor: pointer; transition: all 0.15s; }
+  .refresh-btn:hover { border-color: var(--border-hover); color: var(--text); background: var(--muted-bg); }
+  pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px;
+        padding: 12px; font-size: 11.5px; overflow-x: auto; margin-top: 8px; color: var(--text-muted); }
+  .section-title { font-size: 13px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase;
+                   color: var(--text-muted); margin: 20px 0 10px; display: flex; align-items: center; }
+  .field-row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+  .switch-field { flex: 1 1 150px; min-width: 150px; display: flex; flex-direction: column; gap: 4px; }
+  .action-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 </style>
 </head>
 <body>
@@ -267,7 +311,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   <p>Local-first model connection, routing and orchestration</p>
   <span id="posture-indicator" class="status-indicator status-unknown"></span>
   <span id="loopback-indicator">Checking posture...</span>
-  <span class="loopback-badge">Local assets only</span>
+  <span class="loopback-badge">Loopback only</span>
 </header>
 
 <div class="container">
@@ -312,10 +356,41 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
       <h2>Add API Key</h2>
       <form id="key-form" onsubmit="addKey(event)">
         <label for="key-input">New key (min 8 chars):</label>
-        <input id="key-input" type="password" placeholder="Enter new API key" style="width:100%;padding:6px;border:1px solid #d2d2d7;border-radius:6px;margin:4px 0;" />
+        <input id="key-input" type="password" placeholder="Enter new API key" />
         <button type="submit" class="btn" style="margin-top:8px;">Save Key</button>
         <p id="key-status" class="muted" style="margin-top:8px;"></p>
       </form>
+    </div>
+
+    <div class="card">
+      <h2>Switch Preview / Approve</h2>
+      <p class="muted" style="margin-bottom:10px;">Preview a configuration switch before applying it. Nothing is written until you approve.</p>
+      <div class="field-row">
+        <label class="switch-field">
+          Provider
+          <select id="switch-provider">
+            <option value="">Select provider</option>
+          </select>
+        </label>
+        <label class="switch-field">
+          Model
+          <select id="switch-model">
+            <option value="">Select model</option>
+          </select>
+        </label>
+        <label class="switch-field">
+          Platform
+          <select id="switch-platform">
+            <option value="">Select platform</option>
+          </select>
+        </label>
+      </div>
+      <div class="action-row">
+        <button class="btn" onclick="previewSwitch()">Preview</button>
+        <button class="btn btn-secondary" id="switch-approve" onclick="approveSwitch()" disabled>Approve</button>
+        <button class="btn btn-secondary" onclick="loadSwitchCard()">Refresh</button>
+      </div>
+      <div id="switch-result"></div>
     </div>
 
     <div class="card">
@@ -531,12 +606,172 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     }
   }
 
+  /* ---------- Switch preview / approve ---------- */
+
+  async function postJSON(path, body) {
+    try {
+      const response = await fetch(`${API_BASE}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        cache: 'no-store',
+      });
+      let json;
+      try { json = await response.json(); } catch { json = {}; }
+      if (!response.ok) {
+        return { error: json.error || `HTTP ${response.status}` };
+      }
+      return json;
+    } catch (error) {
+      console.error('switch request failed:', error);
+      return null;
+    }
+  }
+
+  function escSwitch(text) {
+    if (text == null) return '';
+    return String(text)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function badgeFor(outcome) {
+    const o = String(outcome || '').toLowerCase();
+    if (o === 'success') return 'badge-verified';
+    if (o === 'refused') return 'badge-unsupported';
+    if (o === 'failed') return 'badge-unsupported';
+    if (o === 'pending') return 'badge-pending';
+    return 'badge-ok';
+  }
+
+  function renderSwitchResult(result) {
+    // Everything inserted via innerHTML passes through escSwitch() (HTML entity escaping)
+    // first, so untrusted strings can never execute as markup.
+    const out = result.outcome || {};
+    const oOutcome = String(out.outcome || 'unknown');
+    const oPhase = String(out.phase || '');
+    const oMessage = String(out.message || '');
+    let html = `<p><strong>Outcome:</strong> <span class="badge ${badgeFor(oOutcome)}">${escSwitch(oOutcome)}</span></p>`;
+    if (oPhase) html += `<p><strong>Phase:</strong> ${escSwitch(oPhase)}</p>`;
+    if (oMessage) html += `<p><strong>Message:</strong> ${escSwitch(oMessage)}</p>`;
+    ['pre_validation', 'post_validation'].forEach((label) => {
+      const v = result[label];
+      if (v) {
+        const passed = v.passed ?? v.result ?? v;
+        html += `<p><strong>${label.replace(/_/g, ' ').toUpperCase()}:</strong> ${escSwitch(String(passed))}</p>`;
+      }
+    });
+    if (result.plan) {
+      html += `<p><strong>Plan:</strong></p><pre class="switch-assessment">${escSwitch(JSON.stringify(result.plan, null, 2))}</pre>`;
+    }
+    if (result.assessment) {
+      html += `<p><strong>Assessment:</strong></p><pre class="switch-assessment">${escSwitch(JSON.stringify(result.assessment, null, 2))}</pre>`;
+    }
+    document.getElementById('switch-result').innerHTML =
+      `<div class="result-panel">${html}</div>`;
+  }
+
+  async function loadSwitchCard() {
+    const resultArea = document.getElementById('switch-result');
+    resultArea.innerHTML = '';
+    document.getElementById('switch-approve').disabled = true;
+    try {
+      const [providers, models, platforms] = await Promise.all([
+        fetchJSON(`${API_BASE}/api/providers`),
+        fetchJSON(`${API_BASE}/api/models`),
+        fetchJSON(`${API_BASE}/api/platforms`),
+      ]);
+      const provSel = document.getElementById('switch-provider');
+      const modSel = document.getElementById('switch-model');
+      const platSel = document.getElementById('switch-platform');
+      provSel.innerHTML = '<option value="">Select provider</option>' +
+        ((providers || []).map((p) => `<option value="${escSwitch(String(p.provider_id))}">${escSwitch(String(p.display_name || p.provider_id))}</option>`).join(''));
+      platSel.innerHTML = '<option value="">Select platform</option>' +
+        ((platforms || []).map((p) => `<option value="${escSwitch(String(p.platform_id))}">${escSwitch(String(p.display_name || p.platform_id))}</option>`).join(''));
+      const allModels = Array.isArray(models) ? models : (models && models.data) || [];
+      provSel.onchange = () => {
+        modSel.innerHTML = '<option value="">Select model</option>';
+        const pid = provSel.value;
+        if (!pid) return;
+        const filtered = allModels.filter((m) => m && String(m.owned_by) === pid);
+        modSel.innerHTML += filtered.map((m) => `<option value="${escSwitch(String(m.id))}">${escSwitch(String(m.display_name || m.id))}</option>`).join('');
+      };
+    } catch (error) {
+      resultArea.innerHTML = `<p class="empty-state">Unable to load switch options: ${escSwitch(error.message)}</p>`;
+    }
+  }
+
+  async function previewSwitch() {
+    const provider = document.getElementById('switch-provider').value;
+    const model = document.getElementById('switch-model').value;
+    const platform = document.getElementById('switch-platform').value;
+    const resultArea = document.getElementById('switch-result');
+    if (!provider || !model || !platform) {
+      resultArea.innerHTML = '<p class="empty-state">Please select a provider, model and platform.</p>';
+      document.getElementById('switch-approve').disabled = true;
+      return;
+    }
+    const url = `${API_BASE}/api/switch/preview?provider=${encodeURIComponent(provider)}&model=${encodeURIComponent(model)}&platform=${encodeURIComponent(platform)}`;
+    let result;
+    try {
+      result = await fetchJSON(url);
+    } catch (error) {
+      result = null;
+    }
+    document.getElementById('switch-approve').disabled = true;
+    if (!result) {
+      resultArea.innerHTML = '<p class="empty-state">Preview failed. Is the local API server running?</p>';
+      return;
+    }
+    if (result.error) {
+      resultArea.innerHTML = `<p class="empty-state">${escSwitch(result.error)}</p>`;
+      return;
+    }
+    renderSwitchResult(result);
+    if (result.outcome && String(result.outcome.outcome || '').toLowerCase() === 'success') {
+      document.getElementById('switch-approve').disabled = false;
+    }
+  }
+
+  async function approveSwitch() {
+    const provider = document.getElementById('switch-provider').value;
+    const model = document.getElementById('switch-model').value;
+    const platform = document.getElementById('switch-platform').value;
+    const btn = document.getElementById('switch-approve');
+    const resultArea = document.getElementById('switch-result');
+    btn.disabled = true;
+    btn.textContent = 'Applying...';
+    let result;
+    try {
+      result = await postJSON(`${API_BASE}/api/switch/approve`, {
+        provider, model, platform,
+      });
+    } catch (error) {
+      result = null;
+    }
+    btn.textContent = 'Approve';
+    if (!result) {
+      resultArea.innerHTML = '<p class="empty-state">Apply failed. Is the local API server running?</p>';
+      btn.disabled = false;
+      return;
+    }
+    if (result.error) {
+      resultArea.innerHTML = `<p class="empty-state">${escSwitch(result.error)}</p>`;
+      btn.disabled = false;
+      return;
+    }
+    renderSwitchResult(result);
+    const ok = result.outcome && String(result.outcome.outcome || '').toLowerCase() === 'success';
+    btn.disabled = ok; // applied successfully; otherwise allow retry
+  }
+
   // Initialize
   refreshStatus();
   loadProviders();
   loadPlatforms();
   loadModels();
   loadResources();
+  loadSwitchCard();
   loadApiCard();
 
   // Auto-refresh every 30 seconds
@@ -546,6 +781,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     loadPlatforms();
     loadModels();
     loadResources();
+    loadSwitchCard();
   }, 30000);
 </script>
 </body>
