@@ -25,10 +25,10 @@ services:
       - MODELBRIDGE_CONFIG_DIR=/app/config
       - MODELBRIDGE_DATA_DIR=/app/data
       - MODELBRIDGE_CACHE_DIR=/app/cache
-      - MODELBRIDGE_HOST=0.0.0.0
+      - MODELBRIDGE_HOST=127.0.0.1
       - MODELBRIDGE_PORT=8765
       - MODELBRIDGE_DASHBOARD_PORT=8766
-      - MODELBRIDGE_ALLOW_REMOTE=1
+      - MODELBRIDGE_ALLOW_REMOTE=0
       - PYTHONUNBUFFERED=1
       - PYTHONDONTWRITEBYTECODE=1
       # Works when the optional ollama profile is enabled.

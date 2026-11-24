@@ -23,6 +23,8 @@ this build is absent from the command list (see ``docs/ROADMAP.md``).
 
 from __future__ import annotations
 
+import json
+import os
 import platform as platform_module
 import sys
 import threading
@@ -41,6 +43,14 @@ from modelbridge.api.server import DEFAULT_HOST as API_DEFAULT_HOST
 from modelbridge.api.server import DEFAULT_PORT as API_DEFAULT_PORT
 from modelbridge.api.server import LocalAPIServer
 from modelbridge.config.paths import resolve_paths
+from modelbridge.core.registry import create_platform_registry, create_provider_registry
+from modelbridge.logging.diagnostics import DiagnosticsExporter
+from modelbridge.logging.audit import AuditExtension
+from modelbridge.observability.debug_tracer import (
+    DEBUG_ACTIONS,
+    DEBUG_PIPELINE,
+    is_debug_enabled,
+)
 from modelbridge.contracts import (
     compatibility_v1,
     model_v1,
@@ -178,6 +188,18 @@ def _version_callback(value: bool) -> None:
         raise typer.Exit()
 
 
+def _diag_callback(value: bool) -> None:
+    if value:
+        _print_diagnostics()
+        raise typer.Exit()
+
+
+def _debug_callback(value: bool) -> None:
+    if value:
+        os.environ["MODELBRIDGE_DEBUG_ACTIONS"] = "1"
+        os.environ["MODELBRIDGE_DEBUG_PIPELINE"] = "1"
+
+
 @app.callback()
 def root(
     version: bool = typer.Option(
@@ -186,6 +208,20 @@ def root(
         callback=_version_callback,
         is_eager=True,
         help="Show the version and exit.",
+    ),
+    debug: bool = typer.Option(
+        False,
+        "--debug",
+        callback=_debug_callback,
+        is_eager=True,
+        help="Enable content-free debug tracing (MODELBRIDGE_DEBUG_ACTIONS=1 MODELBRIDGE_DEBUG_PIPELINE=1).",
+    ),
+    diag: bool = typer.Option(
+        False,
+        "--diag",
+        callback=_diag_callback,
+        is_eager=True,
+        help="Print content-free diagnostics JSON and exit.",
     ),
 ) -> None:
     """ModelBridge: connect and switch models across supported development platforms."""
@@ -1689,6 +1725,24 @@ def _human_size(size_bytes: int | None) -> str:
 def main() -> None:
     """Console-script entry point (``modelbridge`` and ``python -m modelbridge``)."""
     app()
+
+
+def _print_diagnostics() -> None:
+    """Print content-free diagnostics JSON and exit (--diag flag)."""
+    paths = resolve_paths()
+    audit_extension = AuditExtension(log_path=str(paths.audit_log_path))
+    exporter = DiagnosticsExporter(
+        audit_extension,
+        log_dir=paths.audit_log_path.parent,
+    )
+    document = exporter.export().to_dict()
+    document["adapter_info"] = {
+        "providers": len(create_provider_registry()),
+        "platforms": len(create_platform_registry()),
+    }
+    document["debug_actions"] = bool(DEBUG_ACTIONS)
+    document["debug_pipeline"] = bool(DEBUG_PIPELINE)
+    print(json.dumps(document, default=str, indent=2))
 
 
 if __name__ == "__main__":

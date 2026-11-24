@@ -58,6 +58,33 @@ class RegistryError(ModelBridgeError):
     """Base class for adapter registry failures."""
 
 
+class ConnectorError(ModelBridgeError):
+    """Base class for connector/integration failures.
+
+    Raised for exceptional conditions only (transport failure, protocol
+    error, credential rejection).  Expected outcomes such as a failed
+    health check are returned as contract data rather than raised.
+    """
+
+
+class ConnectorUnreachableError(ConnectorError):
+    """The connector endpoint could not be reached."""
+
+
+class ConnectorRetryableError(ConnectorError):
+    """A connector failure that may succeed if retried (transient network, rate limit, timeout).
+
+    Callers should treat this as retryable with backoff.
+    """
+
+
+class ConnectorPermanentError(ConnectorError):
+    """A connector failure that will not succeed without changes (bad credentials, 404, misconfig).
+
+    Retrying will not help; the caller must act on the error.
+    """
+
+
 class DuplicateAdapterError(RegistryError):
     """An adapter with the same identifier is already registered."""
 

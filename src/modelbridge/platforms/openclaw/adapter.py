@@ -677,7 +677,10 @@ class OpenClawAdapter:
                 VerificationCheck(
                     name="config.parse",
                     passed=False,
-                    detail=redact_text(str(exc))[:_DETAIL_LIMIT],
+                    detail=redact_text(
+                        f"the configuration at {config_path.name} cannot be parsed "
+                        f"({exc.reason})"
+                    )[:_DETAIL_LIMIT],
                 )
             )
             return VerificationResult(
@@ -762,6 +765,13 @@ class OpenClawAdapter:
         backup_path = Path(backup.backup_path)
         source_path = Path(backup.source_path)
 
+        declared_source = Path(backup.source_path)
+        if declared_source != self._config_path:
+            raise ContractError(
+                f"OpenClaw backup {backup.backup_id} was taken for "
+                f"{declared_source}; this adapter manages {self._config_path}"
+            )
+
         def failure(message: str, *, user_action_required: bool = False) -> OperationResult:
             return OperationResult(
                 operation_type=OperationType.CONFIGURATION_ROLLBACK,
@@ -777,10 +787,10 @@ class OpenClawAdapter:
         try:
             data = backup_path.read_bytes()
         except OSError as exc:
-            return failure(
-                redact_text(f"backup file {backup_path} could not be read: {exc}"),
-                user_action_required=True,
-            )
+            raise ContractError(
+                f"OpenClaw backup {backup.backup_id} at {backup_path} could not "
+                f"be read: {exc}"
+            ) from exc
         actual_sha = sha256_hex(data)
         if actual_sha != backup.sha256:
             return failure(
@@ -790,6 +800,7 @@ class OpenClawAdapter:
             )
         try:
             atomic_write_bytes(source_path, data)
+            self._state_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             return failure(
                 redact_text(f"restoring {source_path} failed: {exc}"),

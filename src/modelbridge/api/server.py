@@ -42,6 +42,79 @@ _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _MAX_REQUEST_BYTES = 1024 * 1024
 """Bounded request body: a local control API never needs multi-megabyte JSON."""
 
+# Estimated per-1K-token USD planning rates for common providers.
+# Actual provider pricing may differ; these are planning estimates only.
+_TOKEN_PRICING: dict[str, float] = {
+    "gpt-4o": 0.005,
+    "gpt-4o-mini": 0.00015,
+    "gpt-3.5-turbo": 0.0005,
+    "claude-3-opus": 0.015,
+    "claude-3-sonnet": 0.003,
+    "claude-3-haiku": 0.00025,
+    "default": 0.002,
+}
+
+
+class MetricTracker:
+    """Thread-safe in-memory metrics tracker for the local API.
+
+    Records request counts, errors, token usage and last-activity timestamps.
+    Content-free: never stores prompt or completion text.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.start_time = datetime.now(UTC)
+        self.requests: dict[str, int] = {}
+        self.errors: dict[str, int] = {}
+        self.models_used: dict[str, dict[str, Any]] = {}
+
+    def record_request(self, endpoint: str, success: bool = True) -> None:
+        with self._lock:
+            self.requests[endpoint] = self.requests.get(endpoint, 0) + 1
+            if not success:
+                self.errors[endpoint] = self.errors.get(endpoint, 0) + 1
+
+    def record_tokens(
+        self, model: str, prompt_tokens: int, completion_tokens: int
+    ) -> None:
+        with self._lock:
+            entry = self.models_used.setdefault(
+                model,
+                {
+                    "requests": 0,
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "total_tokens": 0,
+                },
+            )
+            entry["requests"] += 1
+            entry["prompt_tokens"] += prompt_tokens
+            entry["completion_tokens"] += completion_tokens
+            entry["total_tokens"] += prompt_tokens + completion_tokens
+
+    def snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            total_requests = sum(self.requests.values())
+            total_errors = sum(self.errors.values())
+            total_prompt = sum(e["prompt_tokens"] for e in self.models_used.values())
+            total_completion = sum(
+                e["completion_tokens"] for e in self.models_used.values()
+            )
+            return {
+                "uptime_seconds": (datetime.now(UTC) - self.start_time).total_seconds(),
+                "total_requests": total_requests,
+                "total_errors": total_errors,
+                "error_rate": (total_errors / total_requests) if total_requests else 0.0,
+                "requests_by_endpoint": dict(self.requests),
+                "tokens": {
+                    "prompt_tokens": total_prompt,
+                    "completion_tokens": total_completion,
+                    "total_tokens": total_prompt + total_completion,
+                },
+                "models_used": dict(self.models_used),
+            }
+
 
 class ModelListResponse(BaseModel):
     """OpenAI-compatible /v1/models response."""
@@ -120,6 +193,7 @@ class LocalAPIServer:
         paths = resolve_paths()
         self.audit_path = audit_path or paths.audit_log_path
         self.audit_extension = AuditExtension(log_path=str(self.audit_path))
+        self._metrics = MetricTracker()
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self._is_running = False
@@ -287,6 +361,55 @@ class LocalAPIServer:
         }
         return document
 
+    def _record_request(self, endpoint: str, success: bool = True) -> None:
+        """Record a request outcome for analytics (content-free)."""
+        self._metrics.record_request(endpoint, success)
+
+    def analytics_metrics(self) -> dict[str, Any]:
+        """Return real-time metrics for the analytics dashboard (content-free)."""
+        return {"metrics": self._metrics.snapshot()}
+
+    def analytics_cost(self) -> dict[str, Any]:
+        """Return estimated cost breakdown based on accumulated token usage.
+
+        Costs are planning estimates using _TOKEN_PRICING rates per 1K tokens.
+        Actual provider pricing may differ.
+        """
+        snapshot = self._metrics.snapshot()
+        tokens = snapshot["tokens"]
+        models = snapshot["models_used"]
+
+        per_model: list[dict[str, Any]] = []
+        total_estimated_usd = 0.0
+
+        for model_id, entry in models.items():
+            rate = _TOKEN_PRICING.get(model_id, _TOKEN_PRICING["default"])
+            estimated_usd = (entry["total_tokens"] / 1000.0) * rate
+            total_estimated_usd += estimated_usd
+            per_model.append(
+                {
+                    "model": model_id,
+                    "requests": entry["requests"],
+                    "prompt_tokens": entry["prompt_tokens"],
+                    "completion_tokens": entry["completion_tokens"],
+                    "total_tokens": entry["total_tokens"],
+                    "rate_per_1k_usd": rate,
+                    "estimated_usd": round(estimated_usd, 6),
+                }
+            )
+
+        per_model.sort(key=lambda m: m["estimated_usd"], reverse=True)
+        return {
+            "estimated_total_usd": round(total_estimated_usd, 6),
+            "tokens": tokens,
+            "default_pricing_per_1k": {
+                "prompt": _TOKEN_PRICING["default"],
+                "completion": _TOKEN_PRICING["default"],
+            },
+            "by_model": per_model,
+            "note": "Planning estimates only; actual provider pricing may differ.",
+        }
+
     def audit_summary(self) -> dict[str, Any]:
         """Return aggregate audit counts without exposing record details."""
         summary = self.diagnostics().get("audit_summary", {})
@@ -363,6 +486,9 @@ class LocalAPIServer:
                 "has_max_tokens": request.max_tokens is not None,
             },
         )
+
+        prompt_tokens = sum(len(m.content or "") for m in request.messages)
+        self._metrics.record_tokens(request.model, prompt_tokens, 0)
 
         return ChatCompletionResponse(
             id=f"cm-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}",
@@ -483,12 +609,16 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         api = self.server.api
         if path == "/api/status":
+            api._record_request("/api/status")
             self._send_json(HTTPStatus.OK, api.get_status())
         elif path == "/api/providers":
+            api._record_request("/api/providers")
             self._send_json(HTTPStatus.OK, api.provider_cards())
         elif path == "/api/platforms":
+            api._record_request("/api/platforms")
             self._send_json(HTTPStatus.OK, api.platform_cards())
         elif path in ("/api/models", "/v1/models"):
+            api._record_request(path)
             payload = (
                 api.stored_models()
                 if path == "/api/models"
@@ -496,8 +626,10 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             )
             self._send_json(HTTPStatus.OK, payload)
         elif path == "/api/diagnostics":
+            api._record_request("/api/diagnostics")
             self._send_json(HTTPStatus.OK, api.diagnostics())
         elif path == "/api/add-key":
+            api._record_request("/api/add-key")
             content_length = self.headers.get("Content-Length")
             if content_length:
                 raw = self.rfile.read(int(content_length)).decode("utf-8")
@@ -527,7 +659,14 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "missing body"})
         elif path == "/api/audit":
             self._send_json(HTTPStatus.OK, api.audit_summary())
+        elif path == "/api/analytics/metrics":
+            api._record_request("/api/analytics/metrics")
+            self._send_json(HTTPStatus.OK, api.analytics_metrics())
+        elif path == "/api/analytics/cost":
+            api._record_request("/api/analytics/cost")
+            self._send_json(HTTPStatus.OK, api.analytics_cost())
         elif path in ("/health", "/healthz"):
+            api._record_request("/health")
             self._send_json(HTTPStatus.OK, {"status": "ok"})
         elif path == "/":
             self._send_json(
@@ -545,6 +684,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
         if path != "/v1/chat/completions":
+            self.server.api._record_request(path, success=False)
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found", "path": path})
             return
         try:
@@ -579,6 +719,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 {"error": {"message": str(exc), "type": "internal_error"}},
             )
             return
+        self.server.api._record_request("/v1/chat/completions")
         self._send_json(HTTPStatus.OK, response.model_dump(mode="json"))
 
     def _send_cors_headers(self) -> None:

@@ -407,6 +407,20 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
       <p class="muted">Loading API information...</p>
     </div>
   </div>
+
+  <div class="card">
+    <h2>Analytics</h2>
+    <div id="analytics-content">
+      <p class="muted">Loading metrics...</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Estimated Cost</h2>
+    <div id="cost-content">
+      <p class="muted">Loading cost breakdown...</p>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -572,6 +586,67 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
          <code>/v1/chat/completions</code>. Configuration switches remain CLI
          transactions: <strong>modelbridge switch ...</strong> previews, asks for
          approval, backs up and rolls back exactly like the command line.</p>
+    `;
+  }
+
+  async function loadAnalytics() {
+    const envelope = await fetchJSON('/api/analytics/metrics');
+    if (!envelope) {
+      document.getElementById('analytics-content').innerHTML =
+        '<p class="muted">Analytics unavailable.</p>';
+      return;
+    }
+    const metrics = envelope?.metrics || {};
+    const tokens = metrics.tokens || {};
+    const modelsUsed = metrics.models_used || {};
+    const modelRows = Object.entries(modelsUsed).map(([model, m]) => `
+      <tr>
+        <td><strong>${esc(model)}</strong></td>
+        <td>${esc(m.requests ?? 0)}</td>
+        <td>${esc(m.prompt_tokens ?? 0)}</td>
+        <td>${esc(m.completion_tokens ?? 0)}</td>
+        <td>${esc(m.total_tokens ?? 0)}</td>
+      </tr>
+    `).join('');
+    document.getElementById('analytics-content').innerHTML = `
+      <p><strong>Total requests:</strong> ${esc(metrics.total_requests ?? 0)}</p>
+      <p><strong>Successful:</strong> ${esc((metrics.total_requests ?? 0) - (metrics.total_errors ?? 0))}</p>
+      <p><strong>Failures:</strong> ${esc(metrics.total_errors ?? 0)}</p>
+      <p><strong>Total tokens:</strong> ${esc(tokens.total ?? 0)}
+         (prompt: ${esc(tokens.prompt ?? 0)}, completion: ${esc(tokens.completion ?? 0)})</p>
+      <div style="margin-top:12px;">
+        <table><thead><tr><th>Model</th><th>Requests</th><th>Prompt Tokens</th><th>Completion Tokens</th><th>Total Tokens</th></tr></thead>
+        <tbody>${modelRows || '<tr><td colspan="5" class="empty-state">No model usage yet.</td></tr>'}</tbody></table>
+      </div>
+      <p class="muted">Request and token counts are content-free; prompts and completions are never logged.</p>
+    `;
+  }
+
+  async function loadCostEstimation() {
+    const cost = await fetchJSON('/api/analytics/cost');
+    if (!cost) {
+      document.getElementById('cost-content').innerHTML =
+        '<p class="muted">Cost estimation unavailable.</p>';
+      return;
+    }
+    const byModel = cost.by_model || [];
+    const modelRows = byModel.map((m) => `
+      <tr>
+        <td><strong>${esc(m.model)}</strong></td>
+        <td>${esc(m.requests ?? 0)}</td>
+        <td>${esc(m.total_tokens ?? 0)}</td>
+        <td>$${Number(m.estimated_usd ?? 0).toFixed(4)}</td>
+        <td><span class="muted">${esc(m.pricing_basis || 'estimate')}</span></td>
+      </tr>
+    `).join('');
+    document.getElementById('cost-content').innerHTML = `
+      <p><strong>Estimated total:</strong> $${Number(cost.estimated_total_usd ?? 0).toFixed(4)} USD</p>
+      <p><strong>Pricing basis:</strong> ${esc(String(cost.default_pricing_per_1k?.prompt ?? 'N/A'))} prompt / ${esc(String(cost.default_pricing_per_1k?.completion ?? 'N/A'))} completion per 1K tokens (default)</p>
+      <div style="margin-top:12px;">
+        <table><thead><tr><th>Model</th><th>Requests</th><th>Tokens</th><th>Estimated Cost</th><th>Basis</th></tr></thead>
+        <tbody>${modelRows || '<tr><td colspan="5" class="empty-state">No cost data yet.</td></tr>'}</tbody></table>
+      </div>
+      <p class="muted">${esc(cost.note || 'Planning estimates only; actual provider pricing may differ.')}</p>
     `;
   }
 
@@ -773,6 +848,8 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   loadResources();
   loadSwitchCard();
   loadApiCard();
+  loadAnalytics();
+  loadCostEstimation();
 
   // Auto-refresh every 30 seconds
   setInterval(() => {
@@ -782,6 +859,8 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     loadModels();
     loadResources();
     loadSwitchCard();
+    loadAnalytics();
+    loadCostEstimation();
   }, 30000);
 </script>
 </body>
