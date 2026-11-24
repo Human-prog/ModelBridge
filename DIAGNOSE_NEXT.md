@@ -44,6 +44,6 @@ If that returns {"status":"ok"}, apply nginx Option 1 auth config:
   sudo nginx -t && sudo systemctl restart nginx
 NGEOF
 
-Then access via: curl -H "X-Api-Key: <YOUR_API_KEY>" http://<server-ip>:8080/api/status
+Then access via: curl -H "X-Api-Key: ${MODELBRIDGE_API_KEY}" http://<server-ip>:8080/api/status
 
 If health still fails after diagnostics, the read-only filesystem may be immutable. In that case, keep /var/lib/modelbridge as the data dir and run: chmod 777 /var/lib/modelbridge.

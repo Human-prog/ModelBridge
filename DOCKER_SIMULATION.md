@@ -24,7 +24,7 @@ Dashboard (verified via Docker):
 
 With nginx auth (Option 1 — not yet applied to this container,
 available at /etc/nginx/sites-available/modelbridge on server):
-  curl -H "X-Api-Key: <YOUR_API_KEY>" -s http://<host>:8080/api/status
+  curl -H "X-Api-Key: ${MODELBRIDGE_API_KEY}" -s http://<host>:8080/api/status
   → returns 401 without key (fail-closed)
   → returns 200 with correct key
 
