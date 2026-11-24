@@ -11,15 +11,16 @@ capabilities, or integrations imports from a single source of truth.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any, Self
 from uuid import uuid4
 
-from modelbridge.permissions import Scope
 from pydantic import BaseModel, ConfigDict, Field
 
+from modelbridge.permissions import Scope
 
-class ConnectorType(str, Enum):
+
+class ConnectorType(StrEnum):
     """Coarse classification of how a connector reaches an external service."""
 
     REST = "rest"  # REST/JSON API connector
@@ -30,7 +31,7 @@ class ConnectorType(str, Enum):
     PLUGIN = "plugin"  # Dynamically loaded plugin connector
 
 
-class CapabilityState(str, Enum):
+class CapabilityState(StrEnum):
     """Verification state of a claimed capability."""
 
     SUPPORTED = "supported"  # Verified end-to-end
@@ -39,7 +40,7 @@ class CapabilityState(str, Enum):
     UNSUPPORTED = "unsupported"  # Explicitly not supported
 
 
-class AuthScheme(str, Enum):
+class AuthScheme(StrEnum):
     """Authentication schemes supported by connectors."""
 
     NONE = "none"  # No authentication required (loopback only)
@@ -242,12 +243,12 @@ class ConnectorCallResult(BaseModel):
 
 
 __all__ = [
-    "ConnectorType",
-    "CapabilityState",
     "AuthScheme",
+    "CapabilityState",
+    "ConnectorCallResult",
     "ConnectorCapability",
     "ConnectorDescriptor",
-    "ConnectorManifest",
     "ConnectorHealth",
-    "ConnectorCallResult",
+    "ConnectorManifest",
+    "ConnectorType",
 ]

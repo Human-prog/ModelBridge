@@ -21,7 +21,6 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
 
 from modelbridge.contracts.connector_v1 import (
     AuthScheme,
@@ -67,7 +66,7 @@ class RESTConnector(ConnectorAdapter):
         timeout: float = 10.0,
         headers: dict[str, str] | None = None,
     ) -> None:
-        self._connector_id = connector_id
+        self.connector_id = connector_id
         self._base_url = base_url.rstrip("/")
         parsed = urllib.parse.urlparse(self._base_url)
         if parsed.scheme not in ("http", "https"):
@@ -75,10 +74,8 @@ class RESTConnector(ConnectorAdapter):
                 f"REST connector base_url must use http or https scheme, got: {parsed.scheme!r}"
             )
         if not parsed.netloc:
-            raise ValueError(
-                f"REST connector base_url must include a host, got: {base_url!r}"
-            )
-        self._display_name = display_name or connector_id
+            raise ValueError(f"REST connector base_url must include a host, got: {base_url!r}")
+        self.display_name = display_name or connector_id
         self._auth_scheme = auth_scheme
         self._credential_ref = credential_ref
         self._capabilities = list(capabilities or [])
@@ -86,19 +83,11 @@ class RESTConnector(ConnectorAdapter):
         self._headers = dict(headers or {})
         self._descriptor: ConnectorDescriptor | None = None
 
-    @property
-    def connector_id(self) -> str:
-        return self._connector_id
-
-    @property
-    def display_name(self) -> str:
-        return self._display_name
-
     def discover(self) -> ConnectorDescriptor:
         if self._descriptor is None:
             self._descriptor = ConnectorDescriptor(
-                id=self._connector_id,
-                name=self._display_name,
+                id=self.connector_id,
+                name=self.display_name,
                 type=self.connector_type,
                 version="1.0.0",
                 state=CapabilityState.UNKNOWN,
@@ -115,21 +104,19 @@ class RESTConnector(ConnectorAdapter):
 
         start = time.perf_counter()
         try:
-            req = urllib.request.Request(
-                self._base_url, method="GET", headers=self._headers
-            )
-            with urllib.request.urlopen(req, timeout=min(self._timeout, 5.0)) as resp:  # nosec: base_url scheme validated as http/https at construction
+            req = urllib.request.Request(self._base_url, method="GET", headers=self._headers)  # noqa: S310
+            with urllib.request.urlopen(req, timeout=min(self._timeout, 5.0)) as resp:  # noqa: S310
                 latency_ms = (time.perf_counter() - start) * 1000
                 return ConnectorHealth(
-                    connector_id=self._connector_id,
+                    connector_id=self.connector_id,
                     reachable=True,
                     latency_ms=latency_ms,
                     message=f"REST endpoint reachable (HTTP {resp.status})",
                 )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             latency_ms = (time.perf_counter() - start) * 1000
             return ConnectorHealth(
-                connector_id=self._connector_id,
+                connector_id=self.connector_id,
                 reachable=False,
                 latency_ms=latency_ms,
                 message=f"REST endpoint unreachable: {exc}",
@@ -155,9 +142,7 @@ class RESTConnector(ConnectorAdapter):
         path = str(params.get("path", cap.metadata.get("path", "/")))
         url = self._base_url + path
 
-        query_params = {
-            k: v for k, v in params.items() if k not in self._RESERVED_PARAMS
-        }
+        query_params = {k: v for k, v in params.items() if k not in self._RESERVED_PARAMS}
         if query_params:
             url += "?" + urlencode(query_params)
 
@@ -172,10 +157,8 @@ class RESTConnector(ConnectorAdapter):
             req_headers["Content-Type"] = "application/json"
 
         try:
-            req = urllib.request.Request(
-                url, data=body, method=method, headers=req_headers
-            )
-            with urllib.request.urlopen(req, timeout=self._timeout) as resp:  # nosec: base_url scheme validated as http/https at construction
+            req = urllib.request.Request(url, data=body, method=method, headers=req_headers)  # noqa: S310
+            with urllib.request.urlopen(req, timeout=self._timeout) as resp:  # noqa: S310
                 raw = resp.read()
                 latency_ms = (time.perf_counter() - start) * 1000
                 try:
@@ -196,7 +179,7 @@ class RESTConnector(ConnectorAdapter):
                 error=f"HTTP {exc.code}: {exc.reason}",
                 latency_ms=latency_ms,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             latency_ms = (time.perf_counter() - start) * 1000
             return ConnectorCallResult(
                 capability_id=capability_id,

@@ -79,9 +79,7 @@ class BaseConnector(ConnectorAdapter):
                 auth_scheme=self._auth_scheme,
                 capabilities=list(self._capabilities),
                 state=(
-                    CapabilityState.SUPPORTED
-                    if self._capabilities
-                    else CapabilityState.PARTIAL
+                    CapabilityState.SUPPORTED if self._capabilities else CapabilityState.PARTIAL
                 ),
             )
         return self._descriptor
@@ -91,9 +89,7 @@ class BaseConnector(ConnectorAdapter):
         return ConnectorHealth(
             connector_id=self.connector_id,
             reachable=True,
-            message=(
-                "BaseConnector health check not overridden; assuming reachable."
-            ),
+            message=("BaseConnector health check not overridden; assuming reachable."),
         )
 
     def list_capabilities(self) -> list[ConnectorCapability]:
@@ -101,9 +97,7 @@ class BaseConnector(ConnectorAdapter):
 
     def invoke(self, capability_id: str, params: dict[str, object]) -> ConnectorCallResult:
         """Default invoke: raises NotImplementedError.  Subclasses must override."""
-        raise NotImplementedError(
-            f"Connector {self.connector_id!r} does not implement invoke"
-        )
+        raise NotImplementedError(f"Connector {self.connector_id!r} does not implement invoke")
 
     def shutdown(self) -> None:
         """Release resources (default: no-op)."""

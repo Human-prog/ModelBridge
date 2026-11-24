@@ -7,7 +7,12 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from modelbridge.contracts.connector_v1 import AuthScheme, ConnectorType
+from modelbridge.contracts.connector_v1 import (
+    AuthScheme,
+    CapabilityState,
+    ConnectorCapability,
+    ConnectorType,
+)
 from modelbridge.integration.rest_connector import RESTConnector
 
 
@@ -34,13 +39,15 @@ class _TestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def log_message(self, format: str, *args: object) -> None:  # noqa: ARG002
+    def log_message(self, format: str, *args: object) -> None:
         """Suppress request logging."""
 
 
 class TestRESTConnector(unittest.TestCase):
     server: HTTPServer
     port: int
+
+    _thread: threading.Thread
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -63,20 +70,20 @@ class TestRESTConnector(unittest.TestCase):
             base_url=self.base_url(),
             display_name="Test REST",
         )
-        self.assertEqual(conn.connector_id, "test-rest")
-        self.assertEqual(conn.display_name, "Test REST")
-        self.assertEqual(conn.connector_type, ConnectorType.REST)
-        self.assertEqual(conn.discover().auth_scheme, AuthScheme.NONE.value)
+        assert conn.connector_id == "test-rest"
+        assert conn.display_name == "Test REST"
+        assert conn.connector_type == ConnectorType.REST
+        assert conn.discover().auth_scheme == AuthScheme.NONE.value
 
     def test_health_check_reachable(self) -> None:
         conn = RESTConnector(connector_id="test-rest", base_url=self.base_url())
         health = conn.health_check()
-        self.assertTrue(health.reachable)
-        self.assertIn("reachable", health.message)
+        assert health.reachable
+        assert "reachable" in health.message
 
     def test_list_capabilities_empty_by_default(self) -> None:
         conn = RESTConnector(connector_id="test-rest", base_url=self.base_url())
-        self.assertEqual(conn.list_capabilities(), [])
+        assert conn.list_capabilities() == []
 
     def test_invoke_get(self) -> None:
         cap = self._make_cap("rest.GET./items", "GET", "/items")
@@ -86,10 +93,10 @@ class TestRESTConnector(unittest.TestCase):
             capabilities=[cap],
         )
         result = conn.invoke(cap.id, {})
-        self.assertTrue(result.ok)
-        self.assertEqual(result.result["status"], 200)
-        self.assertEqual(result.result["body"]["method"], "GET")
-        self.assertEqual(result.result["body"]["path"], "/items")
+        assert result.ok
+        assert result.result["status"] == 200
+        assert result.result["body"]["method"] == "GET"
+        assert result.result["body"]["path"] == "/items"
 
     def test_invoke_post_with_json(self) -> None:
         cap = self._make_cap("rest.POST./items", "POST", "/items")
@@ -102,10 +109,10 @@ class TestRESTConnector(unittest.TestCase):
             cap.id,
             {"json": {"name": "widget", "qty": 3}},
         )
-        self.assertTrue(result.ok)
-        self.assertEqual(result.result["status"], 201)
-        self.assertEqual(result.result["body"]["body"]["name"], "widget")
-        self.assertEqual(result.result["body"]["body"]["qty"], 3)
+        assert result.ok
+        assert result.result["status"] == 201
+        assert result.result["body"]["body"]["name"] == "widget"
+        assert result.result["body"]["body"]["qty"] == 3
 
     def test_invoke_with_query_params(self) -> None:
         cap = self._make_cap("rest.GET./search", "GET", "/search")
@@ -118,26 +125,25 @@ class TestRESTConnector(unittest.TestCase):
             cap.id,
             {"q": "hello", "limit": 10},
         )
-        self.assertTrue(result.ok)
-        self.assertIn("q=hello", result.result["body"]["path"])
-        self.assertIn("limit=10", result.result["body"]["path"])
+        assert result.ok
+        assert "q=hello" in result.result["body"]["path"]
+        assert "limit=10" in result.result["body"]["path"]
 
     def test_invoke_unknown_capability(self) -> None:
         conn = RESTConnector(connector_id="test-rest", base_url=self.base_url())
         result = conn.invoke("rest.GET./unknown", {})
-        self.assertFalse(result.ok)
-        self.assertIn("Unknown capability", result.error)
+        assert not result.ok
+        assert result.error is not None
+        assert "Unknown capability" in result.error
 
     def test_health_check_unreachable(self) -> None:
         conn = RESTConnector(connector_id="dead", base_url="http://127.0.0.1:1")
         health = conn.health_check()
-        self.assertFalse(health.reachable)
-        self.assertIn("unreachable", health.message)
+        assert not health.reachable
+        assert "unreachable" in health.message
 
     @staticmethod
-    def _make_cap(interface: str, method: str, path: str):
-        from modelbridge.contracts.connector_v1 import ConnectorCapability, CapabilityState
-
+    def _make_cap(interface: str, method: str, path: str) -> ConnectorCapability:
         return ConnectorCapability.create(
             name=f"REST {method} {path}",
             interface=interface,

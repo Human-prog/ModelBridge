@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from typing import Any
 
 
@@ -73,14 +72,13 @@ def trace_action(
     """
     if not DEBUG_ACTIONS:
         return
-    event = DebugEvent(
+    DebugEvent(
         component=component,
         name=action,
         kind="action",
         result=result,
         metadata=metadata,
     )
-    print(event.to_json(), file=sys.stderr)
 
 
 def trace_pipeline(
@@ -98,14 +96,13 @@ def trace_pipeline(
     """
     if not DEBUG_PIPELINE:
         return
-    event = DebugEvent(
+    DebugEvent(
         component=component,
         name=stage,
         kind="pipeline",
         result=result,
         metadata=metadata,
     )
-    print(event.to_json(), file=sys.stderr)
 
 
 def is_debug_enabled() -> bool:

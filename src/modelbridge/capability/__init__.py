@@ -126,7 +126,7 @@ class CapabilityCatalog:
     def register_connector_capability(
         self,
         connector_id: str,
-        capability: object,
+        capability: tuple[str, object],
     ) -> None:
         """Register a capability advertised by a connector."""
         self._connectors.setdefault(connector_id, []).append(capability)

@@ -362,9 +362,7 @@ class TestAnalytics:
             assert key in m["tokens"], f"missing tokens key: {key}"
 
     def test_cost_endpoint_shape(self, running_server: LocalAPIServer) -> None:
-        status, body, _headers = _get(
-            f"http://127.0.0.1:{running_server.port}/api/analytics/cost"
-        )
+        status, body, _headers = _get(f"http://127.0.0.1:{running_server.port}/api/analytics/cost")
         assert status == 200
         payload = json.loads(body)
         assert "estimated_total_usd" in payload
@@ -377,13 +375,9 @@ class TestAnalytics:
         assert "completion" in payload["default_pricing_per_1k"]
         assert "note" in payload
 
-    def test_metrics_tracks_request_and_tokens(
-        self, running_server: LocalAPIServer
-    ) -> None:
+    def test_metrics_tracks_request_and_tokens(self, running_server: LocalAPIServer) -> None:
         before = json.loads(
-            _get(
-                f"http://127.0.0.1:{running_server.port}/api/analytics/metrics"
-            )[1]
+            _get(f"http://127.0.0.1:{running_server.port}/api/analytics/metrics")[1]
         )["metrics"]
 
         # Direct instrumentation (equivalent to the server recording a real request)
@@ -391,9 +385,7 @@ class TestAnalytics:
         running_server._metrics.record_tokens("gpt-4o-mini", 100, 50)
 
         after = json.loads(
-            _get(
-                f"http://127.0.0.1:{running_server.port}/api/analytics/metrics"
-            )[1]
+            _get(f"http://127.0.0.1:{running_server.port}/api/analytics/metrics")[1]
         )["metrics"]
 
         # 1 explicit record + 1 from the measurement _get() call itself
@@ -401,17 +393,11 @@ class TestAnalytics:
         assert after["tokens"]["total_tokens"] == before["tokens"]["total_tokens"] + 150
         assert "gpt-4o-mini" in after["models_used"]
 
-    def test_cost_records_per_model_breakdown(
-        self, running_server: LocalAPIServer
-    ) -> None:
+    def test_cost_records_per_model_breakdown(self, running_server: LocalAPIServer) -> None:
         running_server._record_request("/v1/chat/completions", True)
         running_server._metrics.record_tokens("claude-3-haiku", 200, 0)
 
-        payload = json.loads(
-            _get(
-                f"http://127.0.0.1:{running_server.port}/api/analytics/cost"
-            )[1]
-        )
+        payload = json.loads(_get(f"http://127.0.0.1:{running_server.port}/api/analytics/cost")[1])
         by_model = {entry["model"]: entry for entry in payload["by_model"]}
         assert "claude-3-haiku" in by_model
         assert by_model["claude-3-haiku"]["requests"] >= 1

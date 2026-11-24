@@ -11,7 +11,7 @@ its capabilities are always locally verified.
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Any, cast
 
 from modelbridge.capability import catalog
 from modelbridge.contracts.connector_v1 import (
@@ -150,7 +150,7 @@ class NativeConnector(ConnectorAdapter):
                 result=result,
                 latency_ms=latency_ms,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             latency_ms = (time.perf_counter() - start) * 1000
             return ConnectorCallResult(
                 capability_id=capability_id,
@@ -166,7 +166,7 @@ class NativeConnector(ConnectorAdapter):
 
     def _invoke_permission_check(self, params: dict[str, object]) -> dict[str, Any]:
         action = str(params.get("action", ""))
-        scopes = {Scope(s) for s in params.get("scopes", [])}
+        scopes = {Scope(str(s)) for s in cast(list[object], params.get("scopes", []))}
         caller = str(params.get("caller", "sdk"))
         request = AuthorizationRequest(action=action, scopes=scopes, caller=caller)
         decision = self._auth.check_authorization(request)
@@ -182,11 +182,11 @@ class NativeConnector(ConnectorAdapter):
     def _invoke_connector_list(self, params: dict[str, object]) -> dict[str, Any]:
         entries = [dict(self.discover())]
         if self._registry is not None:
-            try:
+            import contextlib
+
+            with contextlib.suppress(Exception):
                 for conn in list(self._registry.all()):
                     entries.append(dict(conn.discover()))
-            except Exception:  # noqa: BLE001
-                pass
         return {"connectors": entries}
 
     def _invoke_capability_search(self, params: dict[str, object]) -> dict[str, Any]:

@@ -17,14 +17,14 @@ from typing import Any
 
 from modelbridge.contracts.connector_v1 import (
     AuthScheme,
+    CapabilityState,
     ConnectorCallResult,
     ConnectorCapability,
     ConnectorDescriptor,
     ConnectorHealth,
     ConnectorType,
-    CapabilityState,
 )
-from modelbridge.core.errors import ConnectorError, ConnectorUnreachableError
+from modelbridge.core.errors import ConnectorError
 from modelbridge.integration.connectors import ConnectorAdapter
 
 
@@ -105,7 +105,7 @@ class MCPClientConnector(ConnectorAdapter):
                 reachable=True,
                 message="MCP server is reachable",
             )
-        except Exception as exc:  # noqa: BLE001 - health never raises
+        except Exception as exc:
             return ConnectorHealth(
                 connector_id=self.connector_id,
                 reachable=False,
@@ -134,7 +134,7 @@ class MCPClientConnector(ConnectorAdapter):
                 error=f"Unknown capability interface: {capability_id}",
             )
 
-        tool_name = capability_id[len("mcp.tool."):]
+        tool_name = capability_id[len("mcp.tool.") :]
         start = time.perf_counter()
         try:
             result = self._send_request("tools/call", {"name": tool_name, "arguments": params})
@@ -145,7 +145,7 @@ class MCPClientConnector(ConnectorAdapter):
                 result=result,
                 latency_ms=latency_ms,
             )
-        except Exception as exc:  # noqa: BLE001 - convert to result data
+        except Exception as exc:
             latency_ms = (time.perf_counter() - start) * 1000
             return ConnectorCallResult(
                 capability_id=capability_id,
@@ -169,7 +169,7 @@ class MCPClientConnector(ConnectorAdapter):
     def _start(self) -> None:
         if self._proc is not None and self._proc.poll() is None:
             return
-        self._proc = subprocess.Popen(
+        self._proc = subprocess.Popen(  # noqa: S603
             self._command,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

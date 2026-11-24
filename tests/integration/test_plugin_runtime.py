@@ -5,6 +5,9 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 from modelbridge.contracts.connector_v1 import ConnectorType
 from modelbridge.integration.connectors import ConnectorRegistry
@@ -22,27 +25,27 @@ class _DummyAdapter:
     display_name = "Dummy Plugin"
     connector_type = ConnectorType.PLUGIN
 
-    def discover(self):
+    def discover(self) -> dict[str, Any]:
         return {
             "id": self.connector_id,
             "name": self.display_name,
             "type": self.connector_type.value,
         }
 
-    def health_check(self):
+    def health_check(self) -> dict[str, Any]:
         return {
             "connector_id": self.connector_id,
             "reachable": True,
             "message": "dummy ok",
         }
 
-    def list_capabilities(self):
+    def list_capabilities(self) -> list[Any]:
         return []
 
-    def invoke(self, capability_id, params):
+    def invoke(self, capability_id: str, params: dict[str, object]) -> dict[str, Any]:
         return {"capability_id": capability_id, "ok": False, "error": "not implemented"}
 
-    def shutdown(self):
+    def shutdown(self) -> None:
         pass
 
 
@@ -52,7 +55,7 @@ class TestPluginRuntime(unittest.TestCase):
         self.runtime = PluginRuntime(registry=self.registry)
 
     def test_load_plugin_from_file(self) -> None:
-        plugin_code = '''
+        plugin_code = """
 from modelbridge.integration.connectors import ConnectorAdapter
 from modelbridge.contracts.connector_v1 import ConnectorType
 
@@ -76,21 +79,21 @@ class MyPluginAdapter(ConnectorAdapter):
 
     def shutdown(self):
         pass
-'''
+"""
         with tempfile.TemporaryDirectory() as tmpdir:
             plugin_path = Path(tmpdir) / "my_plugin.py"
             plugin_path.write_text(plugin_code)
             registered = self.runtime.load_plugin(str(plugin_path))
 
-        self.assertIn("my-plugin", registered)
-        self.assertIn("plugin_my_plugin", self.runtime.list_plugins())
+        assert "my-plugin" in registered
+        assert "plugin_my_plugin" in self.runtime.list_plugins()
         # The registry should now contain the plugin connector
         connector = self.registry.get("my-plugin")
-        self.assertIsNotNone(connector)
-        self.assertEqual(connector.connector_id, "my-plugin")
+        assert connector is not None
+        assert connector.connector_id == "my-plugin"
 
     def test_load_plugin_module_not_found(self) -> None:
-        with self.assertRaises(PluginLoadError):
+        with pytest.raises(PluginLoadError):
             self.runtime.load_plugin_module("nonexistent_plugin_module_xyz")
 
     def test_load_plugin_no_adapters(self) -> None:
@@ -98,11 +101,11 @@ class MyPluginAdapter(ConnectorAdapter):
         with tempfile.TemporaryDirectory() as tmpdir:
             plugin_path = Path(tmpdir) / "no_adapter.py"
             plugin_path.write_text(plugin_code)
-            with self.assertRaises(PluginLoadError):
+            with pytest.raises(PluginLoadError):
                 self.runtime.load_plugin(str(plugin_path))
 
     def test_unload_plugin(self) -> None:
-        plugin_code = '''
+        plugin_code = """
 from modelbridge.integration.connectors import ConnectorAdapter
 from modelbridge.contracts.connector_v1 import ConnectorType
 
@@ -126,17 +129,17 @@ class UnloadableAdapter(ConnectorAdapter):
 
     def shutdown(self):
         pass
-'''
+"""
         with tempfile.TemporaryDirectory() as tmpdir:
             plugin_path = Path(tmpdir) / "unloadable.py"
             plugin_path.write_text(plugin_code)
             self.runtime.load_plugin(str(plugin_path))
 
-        self.assertTrue(self.runtime.unload_plugin("unloadable-plugin"))
-        self.assertFalse(self.runtime.unload_plugin("unloadable-plugin"))  # already gone
+        assert self.runtime.unload_plugin("unloadable-plugin")
+        assert not self.runtime.unload_plugin("unloadable-plugin")  # already gone
 
     def test_list_plugins(self) -> None:
-        self.assertEqual(self.runtime.list_plugins(), [])
+        assert self.runtime.list_plugins() == []
 
     def test_shutdown_all(self) -> None:
         # Should not raise even with no plugins loaded
@@ -149,7 +152,7 @@ class TestPluginAdapterInstantiationError(unittest.TestCase):
         self.runtime = PluginRuntime(registry=self.registry)
 
     def test_bad_adapter_constructor_raises(self) -> None:
-        plugin_code = '''
+        plugin_code = """
 from modelbridge.integration.connectors import ConnectorAdapter
 from modelbridge.contracts.connector_v1 import ConnectorType
 
@@ -176,12 +179,11 @@ class BadAdapter(ConnectorAdapter):
 
     def shutdown(self):
         pass
-'''
+"""
         with tempfile.TemporaryDirectory() as tmpdir:
             plugin_path = Path(tmpdir) / "bad_adapter.py"
             plugin_path.write_text(plugin_code)
-            with self.assertRaises(PluginAdapterError):
-                import tempfile as _tf  # noqa: F841
+            with pytest.raises(PluginAdapterError):
                 self.runtime.load_plugin(str(plugin_path))
 
 

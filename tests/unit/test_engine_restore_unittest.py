@@ -139,63 +139,63 @@ class TestRestoreSuccess(BaseRestoreTest):
         rig = make_restore_rig(self.tmp_path)
         outcome = run_restore(rig, provider_id="ollama", model_id="qwen2.5-coder:7b")
         result = outcome.result
-        self.assertIs(result.outcome, OperationOutcome.SUCCESS, result.message)
-        self.assertIs(result.phase_reached, OperationPhase.COMPLETE)
-        self.assertIs(result.operation_type, OperationType.CONFIGURATION_ROLLBACK)
-        self.assertEqual(result.provider_id, "ollama")
-        self.assertEqual(result.model_id, "qwen2.5-coder:7b")
-        self.assertEqual(result.platform_id, PLATFORM_ID)
-        self.assertIn("matches its recorded SHA-256", result.message)
-        self.assertEqual(rig.config_path.read_bytes(), _BACKUP)
-        self.assertIn("restore_backup", rig.platform.calls)
+        assert result.outcome is OperationOutcome.SUCCESS, result.message
+        assert result.phase_reached is OperationPhase.COMPLETE
+        assert result.operation_type is OperationType.CONFIGURATION_ROLLBACK
+        assert result.provider_id == "ollama"
+        assert result.model_id == "qwen2.5-coder:7b"
+        assert result.platform_id == PLATFORM_ID
+        assert "matches its recorded SHA-256" in result.message
+        assert rig.config_path.read_bytes() == _BACKUP
+        assert "restore_backup" in rig.platform.calls
 
     def test_backs_up_the_replaced_state_first(self) -> None:
         rig = make_restore_rig(self.tmp_path)
         outcome = run_restore(rig)
-        self.assertEqual(len(outcome.pre_restore_backups), 1)
+        assert len(outcome.pre_restore_backups) == 1
         pre_backup = outcome.pre_restore_backups[0]
-        self.assertEqual(Path(pre_backup.backup_path).read_bytes(), _CURRENT)
-        self.assertEqual(pre_backup.source_path, str(rig.config_path))
-        self.assertEqual(pre_backup.sha256, sha256_hex(_CURRENT))
-        self.assertIs(outcome.result.backup, pre_backup)
-        self.assertIs(outcome.backup, rig.backup)
+        assert Path(pre_backup.backup_path).read_bytes() == _CURRENT
+        assert pre_backup.source_path == str(rig.config_path)
+        assert pre_backup.sha256 == sha256_hex(_CURRENT)
+        assert outcome.result.backup is pre_backup
+        assert outcome.backup is rig.backup
 
     def test_audit_records_the_restore(self) -> None:
         rig = make_restore_rig(self.tmp_path)
         outcome = run_restore(rig, provider_id="ollama", model_id="m")
         events = rig.audit.events()
-        self.assertEqual(len(events), 1)
+        assert len(events) == 1
         event = events[0]
-        self.assertIs(event.operation_type, OperationType.CONFIGURATION_ROLLBACK)
-        self.assertIs(event.outcome, OperationOutcome.SUCCESS)
-        self.assertIs(event.verification_depth, VerificationDepth.STATIC)
-        self.assertTrue(event.approved)
-        self.assertEqual(event.affected_paths, (str(rig.config_path),))
-        self.assertEqual(event.provider_id, "ollama")
-        self.assertEqual(event.operation_id, outcome.result.operation_id)
-        self.assertEqual(len(outcome.pre_restore_backups), 1)
+        assert event.operation_type is OperationType.CONFIGURATION_ROLLBACK
+        assert event.outcome is OperationOutcome.SUCCESS
+        assert event.verification_depth is VerificationDepth.STATIC
+        assert event.approved
+        assert event.affected_paths == (str(rig.config_path),)
+        assert event.provider_id == "ollama"
+        assert event.operation_id == outcome.result.operation_id
+        assert len(outcome.pre_restore_backups) == 1
         pre_backup = outcome.pre_restore_backups[0]
-        self.assertEqual(event.backup_id, pre_backup.backup_id)
-        self.assertEqual(event.backup_path, pre_backup.backup_path)
-        self.assertEqual(event.backup_sha256, sha256_hex(_CURRENT))
+        assert event.backup_id == pre_backup.backup_id
+        assert event.backup_path == pre_backup.backup_path
+        assert event.backup_sha256 == sha256_hex(_CURRENT)
 
     def test_missing_current_file_is_recreated_without_a_pre_backup(self) -> None:
         rig = make_restore_rig(self.tmp_path, current=None)
         outcome = run_restore(rig)
-        self.assertIs(outcome.result.outcome, OperationOutcome.SUCCESS)
-        self.assertEqual(rig.config_path.read_bytes(), _BACKUP)
-        self.assertEqual(outcome.pre_restore_backups, ())
-        self.assertIsNone(outcome.result.backup)
+        assert outcome.result.outcome is OperationOutcome.SUCCESS
+        assert rig.config_path.read_bytes() == _BACKUP
+        assert outcome.pre_restore_backups == ()
+        assert outcome.result.backup is None
 
     def test_already_identical_file_is_a_successful_noop(self) -> None:
         rig = make_restore_rig(self.tmp_path, current=_BACKUP)
         outcome = run_restore(rig)
         result = outcome.result
-        self.assertIs(result.outcome, OperationOutcome.SUCCESS)
-        self.assertIn("already matches", result.message)
-        self.assertNotIn("restore_backup", rig.platform.calls)
-        self.assertEqual(outcome.pre_restore_backups, ())
-        self.assertEqual(rig.config_path.read_bytes(), _BACKUP)
+        assert result.outcome is OperationOutcome.SUCCESS
+        assert "already matches" in result.message
+        assert "restore_backup" not in rig.platform.calls
+        assert outcome.pre_restore_backups == ()
+        assert rig.config_path.read_bytes() == _BACKUP
 
 
 class TestRestoreRefusals(BaseRestoreTest):
@@ -205,14 +205,14 @@ class TestRestoreRefusals(BaseRestoreTest):
         before = backup_directories(rig.paths)
         outcome = run_restore(rig)
         result = outcome.result
-        self.assertIs(result.outcome, OperationOutcome.FAILURE)
-        self.assertIs(result.phase_reached, OperationPhase.INSPECT)
-        self.assertIn("could not be read", result.message)
-        self.assertTrue(result.user_action_required)
-        self.assertEqual(rig.config_path.read_bytes(), _CURRENT)
-        self.assertNotIn("restore_backup", rig.platform.calls)
-        self.assertEqual(backup_directories(rig.paths), before)
-        self.assertEqual(len(rig.audit.events()), 1)
+        assert result.outcome is OperationOutcome.FAILURE
+        assert result.phase_reached is OperationPhase.INSPECT
+        assert "could not be read" in result.message
+        assert result.user_action_required
+        assert rig.config_path.read_bytes() == _CURRENT
+        assert "restore_backup" not in rig.platform.calls
+        assert backup_directories(rig.paths) == before
+        assert len(rig.audit.events()) == 1
 
     def test_corrupted_backup_fails_its_integrity_check_without_writes(self) -> None:
         rig = make_restore_rig(self.tmp_path)
@@ -220,26 +220,26 @@ class TestRestoreRefusals(BaseRestoreTest):
         before = backup_directories(rig.paths)
         outcome = run_restore(rig)
         result = outcome.result
-        self.assertIs(result.outcome, OperationOutcome.FAILURE)
-        self.assertIs(result.phase_reached, OperationPhase.INSPECT)
-        self.assertIn("integrity check", result.message)
-        self.assertTrue(result.user_action_required)
-        self.assertEqual(rig.config_path.read_bytes(), _CURRENT)
-        self.assertEqual(backup_directories(rig.paths), before)
+        assert result.outcome is OperationOutcome.FAILURE
+        assert result.phase_reached is OperationPhase.INSPECT
+        assert "integrity check" in result.message
+        assert result.user_action_required
+        assert rig.config_path.read_bytes() == _CURRENT
+        assert backup_directories(rig.paths) == before
 
     def test_declined_approval_writes_nothing(self) -> None:
         rig = make_restore_rig(self.tmp_path)
         before = backup_directories(rig.paths)
         outcome = run_restore(rig, approve=approve_no)
         result = outcome.result
-        self.assertIs(result.outcome, OperationOutcome.CANCELLED)
-        self.assertIs(result.phase_reached, OperationPhase.APPROVAL)
-        self.assertIn("not approved", result.message)
-        self.assertEqual(rig.config_path.read_bytes(), _CURRENT)
-        self.assertNotIn("restore_backup", rig.platform.calls)
-        self.assertEqual(backup_directories(rig.paths), before)
+        assert result.outcome is OperationOutcome.CANCELLED
+        assert result.phase_reached is OperationPhase.APPROVAL
+        assert "not approved" in result.message
+        assert rig.config_path.read_bytes() == _CURRENT
+        assert "restore_backup" not in rig.platform.calls
+        assert backup_directories(rig.paths) == before
         event = rig.audit.events()[0]
-        self.assertFalse(event.approved)
+        assert not event.approved
 
     def test_dry_run_previews_without_writing_or_approving(self) -> None:
         rig = make_restore_rig(self.tmp_path)
@@ -252,14 +252,14 @@ class TestRestoreRefusals(BaseRestoreTest):
         before = backup_directories(rig.paths)
         outcome = run_restore(rig, approve=approve, dry_run=True)
         result = outcome.result
-        self.assertIs(result.outcome, OperationOutcome.DRY_RUN)
-        self.assertIs(result.phase_reached, OperationPhase.PREVIEW)
-        self.assertIn("nothing was written", result.message)
-        self.assertEqual(approval_calls, [])
-        self.assertEqual(rig.config_path.read_bytes(), _CURRENT)
-        self.assertNotIn("restore_backup", rig.platform.calls)
-        self.assertEqual(backup_directories(rig.paths), before)
-        self.assertTrue(any("sha256" in item for item in result.diagnostics))
+        assert result.outcome is OperationOutcome.DRY_RUN
+        assert result.phase_reached is OperationPhase.PREVIEW
+        assert "nothing was written" in result.message
+        assert approval_calls == []
+        assert rig.config_path.read_bytes() == _CURRENT
+        assert "restore_backup" not in rig.platform.calls
+        assert backup_directories(rig.paths) == before
+        assert any("sha256" in item for item in result.diagnostics)
 
 
 class TestRestoreFailureRecovery(BaseRestoreTest):
@@ -270,12 +270,12 @@ class TestRestoreFailureRecovery(BaseRestoreTest):
         )
         outcome = run_restore(rig)
         result = outcome.result
-        self.assertIs(result.outcome, OperationOutcome.FAILURE)
-        self.assertIs(result.phase_reached, OperationPhase.APPLY)
-        self.assertIn("restore exploded", result.message)
-        self.assertTrue(result.rollback_attempted)
-        self.assertTrue(result.rollback_succeeded)
-        self.assertEqual(rig.config_path.read_bytes(), _CURRENT)
+        assert result.outcome is OperationOutcome.FAILURE
+        assert result.phase_reached is OperationPhase.APPLY
+        assert "restore exploded" in result.message
+        assert result.rollback_attempted
+        assert result.rollback_succeeded
+        assert rig.config_path.read_bytes() == _CURRENT
 
     def test_mismatched_restore_is_detected_and_rolled_back(self) -> None:
         def wrong_bytes(backup: BackupReference) -> OperationResult:
@@ -290,16 +290,14 @@ class TestRestoreFailureRecovery(BaseRestoreTest):
                 finished_at=now,
             )
 
-        rig = make_restore_rig(
-            self.tmp_path, platform_kwargs={"restore_behavior": wrong_bytes}
-        )
+        rig = make_restore_rig(self.tmp_path, platform_kwargs={"restore_behavior": wrong_bytes})
         outcome = run_restore(rig)
         result = outcome.result
-        self.assertIs(result.outcome, OperationOutcome.FAILURE)
-        self.assertIs(result.phase_reached, OperationPhase.VALIDATE)
-        self.assertIn("does not match the backup SHA-256", result.message)
-        self.assertTrue(result.rollback_succeeded)
-        self.assertEqual(rig.config_path.read_bytes(), _CURRENT)
+        assert result.outcome is OperationOutcome.FAILURE
+        assert result.phase_reached is OperationPhase.VALIDATE
+        assert "does not match the backup SHA-256" in result.message
+        assert result.rollback_succeeded
+        assert rig.config_path.read_bytes() == _CURRENT
 
     def test_failed_rollback_is_surfaced_with_backup_location(self) -> None:
         def sabotage(backup: BackupReference) -> OperationResult:
@@ -316,20 +314,18 @@ class TestRestoreFailureRecovery(BaseRestoreTest):
                 finished_at=now,
             )
 
-        rig = make_restore_rig(
-            self.tmp_path, platform_kwargs={"restore_behavior": sabotage}
-        )
+        rig = make_restore_rig(self.tmp_path, platform_kwargs={"restore_behavior": sabotage})
         outcome = run_restore(rig)
         result = outcome.result
-        self.assertIs(result.outcome, OperationOutcome.FAILURE)
-        self.assertTrue(result.rollback_attempted)
-        self.assertFalse(result.rollback_succeeded)
-        self.assertTrue(result.user_action_required)
-        self.assertIn("manual repair is required", result.message)
-        self.assertTrue(any(item.startswith("backup available:") for item in result.diagnostics))
+        assert result.outcome is OperationOutcome.FAILURE
+        assert result.rollback_attempted
+        assert not result.rollback_succeeded
+        assert result.user_action_required
+        assert "manual repair is required" in result.message
+        assert any(item.startswith("backup available:") for item in result.diagnostics)
         event = rig.audit.events()[0]
-        self.assertTrue(event.rollback_attempted)
-        self.assertFalse(event.rollback_succeeded)
+        assert event.rollback_attempted
+        assert not event.rollback_succeeded
 
 
 if __name__ == "__main__":

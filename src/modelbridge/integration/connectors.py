@@ -26,7 +26,6 @@ from __future__ import annotations
 from typing import Any, Protocol, runtime_checkable
 
 from modelbridge.contracts.connector_v1 import (
-    AuthScheme,
     ConnectorCallResult,
     ConnectorCapability,
     ConnectorDescriptor,
@@ -175,10 +174,7 @@ class ConnectorRegistry:
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize all connectors to a dict."""
-        return {
-            cid: descriptor.model_dump()
-            for cid, descriptor in self._descriptors.items()
-        }
+        return {cid: descriptor.model_dump() for cid, descriptor in self._descriptors.items()}
 
     # -- capability resolution ----------------------------------------------
 
@@ -210,19 +206,18 @@ class ConnectorRegistry:
 
     def shutdown_all(self) -> None:
         """Shut down all registered connectors."""
+        import contextlib
+
         for adapter in self._connectors.values():
-            try:
+            with contextlib.suppress(Exception):
                 adapter.shutdown()
-            except Exception:
-                # Best-effort shutdown; never raise during teardown.
-                pass
 
 
 __all__ = [
     "ConnectorAdapter",
-    "ConnectorRegistry",
     "ConnectorError",
     "ConnectorNotFoundError",
-    "DuplicateConnectorError",
+    "ConnectorRegistry",
     "ConnectorUnreachableError",
+    "DuplicateConnectorError",
 ]

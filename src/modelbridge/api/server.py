@@ -75,9 +75,7 @@ class MetricTracker:
             if not success:
                 self.errors[endpoint] = self.errors.get(endpoint, 0) + 1
 
-    def record_tokens(
-        self, model: str, prompt_tokens: int, completion_tokens: int
-    ) -> None:
+    def record_tokens(self, model: str, prompt_tokens: int, completion_tokens: int) -> None:
         with self._lock:
             entry = self.models_used.setdefault(
                 model,
@@ -98,9 +96,7 @@ class MetricTracker:
             total_requests = sum(self.requests.values())
             total_errors = sum(self.errors.values())
             total_prompt = sum(e["prompt_tokens"] for e in self.models_used.values())
-            total_completion = sum(
-                e["completion_tokens"] for e in self.models_used.values()
-            )
+            total_completion = sum(e["completion_tokens"] for e in self.models_used.values())
             return {
                 "uptime_seconds": (datetime.now(UTC) - self.start_time).total_seconds(),
                 "total_requests": total_requests,

@@ -678,8 +678,7 @@ class OpenClawAdapter:
                     name="config.parse",
                     passed=False,
                     detail=redact_text(
-                        f"the configuration at {config_path.name} cannot be parsed "
-                        f"({exc.reason})"
+                        f"the configuration at {config_path.name} cannot be parsed ({exc.reason})"
                     )[:_DETAIL_LIMIT],
                 )
             )
@@ -788,8 +787,7 @@ class OpenClawAdapter:
             data = backup_path.read_bytes()
         except OSError as exc:
             raise ContractError(
-                f"OpenClaw backup {backup.backup_id} at {backup_path} could not "
-                f"be read: {exc}"
+                f"OpenClaw backup {backup.backup_id} at {backup_path} could not be read: {exc}"
             ) from exc
         actual_sha = sha256_hex(data)
         if actual_sha != backup.sha256:

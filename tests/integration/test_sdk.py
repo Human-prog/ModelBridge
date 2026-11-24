@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import unittest
 
+import pytest
+
 from modelbridge.sdk import (
     AuthScheme,
     BaseConnector,
@@ -22,17 +24,17 @@ class _SampleConnector(BaseConnector):
     display_name = "Sample SDK Connector"
     connector_type = ConnectorType.PLUGIN
 
-    def discover(self):
+    def discover(self) -> ConnectorDescriptor:
         return self._descriptor or super().discover()
 
-    def health_check(self):
+    def health_check(self) -> ConnectorHealth:
         return ConnectorHealth(
             connector_id=self.connector_id,
             reachable=True,
             message="sample healthy",
         )
 
-    def list_capabilities(self):
+    def list_capabilities(self) -> list[ConnectorCapability]:
         return self._capabilities
 
     def invoke(self, capability_id: str, params: dict[str, object]) -> ConnectorCallResult:
@@ -45,14 +47,14 @@ class _SampleConnector(BaseConnector):
 
 class TestSDKExports(unittest.TestCase):
     def test_sdk_exports_present(self) -> None:
-        self.assertIsNotNone(AuthScheme)
-        self.assertIsNotNone(BaseConnector)
-        self.assertIsNotNone(CapabilityState)
-        self.assertIsNotNone(ConnectorCapability)
-        self.assertIsNotNone(ConnectorDescriptor)
-        self.assertIsNotNone(ConnectorHealth)
-        self.assertIsNotNone(ConnectorManifest)
-        self.assertIsNotNone(ConnectorType)
+        assert AuthScheme is not None
+        assert BaseConnector is not None
+        assert CapabilityState is not None
+        assert ConnectorCapability is not None
+        assert ConnectorDescriptor is not None
+        assert ConnectorHealth is not None
+        assert ConnectorManifest is not None
+        assert ConnectorType is not None
 
 
 class TestBaseConnector(unittest.TestCase):
@@ -60,9 +62,9 @@ class TestBaseConnector(unittest.TestCase):
         self.connector = _SampleConnector()
 
     def test_identity(self) -> None:
-        self.assertEqual(self.connector.connector_id, "sample-sdk")
-        self.assertEqual(self.connector.display_name, "Sample SDK Connector")
-        self.assertEqual(self.connector.connector_type, ConnectorType.PLUGIN)
+        assert self.connector.connector_id == "sample-sdk"
+        assert self.connector.display_name == "Sample SDK Connector"
+        assert self.connector.connector_type == ConnectorType.PLUGIN
 
     def test_add_capability(self) -> None:
         cap = self.connector.add_capability(
@@ -72,9 +74,9 @@ class TestBaseConnector(unittest.TestCase):
             state=CapabilityState.SUPPORTED,
             metadata={"category": "demo"},
         )
-        self.assertEqual(cap.name, "Echo")
-        self.assertEqual(cap.interface, "sample.echo")
-        self.assertEqual(cap.state, CapabilityState.SUPPORTED.value)
+        assert cap.name == "Echo"
+        assert cap.interface == "sample.echo"
+        assert cap.state == CapabilityState.SUPPORTED.value
 
     def test_discover_returns_descriptor(self) -> None:
         self.connector.add_capability(
@@ -83,14 +85,14 @@ class TestBaseConnector(unittest.TestCase):
             state=CapabilityState.SUPPORTED,
         )
         desc = self.connector.discover()
-        self.assertEqual(desc.id, "sample-sdk")
-        self.assertEqual(desc.name, "Sample SDK Connector")
-        self.assertEqual(len(desc.capabilities), 1)
+        assert desc.id == "sample-sdk"
+        assert desc.name == "Sample SDK Connector"
+        assert len(desc.capabilities) == 1
 
     def test_health_check(self) -> None:
         health = self.connector.health_check()
-        self.assertTrue(health.reachable)
-        self.assertEqual(health.message, "sample healthy")
+        assert health.reachable
+        assert health.message == "sample healthy"
 
     def test_list_capabilities(self) -> None:
         self.connector.add_capability(
@@ -99,13 +101,13 @@ class TestBaseConnector(unittest.TestCase):
             state=CapabilityState.SUPPORTED,
         )
         caps = self.connector.list_capabilities()
-        self.assertEqual(len(caps), 1)
-        self.assertEqual(caps[0].name, "Echo")
+        assert len(caps) == 1
+        assert caps[0].name == "Echo"
 
     def test_invoke(self) -> None:
         result = self.connector.invoke("sample.echo", {"msg": "hello"})
-        self.assertTrue(result.ok)
-        self.assertEqual(result.result["echo"], {"msg": "hello"})
+        assert result.ok
+        assert result.result["echo"] == {"msg": "hello"}
 
     def test_shutdown_noop(self) -> None:
         # Should not raise
@@ -118,19 +120,19 @@ class TestBaseConnectorDefaults(unittest.TestCase):
         conn.connector_id = "empty"
         conn.display_name = "Empty"
         desc = conn.discover()
-        self.assertEqual(desc.state, CapabilityState.PARTIAL.value)
-        self.assertEqual(desc.capabilities, [])
+        assert desc.state == CapabilityState.PARTIAL.value
+        assert desc.capabilities == []
 
     def test_default_health_check(self) -> None:
         conn = BaseConnector()
         conn.connector_id = "empty"
         health = conn.health_check()
-        self.assertTrue(health.reachable)
+        assert health.reachable
 
     def test_invoke_not_implemented(self) -> None:
         conn = BaseConnector()
         conn.connector_id = "empty"
-        with self.assertRaises(NotImplementedError):
+        with pytest.raises(NotImplementedError):
             conn.invoke("anything", {})
 
 

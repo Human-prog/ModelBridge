@@ -16,19 +16,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any, Self
 from uuid import uuid4
 
 from modelbridge.permissions import (
-    AuthorizationRequest,
     AuthorizationEngine,
+    AuthorizationRequest,
     Permission,
     Scope,
 )
 
 
-class GrantLevel(str, Enum):
+class GrantLevel(StrEnum):
     """Levels in the permission hierarchy."""
 
     WORKSPACE = "workspace"
@@ -68,12 +68,8 @@ class PermissionGrant:
     expires_at: str | None = None
     revoked: bool = False
     version: int = 1
-    created_at: str = field(
-        default_factory=lambda: datetime.now(UTC).isoformat()
-    )
-    updated_at: str = field(
-        default_factory=lambda: datetime.now(UTC).isoformat()
-    )
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+    updated_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     def is_active(self) -> bool:
         """Check whether the grant is currently active (not revoked, not expired)."""
@@ -368,6 +364,6 @@ class HierarchicalPermissionEngine:
 
 __all__ = [
     "GrantLevel",
-    "PermissionGrant",
     "HierarchicalPermissionEngine",
+    "PermissionGrant",
 ]

@@ -113,9 +113,7 @@ def make_rig(
     platform = FakePlatform(config_path, **platform_kwargs)
     provider = FakeProvider(**(provider_kwargs or {}))
     profile = make_fake_profile()
-    engine = ConfigurationTransactionEngine(
-        paths=paths, audit=audit_log if audit else None
-    )
+    engine = ConfigurationTransactionEngine(paths=paths, audit=audit_log if audit else None)
     return Rig(
         paths=paths,
         engine=engine,
@@ -154,15 +152,15 @@ class TestApprovalFlow(TestTransactionBase):
         rig.config_path.write_bytes(_ORIGINAL)
         outcome = run_switch(rig, approve=approve_no)
         result = outcome.result
-        self.assertEqual(result.outcome, OperationOutcome.CANCELLED)
-        self.assertEqual(result.phase_reached, OperationPhase.APPROVAL)
-        self.assertEqual(rig.config_path.read_bytes(), _ORIGINAL)
-        self.assertNotIn("apply_configuration", rig.platform.calls)
-        self.assertFalse(rig.paths.backup_dir.exists())
+        assert result.outcome == OperationOutcome.CANCELLED
+        assert result.phase_reached == OperationPhase.APPROVAL
+        assert rig.config_path.read_bytes() == _ORIGINAL
+        assert "apply_configuration" not in rig.platform.calls
+        assert not rig.paths.backup_dir.exists()
         events = rig.audit.events()
-        self.assertEqual(len(events), 1)
-        self.assertEqual(events[0].outcome, OperationOutcome.CANCELLED)
-        self.assertFalse(events[0].approved)
+        assert len(events) == 1
+        assert events[0].outcome == OperationOutcome.CANCELLED
+        assert not events[0].approved
 
     def test_approval_receives_the_full_preview_context(self) -> None:
         rig = make_rig(self.tmp_path)
@@ -178,13 +176,13 @@ class TestApprovalFlow(TestTransactionBase):
             return True
 
         outcome = run_switch(rig, approve=approve)
-        self.assertEqual(outcome.result.outcome, OperationOutcome.SUCCESS)
-        self.assertEqual(len(seen), 1)
+        assert outcome.result.outcome == OperationOutcome.SUCCESS
+        assert len(seen) == 1
         plan, validation, assessment = seen[0]
-        self.assertTrue(plan.modifies_files)
-        self.assertEqual(plan.affected_paths, (str(rig.config_path),))
-        self.assertTrue(validation.ok)
-        self.assertEqual(assessment.status, CompatibilityStatus.VERIFIED_COMPATIBLE)
+        assert plan.modifies_files
+        assert plan.affected_paths == (str(rig.config_path),)
+        assert validation.ok
+        assert assessment.status == CompatibilityStatus.VERIFIED_COMPATIBLE
 
 
 class TestDryRun(TestTransactionBase):
@@ -204,26 +202,26 @@ class TestDryRun(TestTransactionBase):
 
         outcome = run_switch(rig, approve=approve, dry_run=True)
         result = outcome.result
-        self.assertEqual(result.outcome, OperationOutcome.DRY_RUN)
-        self.assertEqual(result.phase_reached, OperationPhase.PREVIEW)
-        self.assertEqual(result.operation_type, OperationType.CONFIGURATION_PREVIEW)
-        self.assertIn("nothing was written", result.message)
-        self.assertEqual(approvals, [])
-        self.assertEqual(rig.config_path.read_bytes(), _ORIGINAL)
-        self.assertNotIn("apply_configuration", rig.platform.calls)
-        self.assertNotIn("verify_connection", rig.platform.calls)
-        self.assertFalse(rig.paths.backup_dir.exists())
-        self.assertTrue(any("fake platform change" in item for item in result.diagnostics))
+        assert result.outcome == OperationOutcome.DRY_RUN
+        assert result.phase_reached == OperationPhase.PREVIEW
+        assert result.operation_type == OperationType.CONFIGURATION_PREVIEW
+        assert "nothing was written" in result.message
+        assert approvals == []
+        assert rig.config_path.read_bytes() == _ORIGINAL
+        assert "apply_configuration" not in rig.platform.calls
+        assert "verify_connection" not in rig.platform.calls
+        assert not rig.paths.backup_dir.exists()
+        assert any("fake platform change" in item for item in result.diagnostics)
         events = rig.audit.events()
-        self.assertEqual(len(events), 1)
-        self.assertEqual(events[0].outcome, OperationOutcome.DRY_RUN)
-        self.assertIsNone(events[0].approved)
+        assert len(events) == 1
+        assert events[0].outcome == OperationOutcome.DRY_RUN
+        assert events[0].approved is None
 
     def test_noop_plan_reports_no_file_changes(self) -> None:
         rig = make_rig(self.tmp_path, plan_modifies=False)
         outcome = run_switch(rig, dry_run=True)
-        self.assertEqual(outcome.result.outcome, OperationOutcome.DRY_RUN)
-        self.assertIn("no file changes are required", outcome.result.message)
+        assert outcome.result.outcome == OperationOutcome.DRY_RUN
+        assert "no file changes are required" in outcome.result.message
 
 
 class TestInspectPhase(TestTransactionBase):
@@ -235,109 +233,101 @@ class TestInspectPhase(TestTransactionBase):
         )
         outcome = run_switch(rig)
         result = outcome.result
-        self.assertEqual(result.outcome, OperationOutcome.REFUSED)
-        self.assertEqual(result.phase_reached, OperationPhase.INSPECT)
-        self.assertTrue(result.user_action_required)
-        self.assertTrue(any("empty" in item for item in result.diagnostics))
-        self.assertEqual(rig.provider.calls, [])
+        assert result.outcome == OperationOutcome.REFUSED
+        assert result.phase_reached == OperationPhase.INSPECT
+        assert result.user_action_required
+        assert any("empty" in item for item in result.diagnostics)
+        assert rig.provider.calls == []
 
     def test_not_installed_is_refused_without_user_action(self) -> None:
         rig = make_rig(self.tmp_path, detect_status=DetectionStatus.NOT_INSTALLED)
         outcome = run_switch(rig)
-        self.assertEqual(outcome.result.outcome, OperationOutcome.REFUSED)
-        self.assertFalse(outcome.result.user_action_required)
+        assert outcome.result.outcome == OperationOutcome.REFUSED
+        assert not outcome.result.user_action_required
 
     def test_detection_exception_is_a_failure(self) -> None:
         rig = make_rig(self.tmp_path, detect_error=ContractError("detect exploded"))
         outcome = run_switch(rig)
-        self.assertEqual(outcome.result.outcome, OperationOutcome.FAILURE)
-        self.assertEqual(outcome.result.phase_reached, OperationPhase.INSPECT)
-        self.assertIn("detection failed", outcome.result.message)
+        assert outcome.result.outcome == OperationOutcome.FAILURE
+        assert outcome.result.phase_reached == OperationPhase.INSPECT
+        assert "detection failed" in outcome.result.message
 
     def test_unknown_model_is_a_failure(self) -> None:
         rig = make_rig(
             self.tmp_path,
-            provider_kwargs={
-                "describe_error": UnknownModelError(PROVIDER_ID, MODEL_ID)
-            },
+            provider_kwargs={"describe_error": UnknownModelError(PROVIDER_ID, MODEL_ID)},
         )
         outcome = run_switch(rig)
-        self.assertEqual(outcome.result.outcome, OperationOutcome.FAILURE)
-        self.assertEqual(outcome.result.phase_reached, OperationPhase.INSPECT)
-        self.assertIn("does not offer model", outcome.result.message)
+        assert outcome.result.outcome == OperationOutcome.FAILURE
+        assert outcome.result.phase_reached == OperationPhase.INSPECT
+        assert "does not offer model" in outcome.result.message
 
     def test_unreachable_provider_is_refused(self) -> None:
         rig = make_rig(
             self.tmp_path,
             provider_kwargs={
-                "health": make_health(
-                    status=HealthStatus.UNREACHABLE, message="connection refused"
-                )
+                "health": make_health(status=HealthStatus.UNREACHABLE, message="connection refused")
             },
         )
         outcome = run_switch(rig)
-        self.assertEqual(outcome.result.outcome, OperationOutcome.REFUSED)
-        self.assertIn("temporarily_unavailable", outcome.result.message)
-        self.assertIn("connection refused", outcome.result.message)
+        assert outcome.result.outcome == OperationOutcome.REFUSED
+        assert "temporarily_unavailable" in outcome.result.message
+        assert "connection refused" in outcome.result.message
 
     def test_unsupported_provider_type_is_refused(self) -> None:
         rig = make_rig(
             self.tmp_path,
-            description=make_platform(
-                platform_id=PLATFORM_ID, accepted_provider_types=frozenset()
-            ),
+            description=make_platform(platform_id=PLATFORM_ID, accepted_provider_types=frozenset()),
         )
         outcome = run_switch(rig)
-        self.assertEqual(outcome.result.outcome, OperationOutcome.REFUSED)
-        self.assertIn("unsupported", outcome.result.message)
+        assert outcome.result.outcome == OperationOutcome.REFUSED
+        assert "unsupported" in outcome.result.message
 
 
 class TestPlanAndValidationPhase(TestTransactionBase):
     def test_pre_validation_failure_stops_before_backup(self) -> None:
         rig = make_rig(
             self.tmp_path,
-            validation_queue=[
-                ValidationResult(ok=False, errors=("bad plan",), warnings=("w1",))
-            ],
+            validation_queue=[ValidationResult(ok=False, errors=("bad plan",), warnings=("w1",))],
         )
         rig.config_path.write_bytes(_ORIGINAL)
         outcome = run_switch(rig)
         result = outcome.result
-        self.assertEqual(result.outcome, OperationOutcome.FAILURE)
-        self.assertEqual(result.phase_reached, OperationPhase.PLAN)
-        self.assertIn("bad plan", result.diagnostics)
-        self.assertIsNotNone(outcome.pre_validation)
-        self.assertFalse(outcome.pre_validation.ok)
-        self.assertNotIn("apply_configuration", rig.platform.calls)
-        self.assertFalse(rig.paths.backup_dir.exists())
+        assert result.outcome == OperationOutcome.FAILURE
+        assert result.phase_reached == OperationPhase.PLAN
+        assert "bad plan" in result.diagnostics
+        assert outcome.pre_validation is not None
+        assert not outcome.pre_validation.ok
+        assert "apply_configuration" not in rig.platform.calls
+        assert not rig.paths.backup_dir.exists()
 
     def test_destructive_plan_is_refused(self) -> None:
         rig = make_rig(self.tmp_path, plan_destructive=True)
         rig.config_path.write_bytes(_ORIGINAL)
         outcome = run_switch(rig)
         result = outcome.result
-        self.assertEqual(result.outcome, OperationOutcome.REFUSED)
-        self.assertEqual(result.phase_reached, OperationPhase.PLAN)
-        self.assertTrue(result.user_action_required)
-        self.assertIn("destructive", result.message)
-        self.assertNotIn("apply_configuration", rig.platform.calls)
+        assert result.outcome == OperationOutcome.REFUSED
+        assert result.phase_reached == OperationPhase.PLAN
+        assert result.user_action_required
+        assert "destructive" in result.message
+        assert "apply_configuration" not in rig.platform.calls
 
     def test_noop_plan_verifies_without_approval_or_apply(self) -> None:
         rig = make_rig(self.tmp_path, plan_modifies=False)
         rig.config_path.write_bytes(_APPLIED)
         outcome = run_switch(rig)
         result = outcome.result
-        self.assertEqual(result.outcome, OperationOutcome.SUCCESS)
-        self.assertEqual(result.phase_reached, OperationPhase.COMPLETE)
-        self.assertIn("no changes were required", result.message)
-        self.assertNotIn("apply_configuration", rig.platform.calls)
-        self.assertIn("verify_connection", rig.platform.calls)
-        self.assertIsNotNone(outcome.verification)
-        self.assertTrue(outcome.verification.verified)
+        assert result.outcome == OperationOutcome.SUCCESS
+        assert result.phase_reached == OperationPhase.COMPLETE
+        assert "no changes were required" in result.message
+        assert "apply_configuration" not in rig.platform.calls
+        assert "verify_connection" in rig.platform.calls
+        assert outcome.verification is not None
+        assert outcome.verification.verified
         events = rig.audit.events()
-        self.assertEqual(len(events), 1)
-        self.assertIsNone(events[0].approved)
-        self.assertEqual(events[0].verification_depth, VerificationDepth.LIVE_CONNECTION)
+        assert len(events) == 1
+        assert events[0].approved is None
+        assert events[0].verification_depth == VerificationDepth.LIVE_CONNECTION
 
     def test_noop_plan_with_failing_verification_is_a_failure(self) -> None:
         rig = make_rig(
@@ -347,10 +337,10 @@ class TestPlanAndValidationPhase(TestTransactionBase):
         )
         outcome = run_switch(rig)
         result = outcome.result
-        self.assertEqual(result.outcome, OperationOutcome.FAILURE)
-        self.assertEqual(result.phase_reached, OperationPhase.VERIFY)
-        self.assertTrue(result.user_action_required)
-        self.assertIn("stale target", result.message)
+        assert result.outcome == OperationOutcome.FAILURE
+        assert result.phase_reached == OperationPhase.VERIFY
+        assert result.user_action_required
+        assert "stale target" in result.message
 
 
 class TestApplyValidateVerify(TestTransactionBase):
@@ -359,59 +349,57 @@ class TestApplyValidateVerify(TestTransactionBase):
         rig.config_path.write_bytes(_ORIGINAL)
         outcome = run_switch(rig)
         result = outcome.result
-        self.assertEqual(result.outcome, OperationOutcome.SUCCESS)
-        self.assertEqual(result.phase_reached, OperationPhase.COMPLETE)
-        self.assertEqual(result.operation_type, OperationType.CONFIGURATION_APPLY)
-        self.assertIn("verified at depth live_connection", result.message)
-        self.assertIsNotNone(outcome.verification)
-        self.assertTrue(outcome.verification.verified)
-        self.assertIsNotNone(outcome.post_validation)
-        self.assertTrue(outcome.post_validation.ok)
-        self.assertEqual(rig.config_path.read_bytes(), _APPLIED)
-        self.assertEqual(len(outcome.backups), 1)
+        assert result.outcome == OperationOutcome.SUCCESS
+        assert result.phase_reached == OperationPhase.COMPLETE
+        assert result.operation_type == OperationType.CONFIGURATION_APPLY
+        assert "verified at depth live_connection" in result.message
+        assert outcome.verification is not None
+        assert outcome.verification.verified
+        assert outcome.post_validation is not None
+        assert outcome.post_validation.ok
+        assert rig.config_path.read_bytes() == _APPLIED
+        assert len(outcome.backups) == 1
         backup = outcome.backups[0]
-        self.assertEqual(backup.source_path, str(rig.config_path))
-        self.assertEqual(Path(backup.backup_path).read_bytes(), _ORIGINAL)
-        self.assertEqual(backup.sha256, sha256_hex(_ORIGINAL))
-        self.assertEqual(backup.size_bytes, len(_ORIGINAL))
+        assert backup.source_path == str(rig.config_path)
+        assert Path(backup.backup_path).read_bytes() == _ORIGINAL
+        assert backup.sha256 == sha256_hex(_ORIGINAL)
+        assert backup.size_bytes == len(_ORIGINAL)
         calls = rig.platform.calls
-        self.assertEqual(calls.count("validate_configuration"), 2)
-        self.assertLess(
-            calls.index("apply_configuration"), calls.index("verify_connection")
-        )
+        assert calls.count("validate_configuration") == 2
+        assert calls.index("apply_configuration") < calls.index("verify_connection")
         events = rig.audit.events()
-        self.assertEqual(len(events), 1)
+        assert len(events) == 1
         event = events[0]
-        self.assertEqual(event.outcome, OperationOutcome.SUCCESS)
-        self.assertTrue(event.approved)
-        self.assertEqual(event.verification_depth, VerificationDepth.LIVE_CONNECTION)
-        self.assertEqual(event.affected_paths, (str(rig.config_path),))
-        self.assertEqual(event.operation_id, result.operation_id)
-        self.assertEqual(event.backup_id, backup.backup_id)
+        assert event.outcome == OperationOutcome.SUCCESS
+        assert event.approved
+        assert event.verification_depth == VerificationDepth.LIVE_CONNECTION
+        assert event.affected_paths == (str(rig.config_path),)
+        assert event.operation_id == result.operation_id
+        assert event.backup_id == backup.backup_id
 
     def test_created_file_is_removed_by_rollback(self) -> None:
         rig = make_rig(self.tmp_path, verification=failing_verification())
-        self.assertFalse(rig.config_path.exists())
+        assert not rig.config_path.exists()
         outcome = run_switch(rig)
         result = outcome.result
-        self.assertEqual(result.outcome, OperationOutcome.FAILURE)
-        self.assertEqual(result.phase_reached, OperationPhase.VERIFY)
-        self.assertTrue(result.rollback_attempted)
-        self.assertTrue(result.rollback_succeeded)
-        self.assertFalse(result.user_action_required)
-        self.assertFalse(rig.config_path.exists())
-        self.assertEqual(outcome.backups, ())
+        assert result.outcome == OperationOutcome.FAILURE
+        assert result.phase_reached == OperationPhase.VERIFY
+        assert result.rollback_attempted
+        assert result.rollback_succeeded
+        assert not result.user_action_required
+        assert not rig.config_path.exists()
+        assert outcome.backups == ()
 
     def test_existing_file_is_restored_on_verification_failure(self) -> None:
         rig = make_rig(self.tmp_path, verification=failing_verification())
         rig.config_path.write_bytes(_ORIGINAL)
         outcome = run_switch(rig)
         result = outcome.result
-        self.assertEqual(result.outcome, OperationOutcome.FAILURE)
-        self.assertEqual(result.phase_reached, OperationPhase.VERIFY)
-        self.assertTrue(result.rollback_succeeded)
-        self.assertEqual(rig.config_path.read_bytes(), _ORIGINAL)
-        self.assertIn("restored from backup and verified", result.message)
+        assert result.outcome == OperationOutcome.FAILURE
+        assert result.phase_reached == OperationPhase.VERIFY
+        assert result.rollback_succeeded
+        assert rig.config_path.read_bytes() == _ORIGINAL
+        assert "restored from backup and verified" in result.message
 
     def test_apply_failure_rolls_back(self) -> None:
         def failing_apply(path: Path) -> OperationResult:
@@ -427,11 +415,11 @@ class TestApplyValidateVerify(TestTransactionBase):
         rig.config_path.write_bytes(_ORIGINAL)
         outcome = run_switch(rig)
         result = outcome.result
-        self.assertEqual(result.outcome, OperationOutcome.FAILURE)
-        self.assertEqual(result.phase_reached, OperationPhase.APPLY)
-        self.assertIn("applying the configuration failed", result.message)
-        self.assertTrue(result.rollback_succeeded)
-        self.assertEqual(rig.config_path.read_bytes(), _ORIGINAL)
+        assert result.outcome == OperationOutcome.FAILURE
+        assert result.phase_reached == OperationPhase.APPLY
+        assert "applying the configuration failed" in result.message
+        assert result.rollback_succeeded
+        assert rig.config_path.read_bytes() == _ORIGINAL
 
     def test_apply_exception_rolls_back(self) -> None:
         rig = make_rig(
@@ -440,11 +428,11 @@ class TestApplyValidateVerify(TestTransactionBase):
         rig.config_path.write_bytes(_ORIGINAL)
         outcome = run_switch(rig)
         result = outcome.result
-        self.assertEqual(result.outcome, OperationOutcome.FAILURE)
-        self.assertEqual(result.phase_reached, OperationPhase.APPLY)
-        self.assertIn("disk on fire", result.message)
-        self.assertTrue(result.rollback_succeeded)
-        self.assertEqual(rig.config_path.read_bytes(), _ORIGINAL)
+        assert result.outcome == OperationOutcome.FAILURE
+        assert result.phase_reached == OperationPhase.APPLY
+        assert "disk on fire" in result.message
+        assert result.rollback_succeeded
+        assert rig.config_path.read_bytes() == _ORIGINAL
 
     def test_post_validation_failure_rolls_back(self) -> None:
         rig = make_rig(
@@ -457,23 +445,23 @@ class TestApplyValidateVerify(TestTransactionBase):
         rig.config_path.write_bytes(_ORIGINAL)
         outcome = run_switch(rig)
         result = outcome.result
-        self.assertEqual(result.outcome, OperationOutcome.FAILURE)
-        self.assertEqual(result.phase_reached, OperationPhase.VALIDATE)
-        self.assertIn("post bad", result.diagnostics)
-        self.assertTrue(result.rollback_succeeded)
-        self.assertEqual(rig.config_path.read_bytes(), _ORIGINAL)
+        assert result.outcome == OperationOutcome.FAILURE
+        assert result.phase_reached == OperationPhase.VALIDATE
+        assert "post bad" in result.diagnostics
+        assert result.rollback_succeeded
+        assert rig.config_path.read_bytes() == _ORIGINAL
 
     def test_verification_exception_is_normalised(self) -> None:
         rig = make_rig(self.tmp_path, verify_error=ModelBridgeError("verify exploded"))
         rig.config_path.write_bytes(_ORIGINAL)
         outcome = run_switch(rig)
         result = outcome.result
-        self.assertEqual(result.outcome, OperationOutcome.FAILURE)
-        self.assertEqual(result.phase_reached, OperationPhase.VERIFY)
-        self.assertIn("verify exploded", result.message)
-        self.assertIsNotNone(outcome.verification)
-        self.assertFalse(outcome.verification.verified)
-        self.assertEqual(outcome.verification.checks[0].name, "verification.error")
+        assert result.outcome == OperationOutcome.FAILURE
+        assert result.phase_reached == OperationPhase.VERIFY
+        assert "verify exploded" in result.message
+        assert outcome.verification is not None
+        assert not outcome.verification.verified
+        assert outcome.verification.checks[0].name == "verification.error"
 
     def test_rollback_failure_is_surfaced_with_backup_location(self) -> None:
         def sabotage(path: Path) -> OperationResult:
@@ -486,22 +474,20 @@ class TestApplyValidateVerify(TestTransactionBase):
                 "sabotaged",
             )
 
-        rig = make_rig(
-            self.tmp_path, apply_behavior=sabotage, verification=failing_verification()
-        )
+        rig = make_rig(self.tmp_path, apply_behavior=sabotage, verification=failing_verification())
         rig.config_path.write_bytes(_ORIGINAL)
         outcome = run_switch(rig)
         result = outcome.result
-        self.assertEqual(result.outcome, OperationOutcome.FAILURE)
-        self.assertTrue(result.rollback_attempted)
-        self.assertFalse(result.rollback_succeeded)
-        self.assertTrue(result.user_action_required)
-        self.assertIn("manual repair is required", result.message)
-        self.assertTrue(any(item.startswith("backup available:") for item in result.diagnostics))
+        assert result.outcome == OperationOutcome.FAILURE
+        assert result.rollback_attempted
+        assert not result.rollback_succeeded
+        assert result.user_action_required
+        assert "manual repair is required" in result.message
+        assert any(item.startswith("backup available:") for item in result.diagnostics)
         events = rig.audit.events()
-        self.assertEqual(len(events), 1)
-        self.assertTrue(events[0].rollback_attempted)
-        self.assertFalse(events[0].rollback_succeeded)
+        assert len(events) == 1
+        assert events[0].rollback_attempted
+        assert not events[0].rollback_succeeded
 
     def test_concurrent_modification_is_detected_before_apply(self) -> None:
         real_snapshot = files_module.snapshot_file
@@ -518,15 +504,13 @@ class TestApplyValidateVerify(TestTransactionBase):
             rig.config_path.write_bytes(_ORIGINAL)
             outcome = run_switch(rig)
         result = outcome.result
-        self.assertEqual(result.outcome, OperationOutcome.FAILURE)
-        self.assertEqual(result.phase_reached, OperationPhase.APPLY)
-        self.assertIn("changed after the preview", result.message)
-        self.assertFalse(result.rollback_attempted)
-        self.assertNotIn("apply_configuration", rig.platform.calls)
-        self.assertEqual(
-            rig.config_path.read_text(encoding="utf-8"), '{"external": true}'
-        )
-        self.assertTrue(any("modified externally" in item for item in result.diagnostics))
+        assert result.outcome == OperationOutcome.FAILURE
+        assert result.phase_reached == OperationPhase.APPLY
+        assert "changed after the preview" in result.message
+        assert not result.rollback_attempted
+        assert "apply_configuration" not in rig.platform.calls
+        assert rig.config_path.read_text(encoding="utf-8") == '{"external": true}'
+        assert any("modified externally" in item for item in result.diagnostics)
 
 
 class TestAuditBehaviour(TestTransactionBase):
@@ -543,10 +527,10 @@ class TestAuditBehaviour(TestTransactionBase):
         rig = make_rig(self.tmp_path, apply_behavior=failing_apply)
         rig.config_path.write_bytes(_ORIGINAL)
         outcome = run_switch(rig)
-        self.assertNotIn("abcdefghijklmnop", outcome.result.message)
+        assert "abcdefghijklmnop" not in outcome.result.message
         audit_text = rig.audit.path.read_text(encoding="utf-8")
-        self.assertNotIn("abcdefghijklmnop", audit_text)
-        self.assertIn("[REDACTED]", audit_text)
+        assert "abcdefghijklmnop" not in audit_text
+        assert "[REDACTED]" in audit_text
 
     def test_audit_write_failure_requires_user_action(self) -> None:
         rig = make_rig(self.tmp_path)
@@ -562,14 +546,14 @@ class TestAuditBehaviour(TestTransactionBase):
             dry_run=True,
         )
         result = outcome.result
-        self.assertTrue(result.user_action_required)
-        self.assertTrue(any("audit log write failed" in item for item in result.diagnostics))
+        assert result.user_action_required
+        assert any("audit log write failed" in item for item in result.diagnostics)
 
     def test_engine_without_audit_log_writes_nothing(self) -> None:
         rig = make_rig(self.tmp_path, audit=False)
         outcome = run_switch(rig, dry_run=True)
-        self.assertEqual(outcome.result.outcome, OperationOutcome.DRY_RUN)
-        self.assertFalse(rig.audit.path.exists())
+        assert outcome.result.outcome == OperationOutcome.DRY_RUN
+        assert not rig.audit.path.exists()
 
     def test_every_terminal_outcome_is_recorded(self) -> None:
         rig = make_rig(self.tmp_path)
@@ -577,19 +561,19 @@ class TestAuditBehaviour(TestTransactionBase):
         run_switch(rig, approve=approve_no)
         events = rig.audit.events()
         outcomes = [event.outcome for event in events]
-        self.assertEqual(outcomes, [OperationOutcome.DRY_RUN, OperationOutcome.CANCELLED])
+        assert outcomes == [OperationOutcome.DRY_RUN, OperationOutcome.CANCELLED]
 
 
 class TestVerificationHelpers(TestTransactionBase):
     def test_failing_verification_default_depth_is_live(self) -> None:
         result = failing_verification()
-        self.assertFalse(result.verified)
-        self.assertEqual(result.depth, VerificationDepth.LIVE_CONNECTION)
+        assert not result.verified
+        assert result.depth == VerificationDepth.LIVE_CONNECTION
 
     def test_passing_verification_can_be_static(self) -> None:
         result = passing_verification(VerificationDepth.STATIC)
-        self.assertTrue(result.verified)
-        self.assertEqual(result.depth, VerificationDepth.STATIC)
+        assert result.verified
+        assert result.depth == VerificationDepth.STATIC
 
 
 if __name__ == "__main__":

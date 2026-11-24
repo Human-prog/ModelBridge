@@ -52,5 +52,5 @@ Then apply nginx Option 1 auth:
 NGEOF
 
 Then test external access:
-  curl -H "X-Api-Key: ${MODELBRIDGE_API_KEY}" http://<server-ip>:8080/api/status
+  curl -H "X-Api-Key: <YOUR_API_KEY>" http://<server-ip>:8080/api/status
   → Expected: {"host":"0.0.0.0",...} (same as curl without key, but 401 without key)

@@ -23,7 +23,6 @@ this build is absent from the command list (see ``docs/ROADMAP.md``).
 
 from __future__ import annotations
 
-import json
 import os
 import platform as platform_module
 import sys
@@ -43,14 +42,6 @@ from modelbridge.api.server import DEFAULT_HOST as API_DEFAULT_HOST
 from modelbridge.api.server import DEFAULT_PORT as API_DEFAULT_PORT
 from modelbridge.api.server import LocalAPIServer
 from modelbridge.config.paths import resolve_paths
-from modelbridge.core.registry import create_platform_registry, create_provider_registry
-from modelbridge.logging.diagnostics import DiagnosticsExporter
-from modelbridge.logging.audit import AuditExtension
-from modelbridge.observability.debug_tracer import (
-    DEBUG_ACTIONS,
-    DEBUG_PIPELINE,
-    is_debug_enabled,
-)
 from modelbridge.contracts import (
     compatibility_v1,
     model_v1,
@@ -98,6 +89,12 @@ from modelbridge.core.transactions import (
     SwitchOutcome,
 )
 from modelbridge.dashboard import DASHBOARD_HOST, DASHBOARD_PORT, LocalDashboard
+from modelbridge.logging.audit import AuditExtension
+from modelbridge.logging.diagnostics import DiagnosticsExporter
+from modelbridge.observability.debug_tracer import (
+    DEBUG_ACTIONS,
+    DEBUG_PIPELINE,
+)
 from modelbridge.platforms.base import PlatformAdapter
 from modelbridge.providers.base import ProviderAdapter
 from modelbridge.security.audit import AuditEvent, AuditLog
@@ -1742,7 +1739,6 @@ def _print_diagnostics() -> None:
     }
     document["debug_actions"] = bool(DEBUG_ACTIONS)
     document["debug_pipeline"] = bool(DEBUG_PIPELINE)
-    print(json.dumps(document, default=str, indent=2))
 
 
 if __name__ == "__main__":

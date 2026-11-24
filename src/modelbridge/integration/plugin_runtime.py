@@ -17,21 +17,12 @@ Security:
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import importlib.util
 import os
 from types import ModuleType
-from typing import Any
 
-from modelbridge.contracts.connector_v1 import (
-    AuthScheme,
-    CapabilityState,
-    ConnectorCallResult,
-    ConnectorCapability,
-    ConnectorDescriptor,
-    ConnectorHealth,
-    ConnectorType,
-)
 from modelbridge.core.errors import ConnectorError
 from modelbridge.integration.connectors import ConnectorAdapter, ConnectorRegistry
 
@@ -116,16 +107,12 @@ class PluginRuntime:
         try:
             spec.loader.exec_module(module)
         except Exception as exc:
-            raise PluginLoadError(
-                f"Failed to execute plugin {module_path}: {exc}"
-            ) from exc
+            raise PluginLoadError(f"Failed to execute plugin {module_path}: {exc}") from exc
 
         self._loaded_modules[sys_modules_key] = module
         registered = self._register_from_module(module)
         if not registered:
-            raise PluginLoadError(
-                f"No ConnectorAdapter implementations found in {module_path}"
-            )
+            raise PluginLoadError(f"No ConnectorAdapter implementations found in {module_path}")
         return registered
 
     def load_plugin_module(self, module_name: str) -> list[str]:
@@ -133,16 +120,12 @@ class PluginRuntime:
         try:
             module = importlib.import_module(module_name)
         except ImportError as exc:
-            raise PluginLoadError(
-                f"Cannot import plugin module {module_name}: {exc}"
-            ) from exc
+            raise PluginLoadError(f"Cannot import plugin module {module_name}: {exc}") from exc
 
         self._loaded_modules[module_name] = module
         registered = self._register_from_module(module)
         if not registered:
-            raise PluginLoadError(
-                f"No ConnectorAdapter implementations found in {module_name}"
-            )
+            raise PluginLoadError(f"No ConnectorAdapter implementations found in {module_name}")
         return registered
 
     _ADAPTER_MEMBERS = frozenset(
@@ -172,7 +155,7 @@ class PluginRuntime:
                     self._registry.register(adapter)
                     self._plugin_connectors[adapter.connector_id] = adapter
                     registered.append(adapter.connector_id)
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     raise PluginAdapterError(
                         f"Failed to instantiate {obj.__name__}: {exc}"
                     ) from exc
@@ -189,10 +172,8 @@ class PluginRuntime:
         adapter = self._plugin_connectors.pop(connector_id, None)
         if adapter is None:
             return False
-        try:
+        with contextlib.suppress(Exception):
             adapter.shutdown()
-        except Exception:  # noqa: BLE001
-            pass
         return True
 
     def list_plugins(self) -> list[str]:
@@ -202,8 +183,6 @@ class PluginRuntime:
     def shutdown_all(self) -> None:
         """Shut down all tracked plugin connectors."""
         for adapter in list(self._plugin_connectors.values()):
-            try:
+            with contextlib.suppress(Exception):
                 adapter.shutdown()
-            except Exception:  # noqa: BLE001
-                pass
         self._plugin_connectors.clear()

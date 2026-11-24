@@ -41,6 +41,7 @@ from modelbridge.sdk.connector import BaseConnector
 
 __all__ = [
     "AuthScheme",
+    "BaseConnector",
     "CapabilityState",
     "ConnectorCallResult",
     "ConnectorCapability",
@@ -48,5 +49,4 @@ __all__ = [
     "ConnectorHealth",
     "ConnectorManifest",
     "ConnectorType",
-    "BaseConnector",
 ]

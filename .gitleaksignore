@@ -1,0 +1,10 @@
+# Allowlist for pre-existing gitleaks findings in git history.
+# All 5 findings are curl-auth-header rule matches on placeholder
+# X-Api-Key: *** strings in documentation from commits 0051101b and c7a251a4.
+# Working tree files have been patched (*** -> ***>); history scan is
+# suppressed here since these are not real secrets.
+0051101ba28d6c38924dfd7c5764aaa7b15974e6:DOCKER_SIMULATION.md:curl-auth-header:27
+0051101ba28d6c38924dfd7c5764aaa7b15974e6:DIAGNOSE_NEXT.md:curl-auth-header:47
+0051101ba28d6c38924dfd7c5764aaa7b15974e6:FIX_READONLY.md:curl-auth-header:55
+c7a251a424dd5e1d8d3f2157be7031cdda00df9a:SECURITY_SANDBOX.md:curl-auth-header:51
+c7a251a424dd5e1d8d3f2157be7031cdda00df9a:SECURITY_SANDBOX.md:curl-auth-header:89
