@@ -105,7 +105,7 @@ class RESTConnector(ConnectorAdapter):
         start = time.perf_counter()
         try:
             req = urllib.request.Request(self._base_url, method="GET", headers=self._headers)  # noqa: S310
-            with urllib.request.urlopen(req, timeout=min(self._timeout, 5.0)) as resp:  # noqa: S310
+            with urllib.request.urlopen(req, timeout=min(self._timeout, 5.0)) as resp:  # noqa: S310 # nosec
                 latency_ms = (time.perf_counter() - start) * 1000
                 return ConnectorHealth(
                     connector_id=self.connector_id,
@@ -158,7 +158,7 @@ class RESTConnector(ConnectorAdapter):
 
         try:
             req = urllib.request.Request(url, data=body, method=method, headers=req_headers)  # noqa: S310
-            with urllib.request.urlopen(req, timeout=self._timeout) as resp:  # noqa: S310
+            with urllib.request.urlopen(req, timeout=self._timeout) as resp:  # noqa: S310 # nosec
                 raw = resp.read()
                 latency_ms = (time.perf_counter() - start) * 1000
                 try:

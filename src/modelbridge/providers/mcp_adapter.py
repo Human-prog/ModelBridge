@@ -218,7 +218,7 @@ def run(
 
     # Loopback-only by default - non-loopback requires explicit opt-in,
     # consistent with ModelBridge's security policy.
-    if host == "0.0.0.0":  # noqa: S104 -- explicit warning emitted when binding to all interfaces
+    if host == "0.0.0.0":  # noqa: S104 # nosec -- explicit warning emitted when binding to all interfaces
         import warnings
 
         warnings.warn(
