@@ -38,7 +38,6 @@ from modelbridge.core.errors import ModelBridgeError
 from modelbridge.security.aegisforge_adapter import (
     ModelBridgeCrypto,
 )
-from modelbridge.security.redaction import contains_likely_secret
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -140,8 +139,6 @@ class KeyringVault(CredentialStore):
         """Store a secret in the OS vault and return an opaque reference ID."""
         if not self._available:
             raise VaultUnavailableError("No OS-native credential vault available")
-        if contains_likely_secret(secret):
-            raise SecureCoreError("refusing to store what looks like a raw secret")
         reference = uuid.uuid4().hex
         try:
             keyring.set_password(KEYRING_SERVICE, reference, secret)
@@ -215,8 +212,6 @@ class FallbackCredentialStore(CredentialStore):
         Warning: the secret is lost when the process exits.  Do not use in
         production without an OS-native vault.
         """
-        if contains_likely_secret(secret):
-            raise SecureCoreError("refusing to store what looks like a raw secret")
         reference = uuid.uuid4().hex
         self._store[reference] = secret
         secret = ""
@@ -295,8 +290,6 @@ class EncryptedCredentialStore(CredentialStore):
                 "Encrypted credential store unavailable: "
                 "underlying vault or AEGISFORGE-X not available"
             )
-        if contains_likely_secret(secret):
-            raise SecureCoreError("refusing to store what looks like a raw secret")
         # Encrypt the secret value with AEGISFORGE-X before storing
         envelope = self._crypto.seal_profile(secret.encode("utf-8"), aad=b"modelbridge:credential")
         reference = self._wrapped.store_credential(envelope.hex())
@@ -333,8 +326,6 @@ class EncryptedCredentialStore(CredentialStore):
                 "Encrypted credential store unavailable: "
                 "underlying vault or AEGISFORGE-X not available"
             )
-        if contains_likely_secret(new_secret):
-            raise SecureCoreError("refusing to store what looks like a raw secret")
         envelope = self._crypto.seal_profile(
             new_secret.encode("utf-8"), aad=b"modelbridge:credential"
         )

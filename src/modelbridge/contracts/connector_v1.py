@@ -89,6 +89,10 @@ class ConnectorCapability(BaseModel):
         default_factory=set,
         description="Authorization scopes required to invoke this capability.",
     )
+    task_scope: set[str] = Field(
+        default_factory=set,
+        description="Task IDs that this capability applies to. Empty set means all tasks.",
+    )
     metadata: dict[str, Any] = Field(
         default_factory=dict,
         description="Connector-specific metadata (endpoint, version, limits).",
@@ -104,6 +108,7 @@ class ConnectorCapability(BaseModel):
         state: CapabilityState = CapabilityState.UNKNOWN,
         credential_ref: str | None = None,
         scopes: set[Scope] | None = None,
+        task_scope: set[str] | None = None,
         input_schema: dict[str, Any] | None = None,
         output_schema: dict[str, Any] | None = None,
         metadata: dict[str, Any] | None = None,
@@ -115,6 +120,7 @@ class ConnectorCapability(BaseModel):
             state=state,
             credential_ref=credential_ref,
             scopes=scopes if scopes is not None else set(),
+            task_scope=task_scope if task_scope is not None else set(),
             input_schema=input_schema or {},
             output_schema=output_schema or {},
             metadata=metadata or {},
@@ -200,6 +206,10 @@ class ConnectorManifest(BaseModel):
     enabled: bool = Field(
         default=True,
         description="Whether the connector is enabled.",
+    )
+    project_access: set[str] = Field(
+        default_factory=set,
+        description="Projects that can access this connector. Empty set means all projects.",
     )
     metadata: dict[str, Any] = Field(
         default_factory=dict,

@@ -15,7 +15,6 @@ from modelbridge.security.securecore import (
     CredentialNotFoundError,
     EncryptedCredentialStore,
     FallbackCredentialStore,
-    SecureCoreError,
     VaultUnavailableError,
     create_encrypted_securecore,
 )
@@ -167,10 +166,13 @@ class TestEncryptedCredentialStore:
         with pytest.raises(VaultUnavailableError):
             store.delete_credential("any-ref")
 
-    def test_store_rejects_secret_pattern(self, encrypted_store: EncryptedCredentialStore) -> None:
-        """Values that look like raw secrets are rejected at store time."""
-        with pytest.raises(SecureCoreError):
-            encrypted_store.store_credential("sk-1234567890abcdef")
+    def test_store_accepts_secret_pattern(self, encrypted_store: EncryptedCredentialStore) -> None:
+        """Values that look like raw secrets are now ACCEPTED at store time (fixed inverted guard)."""
+        ref = encrypted_store.store_credential("sk-test1234567890abcdef")
+        assert isinstance(ref, str)
+        assert len(ref) == 32
+        # Verify we can retrieve it
+        assert encrypted_store.get_credential(ref) == "sk-test1234567890abcdef"
 
     def test_create_encrypted_securecore_factory(self) -> None:
         """The factory function creates a working encrypted store."""

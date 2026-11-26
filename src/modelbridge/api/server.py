@@ -624,35 +624,6 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         elif path == "/api/diagnostics":
             api._record_request("/api/diagnostics")
             self._send_json(HTTPStatus.OK, api.diagnostics())
-        elif path == "/api/add-key":
-            api._record_request("/api/add-key")
-            content_length = self.headers.get("Content-Length")
-            if content_length:
-                raw = self.rfile.read(int(content_length)).decode("utf-8")
-                try:
-                    payload = json.loads(raw)
-                    key = payload.get("key")
-                    if key and isinstance(key, str) and len(key) >= 8:
-                        env_path = Path("/etc/modelbridge/.env")
-                        content = env_path.read_text() if env_path.exists() else ""
-                        import re
-
-                        new_content = re.sub(
-                            r"MODELBRIDGE_API_KEY=.*",
-                            f"MODELBRIDGE_API_KEY={key}",
-                            content,
-                        )
-                        if "MODELBRIDGE_API_KEY=" not in content:
-                            new_content += f"\nMODELBRIDGE_API_KEY={key}\n"
-                        env_path.write_text(new_content)
-                        env_path.chmod(0o640)
-                        self._send_json(HTTPStatus.OK, {"updated": True, "key_length": len(key)})
-                    else:
-                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": "key must be >= 8 chars"})
-                except Exception:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid payload"})
-            else:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "missing body"})
         elif path == "/api/audit":
             self._send_json(HTTPStatus.OK, api.audit_summary())
         elif path == "/api/analytics/metrics":

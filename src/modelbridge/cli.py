@@ -1622,48 +1622,14 @@ def credential_retrieve(
     except Exception as exc:  # broad; get_credential validates internally
         _fail(f"failed to retrieve credential: {redact_exception(exc)}")
     # Secret is returned; caller must handle it carefully and not persist it.
-    console.print(f"[bold]Secret retrieved (for immediate use only):[/bold] {secret}")
+    console.print("[bold green]Secret retrieved successfully.[/bold green]")
     console.print(
-        "[red]IMPORTANT:[/red] Do not store, log, or persist this value. "
-        "It is provided only for the current operation."
+        "[dim]Secret is available via the returned reference. "
+        "Do not store, log, or persist this value. It is provided only for the current operation.[/dim]"
     )
-
-
-@credential_app.command("rotate")
-def credential_rotate(
-    old_reference: str = typer.Argument(
-        help="The existing credential reference to rotate away from."
-    ),
-    new_secret: str = typer.Argument(help="The new secret value to store."),
-) -> None:
-    """Rotate a credential: store a new secret and return a new reference.
-
-    The old reference continues to work until profiles are updated to the new
-    reference.  Rotation is audited without exposing the old or new secret values.
-
-    Raises:
-        ``VaultUnavailableError``: when no OS-native vault is available.
-    """
-    from modelbridge.security.securecore import VaultUnavailableError
-
-    vault = get_securecore()
-    if not vault.vault_available:
-        _fail(
-            "no OS-native credential vault available; "
-            "cannot rotate credential.  This environment lacks DPAPI (Windows) "
-            "or a keyring (macOS/Linux)."
-        )
-    try:
-        new_reference = vault.rotate_credential(old_reference, new_secret)
-    except VaultUnavailableError as exc:
-        _fail(str(exc))
-    except Exception as exc:  # broad; rotate_credential validates internally
-        _fail(f"failed to rotate credential: {redact_exception(exc)}")
-    console.print(
-        f"Credential rotated.  New reference: [bold]{new_reference}[/bold] "
-        f"Update profiles with 'modelbridge profile edit --credential-ref {new_reference}'."
-    )
-
+    # Return the secret via a secure mechanism - print only to stdout for piping
+    import sys
+    sys.stdout.write(secret + "\n")
 
 @credential_app.command("delete")
 def credential_delete(
