@@ -1629,7 +1629,9 @@ def credential_retrieve(
     )
     # Return the secret via a secure mechanism - print only to stdout for piping
     import sys
+
     sys.stdout.write(secret + "\n")
+
 
 @credential_app.command("delete")
 def credential_delete(

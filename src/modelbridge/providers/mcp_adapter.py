@@ -26,8 +26,10 @@ from pydantic import BaseModel, Field
 # MCP request/response models (subset of the MCP spec relevant to capabilities)
 # ---------------------------------------------------------------------------
 
+
 class MCPCapability(BaseModel):
     """A capability advertised by the MCP server."""
+
     name: str = Field(description="Human-readable capability name.")
     description: str = Field(default="", description="Capability description.")
     input_schema: dict[str, Any] = Field(
@@ -50,6 +52,7 @@ class MCPCapability(BaseModel):
 
 class MCPTool(BaseModel):
     """An MCP tool, wrapping a ``ConnectorCapability``."""
+
     name: str
     description: str = Field(default="", description="Tool description.")
     input_schema: dict[str, Any] = Field(
@@ -68,12 +71,14 @@ class MCPListToolsResponse(BaseModel):
 
 class MCPCallToolRequest(BaseModel):
     """Request to call an MCP tool."""
+
     name: str
     arguments: dict[str, Any] = Field(default_factory=dict, description="Tool input arguments.")
 
 
 class MCPCallToolResult(BaseModel):
     """Result of calling an MCP tool."""
+
     content: list[dict[str, Any]] = Field(description="Tool output content.")
     is_error: bool = Field(default=False, description="Whether the call resulted in an error.")
     error: str | None = Field(default=None, description="Error message if is_error=True.")
@@ -215,6 +220,7 @@ def run(
     # consistent with ModelBridge's security policy.
     if host == "0.0.0.0":  # noqa: S104 -- explicit warning emitted when binding to all interfaces
         import warnings
+
         warnings.warn(
             "Binding to 0.0.0.0 exposes the MCP server to non-loopback addresses. "
             "Use --allow-remote / MODELBRIDGE_ALLOW_REMOTE explicitly.",
