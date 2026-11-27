@@ -23,10 +23,14 @@ this build is absent from the command list (see ``docs/ROADMAP.md``).
 
 from __future__ import annotations
 
+import contextlib
 import os
 import platform as platform_module
+import signal
 import sys
 import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -34,8 +38,11 @@ from typing import NoReturn
 
 import typer
 from pydantic import ValidationError
+from rich.align import Align
 from rich.console import Console
+from rich.panel import Panel
 from rich.table import Table
+from rich.text import Text
 
 from modelbridge import __version__
 from modelbridge.api.server import DEFAULT_HOST as API_DEFAULT_HOST
@@ -109,8 +116,9 @@ app = typer.Typer(
         "restore on top of the Phase 2 audited configuration transactions."
         "Run 'modelbridge status' for the verified state of this build."
     ),
-    no_args_is_help=True,
+    no_args_is_help=False,
     add_completion=False,
+    invoke_without_command=True,
 )
 
 providers_app = typer.Typer(help="Inspect model provider adapters.", no_args_is_help=True)
@@ -127,6 +135,55 @@ app.add_typer(compatibility_app, name="compatibility")
 app.add_typer(profile_app, name="profile")
 
 console = Console()
+
+# Shared shutdown state for long-running subcommands (serve / dashboard).
+# SIGINT / SIGTERM set this event; each subcommand registers its own stop
+# callable so a single signal halts everything it started.
+_shutdown_event: threading.Event = threading.Event()
+_stop_handlers: list[Callable[[], None]] = []
+_pid_path: Path | None = None
+
+
+def _write_pid_file() -> None:
+    """Record this process's PID so another ``modelbridge`` can halt it."""
+    global _pid_path
+    _pid_path = resolve_paths().pid_path
+    _pid_path.parent.mkdir(parents=True, exist_ok=True)
+    _pid_path.write_text(str(os.getpid()), encoding="utf-8")
+
+
+def _remove_pid_file() -> None:
+    """Drop the PID file once this process has stopped serving."""
+    global _pid_path
+    if _pid_path is not None:
+        with contextlib.suppress(OSError):
+            _pid_path.unlink(missing_ok=True)
+        _pid_path = None
+
+
+def _install_signal_handlers() -> None:
+    """Install SIGINT/SIGTERM handlers that trigger a graceful halt."""
+
+    def _halt(_signum: int, _frame: object | None) -> None:
+        _shutdown_event.set()
+        for stop in list(_stop_handlers):
+            with contextlib.suppress(Exception):
+                stop()
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        with contextlib.suppress(OSError, ValueError):
+            signal.signal(sig, _halt)
+
+
+def _run_until_stopped(label: str) -> None:
+    """Block until a halt signal arrives, then report it content-free."""
+    try:
+        _shutdown_event.wait()
+    except KeyboardInterrupt:  # pragma: no cover - handled by signal handler
+        pass
+    finally:
+        console.print(f"\n[dim]{label} halted.[/dim]")
+
 
 _PROCEEDABLE_STATUSES = frozenset(
     {CompatibilityStatus.VERIFIED_COMPATIBLE, CompatibilityStatus.COMPATIBLE_WITH_LIMITATIONS}
@@ -199,6 +256,7 @@ def _debug_callback(value: bool) -> None:
 
 @app.callback()
 def root(
+    ctx: typer.Context,
     version: bool = typer.Option(
         False,
         "--version",
@@ -222,6 +280,67 @@ def root(
     ),
 ) -> None:
     """ModelBridge: connect and switch models across supported development platforms."""
+    if ctx.invoked_subcommand is None:
+        _print_start_screen()
+        raise typer.Exit(code=0)
+
+
+def _print_start_screen() -> None:
+    """Claude Code-style start screen shown when no command is given."""
+    provider_registry = create_provider_registry()
+    platform_registry = create_platform_registry()
+
+    console.print()
+    console.print(
+        Panel(
+            Align.center(
+                Text.assemble(
+                    ("ModelBridge ", "bold magenta"),
+                    (f"v{__version__}", "bold cyan"),
+                )
+            ),
+            subtitle=Text(
+                "Local-first model provider connection and switching",
+                style="dim",
+                justify="center",
+            ),
+            border_style="magenta",
+            padding=(1, 4),
+        )
+    )
+    console.print()
+
+    # status line
+    console.print(
+        f"[dim]Python {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro} "
+        f"on {platform_module.system()}[/dim]  •  "
+        f"[bold]{len(provider_registry)} provider(s)[/bold]  •  "
+        f"[bold]{len(platform_registry)} platform(s)[/bold]"
+    )
+    console.print()
+
+    # quick commands
+    table = Table(show_header=False, box=None, padding=(0, 2))
+    table.add_column("Command", style="bold cyan", no_wrap=True)
+    table.add_column("What it does")
+    for cmd, desc in [
+        ("status", "Verified build state, paths, registered adapters"),
+        ("providers list", "List model provider adapters and health"),
+        ("platforms list", "List destination platform adapters"),
+        ("models list --provider ID", "Discover models from a provider"),
+        ("serve", "Start the local API + dashboard"),
+        ("profile list", "Show saved connection profiles"),
+        ("history", "Recent operations from the redacted audit log"),
+    ]:
+        table.add_row(cmd, desc)
+    console.print(table)
+    console.print()
+
+    console.print(
+        "[dim]Usage: modelbridge <command> [options]  "
+        "Run 'modelbridge --help' for full help.[/dim]"
+    )
+    console.print()
 
 
 @app.command()
@@ -307,13 +426,16 @@ def dashboard(
         dashboard.start()
     except (OSError, ValueError) as exc:
         _fail(f"cannot start the dashboard: {exc}")
+    _write_pid_file()
+    _stop_handlers.clear()
+    global _shutdown_event
+    _shutdown_event = threading.Event()
+    _install_signal_handlers()
+    _stop_handlers.append(dashboard.stop)
     console.print(f"Dashboard: http://{host}:{dashboard.port} (api on {host}:{api_port})")
-    try:
-        threading.Event().wait()
-    except KeyboardInterrupt:
-        console.print("\nStopping.")
-    finally:
-        dashboard.stop()
+    _run_until_stopped("Dashboard")
+    _remove_pid_file()
+    dashboard.stop()
 
 
 @app.command()
@@ -374,17 +496,110 @@ def serve(
         except (OSError, ValueError) as exc:
             _fail(f"cannot start the local server: {exc}")
 
+        _stop_handlers.clear()
+        global _shutdown_event
+        _shutdown_event = threading.Event()
+        _write_pid_file()
+        _install_signal_handlers()
+        if dashboard is not None:
+            _stop_handlers.append(dashboard.stop)
+        if api_started:
+            _stop_handlers.append(api.stop)
         console.print(f"API: http://{host}:{api.port}  (Ctrl+C to stop)")
         if dashboard is not None:
             console.print(f"Dashboard: http://{host}:{dashboard.port}")
-        threading.Event().wait()
-    except KeyboardInterrupt:
-        console.print("\nStopping.")
+        _run_until_stopped("Server")
+        _remove_pid_file()
     finally:
         if dashboard is not None:
             dashboard.stop()
         if api_started:
             api.stop()
+
+
+def _process_alive(pid: int) -> bool:
+    """Return True if a process with ``pid`` still exists.
+
+    Cross-platform: on Windows a dead/invalid pid raises OSError instead of
+    ProcessLookupError, so both are treated as gone.
+    """
+    try:
+        os.kill(pid, 0)
+    except (ProcessLookupError, OSError):
+        return False
+    return True
+
+
+def _signal_by_name(name: str) -> int:
+    """Resolve a signal name to its number, case-insensitive."""
+    target = "SIG" + name.upper()
+    for attr in ("SIGTERM", "SIGINT", "SIGKILL", "SIGHUP"):
+        if attr == target and hasattr(signal, attr):
+            return getattr(signal, attr)
+    raise ValueError(f"unsupported signal: {name!r}")
+
+
+@app.command()
+def kill(
+    force: bool = typer.Option(
+        False,
+        "--force",
+        "-F",
+        help="Terminate immediately (SIGKILL) instead of a graceful halt.",
+    ),
+    signal_name: str = typer.Option(
+        "TERM",
+        "--signal",
+        "-s",
+        help="Signal to send to the running server (TERM, INT). Default TERM.",
+    ),
+) -> None:
+    """Halt a running modelbridge serve/dashboard instance via its PID file."""
+    pid_file = resolve_paths().pid_path
+    if not pid_file.exists():
+        _fail("no running modelbridge server found (no PID file)")
+    try:
+        pid = int(pid_file.read_text(encoding="utf-8").strip())
+    except (ValueError, OSError) as exc:
+        _fail(f"cannot read server PID file: {exc}")
+
+    try:
+        sig_num = getattr(signal, "SIGKILL", None) if force else None
+        if sig_num is None:
+            sig_num = _signal_by_name(signal_name)
+    except ValueError as exc:
+        _fail(str(exc))
+
+    sig_name = next(
+        (name for name in ("SIGTERM", "SIGINT", "SIGKILL", "SIGHUP")
+         if hasattr(signal, name) and getattr(signal, name) == sig_num),
+        str(sig_num),
+    )
+
+    try:
+        os.kill(pid, sig_num)
+    except ProcessLookupError:
+        with contextlib.suppress(OSError):
+            pid_file.unlink(missing_ok=True)
+        _fail(f"no process with PID {pid} is running")
+    except PermissionError as exc:
+        _fail(f"cannot signal PID {pid}: {exc}")
+    except OSError as exc:
+        _fail(f"cannot halt PID {pid}: {exc}")
+
+    # Wait for the process to go down, then reap any orphaned PID file.
+    # Only remove it once the process is confirmed dead so a graceful
+    # shutdown still in progress isn't orphaned.
+    for _ in range(50):  # up to ~5 seconds
+        if not _process_alive(pid):
+            break
+        time.sleep(0.1)
+    if not _process_alive(pid):
+        with contextlib.suppress(OSError):
+            pid_file.unlink(missing_ok=True)
+        console.print(f"Halted PID {pid} ({sig_name}).")
+    else:
+        console.print(f"Sent {sig_name} to PID {pid}; it may still be shutting down.")
 
 
 def _print_path(label: str, path: Path) -> None:
