@@ -7,6 +7,7 @@ that LM Studio, llama.cpp, vLLM and Ollama's ``/v1`` layer return.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -25,6 +26,7 @@ from modelbridge.contracts.provider_v1 import (
 from modelbridge.core.errors import (
     ProviderError,
     ProviderResponseError,
+    ProviderTimeoutError,
     UnknownModelError,
 )
 from modelbridge.providers.openai_compatible.adapter import (
@@ -216,6 +218,91 @@ class TestHealthCheck:
         health = make_adapter(handler, api_key="local-dummy-key").health_check()
         assert health.status is HealthStatus.REACHABLE
         assert seen[0].headers["Authorization"] == "Bearer local-dummy-key"
+
+
+class TestGeneration:
+    def test_generate_posts_chat_completion_and_reports_usage(self) -> None:
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            assert request.url.path == "/v1/chat/completions"
+            body = json.loads(request.read())
+            assert body["model"] == "phi4-mini:latest"
+            assert body["stream"] is False
+            return httpx.Response(
+                200,
+                json={
+                    "id": "chatcmpl-1",
+                    "object": "chat.completion",
+                    "choices": [
+                        {
+                            "index": 0,
+                            "message": {"role": "assistant", "content": "Hello"},
+                            "finish_reason": "stop",
+                        }
+                    ],
+                    "usage": {
+                        "prompt_tokens": 5,
+                        "completion_tokens": 1,
+                        "total_tokens": 6,
+                    },
+                },
+            )
+
+        result = make_adapter(handler).generate(
+            model_id="phi4-mini:latest",
+            messages=[{"role": "user", "content": "Hi"}],
+            temperature=0.2,
+            max_tokens=32,
+        )
+        assert result.content == "Hello"
+        assert result.prompt_tokens == 5
+        assert result.completion_tokens == 1
+        assert result.finish_reason == "stop"
+        assert len(seen) == 1
+
+    def test_generate_maps_http_error_status(self) -> None:
+        adapter = make_adapter(json_handler({"error": "unauthorized"}, status=401))
+        with pytest.raises(ProviderResponseError) as exc:
+            adapter.generate(
+                model_id="phi4-mini:latest",
+                messages=[{"role": "user", "content": "Hi"}],
+            )
+        assert exc.value.status_code == 401
+
+    def test_generate_timeout_is_typed(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ReadTimeout("slow", request=request)
+
+        with pytest.raises(ProviderTimeoutError):
+            make_adapter(handler).generate(
+                model_id="phi4-mini:latest",
+                messages=[{"role": "user", "content": "Hi"}],
+            )
+
+    def test_stream_generate_yields_sse_chunks(self) -> None:
+        body = (
+            'data: {"choices":[{"delta":{"role":"assistant","content":"Hel"},'
+            '"finish_reason":null}]}\n\n'
+            'data: {"choices":[{"delta":{"content":"lo"},"finish_reason":null}]}\n\n'
+            'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
+            "data: [DONE]\n\n"
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            assert request.url.path == "/v1/chat/completions"
+            assert json.loads(request.read())["stream"] is True
+            return httpx.Response(200, text=body)
+
+        chunks = list(
+            make_adapter(handler).stream_generate(
+                model_id="phi4-mini:latest",
+                messages=[{"role": "user", "content": "Hi"}],
+            )
+        )
+        assert [chunk.content for chunk in chunks if chunk.content] == ["Hel", "lo"]
+        assert chunks[-1].finish_reason == "stop"
 
 
 class TestListModels:

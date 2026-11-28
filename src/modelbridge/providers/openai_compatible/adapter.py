@@ -44,6 +44,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import time
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 from typing import Any, ClassVar
 from urllib.parse import urlsplit
@@ -65,6 +66,7 @@ from modelbridge.core.errors import (
     ProviderUnreachableError,
     UnknownModelError,
 )
+from modelbridge.providers.base import GenerationChunk, GenerationResult
 from modelbridge.providers.http import fetch_json, fetch_text
 from modelbridge.security.redaction import redact_text
 
@@ -203,12 +205,167 @@ class OpenAICompatibleProviderAdapter:
                 return model
         raise UnknownModelError(self.provider_id, model_id)
 
+    def generate(
+        self,
+        *,
+        model_id: str,
+        messages: Sequence[dict[str, str]],
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> GenerationResult:
+        """Generate a chat completion through the OpenAI-compatible chat route."""
+        started = time.perf_counter()
+        body: dict[str, Any] = {
+            "model": model_id,
+            "messages": list(messages),
+            "stream": False,
+        }
+        if temperature is not None:
+            body["temperature"] = temperature
+        if max_tokens is not None:
+            body["max_tokens"] = max_tokens
+
+        payload = self._request_json("POST", "/chat/completions", json_body=body)
+        choices = payload.get("choices")
+        if not isinstance(choices, list) or not choices:
+            raise ProviderResponseError(
+                self.provider_id,
+                "POST /chat/completions: response has no choices list",
+            )
+        choice = choices[0]
+        if not isinstance(choice, dict):
+            raise ProviderResponseError(
+                self.provider_id,
+                "POST /chat/completions: choices[0] is not an object",
+            )
+        message = choice.get("message")
+        content = message.get("content", "") if isinstance(message, dict) else ""
+        if not isinstance(content, str):
+            raise ProviderResponseError(
+                self.provider_id,
+                "POST /chat/completions: message.content is not a string",
+            )
+
+        usage = payload.get("usage")
+        prompt_tokens = 0
+        completion_tokens = 0
+        if isinstance(usage, dict):
+            prompt = usage.get("prompt_tokens")
+            completion = usage.get("completion_tokens")
+            if isinstance(prompt, int) and not isinstance(prompt, bool) and prompt >= 0:
+                prompt_tokens = prompt
+            if isinstance(completion, int) and not isinstance(completion, bool) and completion >= 0:
+                completion_tokens = completion
+
+        finish_reason = choice.get("finish_reason")
+        if not isinstance(finish_reason, str) or not finish_reason:
+            finish_reason = "stop"
+        return GenerationResult(
+            content=content,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            latency_ms=round((time.perf_counter() - started) * 1000, 3),
+            finish_reason=finish_reason,
+        )
+
+    def stream_generate(
+        self,
+        *,
+        model_id: str,
+        messages: Sequence[dict[str, str]],
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> Iterator[GenerationChunk]:
+        """Yield OpenAI-compatible Server-Sent Events from chat/completions."""
+        if self.requires_credential and self._api_key is None:
+            raise ProviderError(self.provider_id, _CREDENTIAL_REQUIRED_MESSAGE)
+
+        body: dict[str, Any] = {
+            "model": model_id,
+            "messages": list(messages),
+            "stream": True,
+        }
+        if temperature is not None:
+            body["temperature"] = temperature
+        if max_tokens is not None:
+            body["max_tokens"] = max_tokens
+
+        url = f"{self._endpoint.base_url}/chat/completions"
+        try:
+            with self._client.stream(
+                "POST",
+                url,
+                json=body,
+                timeout=self._endpoint.timeout_seconds,
+                headers=self._headers(),
+            ) as response:
+                if response.status_code >= 400:
+                    raise ProviderResponseError(
+                        self.provider_id,
+                        f"POST /chat/completions: HTTP {response.status_code}",
+                        status_code=response.status_code,
+                    )
+                for line in response.iter_lines():
+                    if not line:
+                        continue
+                    if line.startswith("data:"):
+                        line = line[5:].strip()
+                    if line == "[DONE]":
+                        yield GenerationChunk(content="", finish_reason="stop")
+                        return
+                    try:
+                        payload = json.loads(line)
+                    except json.JSONDecodeError as exc:
+                        raise ProviderResponseError(
+                            self.provider_id,
+                            "POST /chat/completions: invalid streaming JSON",
+                        ) from exc
+                    if not isinstance(payload, dict):
+                        raise ProviderResponseError(
+                            self.provider_id,
+                            "POST /chat/completions: streaming response is not an object",
+                        )
+                    choices = payload.get("choices")
+                    if not isinstance(choices, list) or not choices:
+                        continue
+                    choice = choices[0]
+                    if not isinstance(choice, dict):
+                        continue
+                    delta = choice.get("delta")
+                    content = delta.get("content", "") if isinstance(delta, dict) else ""
+                    if not isinstance(content, str):
+                        raise ProviderResponseError(
+                            self.provider_id,
+                            "POST /chat/completions: delta.content is not a string",
+                        )
+                    finish_reason = choice.get("finish_reason")
+                    if content:
+                        yield GenerationChunk(
+                            content=content,
+                            finish_reason=(
+                                finish_reason if isinstance(finish_reason, str) else None
+                            ),
+                        )
+                    elif isinstance(finish_reason, str) and finish_reason:
+                        yield GenerationChunk(content="", finish_reason=finish_reason)
+                        return
+        except httpx.TimeoutException as exc:
+            raise ProviderTimeoutError(self.provider_id, str(exc)) from exc
+        except httpx.TransportError as exc:
+            raise ProviderUnreachableError(self.provider_id, str(exc)) from exc
+
     def _headers(self) -> dict[str, str]:
         if self._api_key is None:
             return {}
         return {"Authorization": f"Bearer {self._api_key}"}
 
-    def _request_json(self, method: str, path: str) -> dict[str, Any]:
+    def _request_json(
+        self,
+        method: str,
+        path: str,
+        *,
+        json_body: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         if self.requires_credential and self._api_key is None:
             raise ProviderError(self.provider_id, _CREDENTIAL_REQUIRED_MESSAGE)
         url = f"{self._endpoint.base_url}{path}"
@@ -219,6 +376,7 @@ class OpenAICompatibleProviderAdapter:
             provider_id=self.provider_id,
             timeout_seconds=self._endpoint.timeout_seconds,
             headers=self._headers(),
+            json_body=json_body,
         )
 
     def _health(self, status: HealthStatus, started: float, message: str | None) -> ProviderHealth:

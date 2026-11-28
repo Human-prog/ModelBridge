@@ -38,6 +38,98 @@ in [`ROADMAP.md`](ROADMAP.md).
 
 **Blockers:** none.
 
+## Current implementation reality (2026-11-28)
+
+The earlier phase claims remain historical evidence, not a claim that every
+current build is green. As of this update:
+
+- Configuration switching is implemented through the transaction engine,
+  including `dry_run`, backup, verification and audit behaviour.
+- Ollama exposes a generation protocol for non-streaming and streaming chat.
+- OpenAI-compatible providers expose chat generation and Server-Sent Events
+  streaming through `/chat/completions`, with reported usage for non-streaming
+  responses and typed timeout/transport/HTTP errors.
+- `/v1/chat/completions` executes supported provider generation when the
+  selected provider implements the generation protocol. Unsupported providers
+  fail explicitly rather than returning a routed placeholder.
+- `/api/switch/preview` and `/api/switch/approve` use the transaction engine.
+- `/api/add-key` is removed and returns `410 Gone`; credential values are
+  managed only through the existing OS-vault credential commands.
+- Analytics are process-local in-memory metrics and are labelled as such.
+- Non-loopback API binding requires explicit opt-in and a bearer token.
+- The dashboard page server itself remains unauthenticated and rejects
+  non-loopback binds. Its credential page has no key-entry form.
+- Dashboard UI for agent, context, workflow and integration surfaces remains
+  blocked until their backend contracts exist.
+- The current worktree must pass Ruff, Mypy and pytest before this status is
+  upgraded to a full release gate.
+
+## Verification gate (2026-11-28)
+
+- `ruff check .` - passed.
+- `ruff format --check .` - passed; 202 files already formatted.
+- `mypy` - passed; no issues found in 165 source files.
+- `pytest -q` - passed for the full repository suite.
+- `pip-audit` - no known PyPI vulnerabilities found. Local editable
+  `modelbridge` and `aegisforge-x` entries are not available on PyPI and are
+  explicitly reported by pip-audit as not auditable in that database.
+
+## OpenAI-compatible generation gate (2026-11-28)
+
+- Mocked unit tests cover non-streaming generation, SSE streaming, usage
+  reporting, HTTP status errors, and timeout errors.
+- Real-socket fixture tests cover generation and streaming against an
+  OpenAI-compatible HTTP endpoint.
+- The adapter sends `/chat/completions` under the configured API root, sends
+  bearer authorization only when configured, and uses the configured endpoint
+  timeout.
+- Live LM Studio, llama.cpp, and vLLM installations are not claimed as
+  tested unless an installation is available and probed on the current
+  machine; Ollama's `/v1` compatibility path remains fixture/live covered
+  through the shared protocol.
+
+## Credential and authentication UI follow-up
+
+- The Credentials tab does not accept provider API keys. Settings > API access
+  accepts the API bearer token and attaches it to dashboard API requests; the
+  token is held only in page memory and clears on reload.
+- This token authenticates API requests only. The dashboard itself has no
+  independent authentication and remains loopback-only.
+- Focused API/dashboard tests, `ruff check .`, `ruff format --check .`, and
+  `mypy` passed.
+- The full pytest run completed with one failure in
+  `test_list_shows_the_recorded_backup`: its Rich table assertion is sensitive
+  to the temporary path length. That test passed when rerun with a shorter
+  temporary directory; the full suite is not recorded as green.
+
+## Dashboard bind restriction
+
+- `LocalDashboard.start()` rejects all non-loopback hosts; `--allow-remote`
+  is no longer available for the dashboard command.
+- `modelbridge serve --allow-remote` applies only to the API. When enabled,
+  the dashboard still binds to the local loopback host.
+- Focused dashboard, serve CLI, and API tests passed with a short writable
+  pytest temp directory; Ruff lint/format and mypy passed.
+- The full suite was not rerun for this bind restriction; see the preceding
+  full-suite result and its temp-path-sensitive failure.
+
+## Context writes and acceptance execution
+
+- Context package storage rejects duplicate IDs instead of replacing existing
+  package content.
+- The release acceptance runner executes its generated Bash script, records
+  command output, and raises when the script or a command fails; acceptance
+  commands no longer suppress failures.
+- Regression tests were added for token handling, duplicate context IDs, and
+  acceptance success/failure.
+- `.\.venv\Scripts\python.exe -m ruff check .`: passed.
+- `.\.venv\Scripts\python.exe -m ruff format --check .`: passed (202 files).
+- `.\.venv\Scripts\python.exe -m mypy`: passed (165 source files).
+- Full pytest, `pip_audit`, and the real acceptance script were not run in this
+  non-isolated environment. The pytest temp directory ACL grants the current
+  owner full control; no access-denied condition was reproduced, so no ACL
+  change was made.
+
 ## Current state
 
 Phases 1-3 work end to end on the development machine. ModelBridge discovers

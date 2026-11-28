@@ -160,3 +160,11 @@ class ModelRegistryError(ModelBridgeError):
     documented rebuild path is to move the file away and refresh from live
     providers (see ``docs/ROADMAP.md``, Phase 4).
     """
+
+
+class VaultUnavailableError(ModelBridgeError):
+    """The OS-native credential vault is unavailable or not configured."""
+
+
+class CredentialNotFoundError(ModelBridgeError):
+    """A credential reference was not found in the vault."""

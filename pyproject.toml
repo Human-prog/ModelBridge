@@ -32,7 +32,6 @@ dependencies = [
 dev = [
     "bandit>=1.7",
     "mypy>=1.10",
-    "pydantic-mypy>=1.7",
     "pip-audit>=2.7",
     "pytest>=8.2",
     "pytest-cov>=5.0",
@@ -83,6 +82,10 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = "cryptography.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["opentelemetry", "opentelemetry.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

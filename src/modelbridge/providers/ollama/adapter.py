@@ -27,8 +27,10 @@ Model identifiers are returned exactly as Ollama reports them (for example
 
 from __future__ import annotations
 
+import json
 import re
 import time
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 from typing import Any, ClassVar
 
@@ -51,6 +53,7 @@ from modelbridge.core.errors import (
     ProviderUnreachableError,
     UnknownModelError,
 )
+from modelbridge.providers.base import GenerationChunk, GenerationResult
 from modelbridge.providers.http import fetch_json, fetch_text
 from modelbridge.security.redaction import redact_text
 
@@ -162,6 +165,109 @@ class OllamaProviderAdapter:
         return self._descriptor_from_entry(
             payload, entry_label="POST /api/show", verbatim_model_id=model_id
         )
+
+    def generate(
+        self,
+        *,
+        model_id: str,
+        messages: Sequence[dict[str, str]],
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> GenerationResult:
+        """Generate a chat completion through Ollama's documented API."""
+        started = time.perf_counter()
+        body: dict[str, Any] = {
+            "model": model_id,
+            "messages": list(messages),
+            "stream": False,
+        }
+        options: dict[str, Any] = {}
+        if temperature is not None:
+            options["temperature"] = temperature
+        if max_tokens is not None:
+            options["num_predict"] = max_tokens
+        if options:
+            body["options"] = options
+        payload = self._request_json("POST", "/api/chat", json_body=body)
+        message = payload.get("message")
+        content = message.get("content", "") if isinstance(message, dict) else ""
+        if not isinstance(content, str):
+            raise ProviderResponseError(
+                self.provider_id, "POST /api/chat: message.content is not a string"
+            )
+        prompt_tokens = payload.get("prompt_eval_count")
+        completion_tokens = payload.get("eval_count")
+        return GenerationResult(
+            content=content,
+            prompt_tokens=prompt_tokens if isinstance(prompt_tokens, int) else 0,
+            completion_tokens=completion_tokens if isinstance(completion_tokens, int) else 0,
+            latency_ms=round((time.perf_counter() - started) * 1000, 3),
+            finish_reason="stop" if payload.get("done") is True else "unknown",
+        )
+
+    def stream_generate(
+        self,
+        *,
+        model_id: str,
+        messages: Sequence[dict[str, str]],
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> Iterator[GenerationChunk]:
+        """Yield bounded NDJSON chat chunks from Ollama."""
+        body: dict[str, Any] = {
+            "model": model_id,
+            "messages": list(messages),
+            "stream": True,
+        }
+        options: dict[str, Any] = {}
+        if temperature is not None:
+            options["temperature"] = temperature
+        if max_tokens is not None:
+            options["num_predict"] = max_tokens
+        if options:
+            body["options"] = options
+        url = f"{self._endpoint.base_url}/api/chat"
+        try:
+            with self._client.stream(
+                "POST",
+                url,
+                json=body,
+                timeout=self._endpoint.timeout_seconds,
+            ) as response:
+                if response.status_code >= 400:
+                    raise ProviderResponseError(
+                        self.provider_id,
+                        f"POST /api/chat: HTTP {response.status_code}",
+                        status_code=response.status_code,
+                    )
+                for line in response.iter_lines():
+                    if not line:
+                        continue
+                    try:
+                        payload = json.loads(line)
+                    except json.JSONDecodeError as exc:
+                        raise ProviderResponseError(
+                            self.provider_id, "POST /api/chat: invalid streaming JSON"
+                        ) from exc
+                    if not isinstance(payload, dict):
+                        raise ProviderResponseError(
+                            self.provider_id, "POST /api/chat: streaming response is not an object"
+                        )
+                    message = payload.get("message")
+                    content = message.get("content", "") if isinstance(message, dict) else ""
+                    if not isinstance(content, str):
+                        raise ProviderResponseError(
+                            self.provider_id, "POST /api/chat: message.content is not a string"
+                        )
+                    if content:
+                        yield GenerationChunk(content=content)
+                    if payload.get("done") is True:
+                        yield GenerationChunk(content="", finish_reason="stop")
+                        return
+        except httpx.TimeoutException as exc:
+            raise ProviderTimeoutError(self.provider_id, str(exc)) from exc
+        except httpx.RequestError as exc:
+            raise ProviderUnreachableError(self.provider_id, str(exc)) from exc
 
     def _request_json(
         self, method: str, path: str, *, json_body: dict[str, Any] | None = None

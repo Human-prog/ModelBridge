@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
 
 from modelbridge.release import (
     AcceptanceScript,
@@ -163,8 +167,56 @@ class TestAcceptanceScript:
         content = script.generate_script()
         assert content.startswith("#!/usr/bin/env bash")
         assert "MODELBRIDGE_VERSION" in content
-        # Fresh environment -> install -> verify -> route -> rollback -> audit.
-        assert "python3 -m venv" in content
+        # Fresh environment -> install -> verify -> compatibility -> rollback -> audit.
+        assert "PYTHON=python3" in content
+        assert '"$PYTHON" -m venv "$VENV_DIR"' in content
+        assert 'VENV_BIN="$VENV_DIR/Scripts"' in content
+        assert 'VENV_BIN="$VENV_DIR/bin"' in content
+        assert "mktemp -d" in content
+        assert "VENV_DIR already exists" in content
         assert "modelbridge status" in content
         assert "models refresh" in content
+        assert "compatibility check --provider ollama" in content
         assert "rollback" in content
+        assert "switch --provider ollama --model" in content
+        assert "|| true" not in content
+
+    def test_run_script_executes_and_records_success(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        completed = subprocess.CompletedProcess(
+            args=["bash", "-c", ""], returncode=0, stdout="checks passed", stderr=""
+        )
+        run = Mock(return_value=completed)
+        monkeypatch.setattr("modelbridge.release.subprocess.run", run)
+        script = AcceptanceScript(tmp_path)
+
+        results = script.run_script()
+
+        run.assert_called_once_with(
+            ["bash", "-c", script.generate_script()],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        assert results[0].status == "passed"
+        assert results[0].output == "checks passed"
+
+    def test_run_script_records_and_raises_command_failure(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        failure = subprocess.CalledProcessError(
+            2, ["bash", "-c", ""], output="partial output", stderr="command failed"
+        )
+        run = Mock(side_effect=failure)
+        monkeypatch.setattr("modelbridge.release.subprocess.run", run)
+        script = AcceptanceScript(tmp_path)
+
+        with pytest.raises(subprocess.CalledProcessError):
+            script.run_script()
+
+        assert script.results[0].status == "failed"
+        assert "partial output" in script.results[0].output
+        assert "command failed" in script.results[0].output
+        assert script.results[0].error == "acceptance script exited with status 2"

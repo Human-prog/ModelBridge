@@ -76,8 +76,11 @@ class CredentialStore(ABC):
         """Return True when the OS-native vault is available."""
 
     @abstractmethod
-    def store_credential(self, secret: str) -> str:
+    def store_credential(self, secret: str, reference: str | None = None) -> str:
         """Store a secret in the OS vault and return an opaque reference ID.
+
+        If *reference* is provided, use it as the credential key; otherwise
+        generate a new opaque reference ID.
 
         The reference ID is what is stored in connection profiles.
         After storing, the clear-text *secret* must not be retained by this
@@ -135,11 +138,12 @@ class KeyringVault(CredentialStore):
     def vault_available(self) -> bool:
         return self._available
 
-    def store_credential(self, secret: str) -> str:
+    def store_credential(self, secret: str, reference: str | None = None) -> str:
         """Store a secret in the OS vault and return an opaque reference ID."""
         if not self._available:
             raise VaultUnavailableError("No OS-native credential vault available")
-        reference = uuid.uuid4().hex
+        if reference is None:
+            reference = uuid.uuid4().hex
         try:
             keyring.set_password(KEYRING_SERVICE, reference, secret)
         except Exception as exc:  # broad; keyring backend failure
@@ -206,13 +210,17 @@ class FallbackCredentialStore(CredentialStore):
     def vault_available(self) -> bool:
         return self._available
 
-    def store_credential(self, secret: str) -> str:
+    def store_credential(self, secret: str, reference: str | None = None) -> str:
         """Store a secret in-memory and return an opaque reference ID.
+
+        If *reference* is provided, use it as the credential key; otherwise
+        generate a new opaque reference ID.
 
         Warning: the secret is lost when the process exits.  Do not use in
         production without an OS-native vault.
         """
-        reference = uuid.uuid4().hex
+        if reference is None:
+            reference = uuid.uuid4().hex
         self._store[reference] = secret
         secret = ""
         return reference
@@ -280,8 +288,11 @@ class EncryptedCredentialStore(CredentialStore):
     def vault_available(self) -> bool:
         return self._available
 
-    def store_credential(self, secret: str) -> str:
+    def store_credential(self, secret: str, reference: str | None = None) -> str:
         """Encrypt ``secret`` with AEGISFORGE-X and store in the wrapped vault.
+
+        If *reference* is provided, use it as the credential key; otherwise
+        the wrapped store generates a new opaque reference ID.
 
         Returns the opaque reference ID from the wrapped store.
         """
@@ -292,7 +303,7 @@ class EncryptedCredentialStore(CredentialStore):
             )
         # Encrypt the secret value with AEGISFORGE-X before storing
         envelope = self._crypto.seal_profile(secret.encode("utf-8"), aad=b"modelbridge:credential")
-        reference = self._wrapped.store_credential(envelope.hex())
+        reference = self._wrapped.store_credential(envelope.hex(), reference)
         # Wipe the envelope from memory as soon as possible
         envelope = b""
         return reference

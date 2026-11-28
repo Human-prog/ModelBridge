@@ -141,7 +141,7 @@ class TestEncryptedCredentialStore:
             def vault_available(self) -> bool:
                 return False
 
-            def store_credential(self, secret: str) -> str:
+            def store_credential(self, secret: str, reference: str | None = None) -> str:
                 raise VaultUnavailableError("broken")
 
             def get_credential(self, reference: str) -> str:

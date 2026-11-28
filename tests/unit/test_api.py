@@ -108,7 +108,7 @@ class TestLifecycle:
 
     def test_non_loopback_requires_explicit_opt_in(self, isolated_home: Path) -> None:
         server = LocalAPIServer(host="0.0.0.0", port=0)  # noqa: S104 - testing the refusal
-        with pytest.raises(ValueError, match="no authentication"):
+        with pytest.raises(ValueError, match="requires --allow-remote"):
             server.start()
         assert server.is_running is False
 

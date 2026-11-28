@@ -70,3 +70,15 @@ administrator rights, it is reported as a manual step instead.
 ModelBridge does not defeat malware, does not modify OS security settings, does
 not install kernel drivers, and does not execute model-generated commands. The
 full threat model is in `docs/security/THREAT_MODEL.md`.
+
+## Network exposure
+
+The local API binds to loopback by default. A non-loopback API bind requires
+explicit opt-in and a bearer token (`MODELBRIDGE_API_TOKEN` or `--api-token`).
+The dashboard page server has no independent authentication and enforces
+loopback-only binding; remote dashboard access is unsupported. In Settings >
+API access, the dashboard can attach a bearer token to its API requests. That
+token is held only in page memory, is not persisted, and does not authenticate
+or enable remote access to the dashboard itself. `modelbridge serve
+--allow-remote` applies only to the API; remote API access remains protected
+by bearer authentication.

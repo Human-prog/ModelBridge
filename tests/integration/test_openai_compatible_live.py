@@ -18,6 +18,7 @@ Three layers, all against real network sockets:
 
 from __future__ import annotations
 
+import json
 import shutil
 import threading
 from collections.abc import Iterator
@@ -78,6 +79,39 @@ class _FixtureHandler(BaseHTTPRequestHandler):
             return
         if self.path == server.models_path:
             self._respond(200, server.models_body, "application/json")
+            return
+        self._respond(404, b"not found", "text/plain")
+
+    def do_POST(self) -> None:
+        server = cast("_FixtureServer", self.server)
+        length = int(self.headers.get("Content-Length", "0"))
+        payload = json.loads(self.rfile.read(length))
+        server.requests.append((self.path, dict(self.headers)))
+        if server.requires_auth and (
+            self.headers.get("Authorization") != f"Bearer {server.api_key}"
+        ):
+            self._respond(401, b'{"error":"unauthorized"}', "application/json")
+            return
+        if self.path == "/v1/chat/completions":
+            if payload.get("stream") is True:
+                body = (
+                    b'data: {"choices":[{"delta":{"content":"Hello"},"finish_reason":null}]}\n\n'
+                    b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
+                    b"data: [DONE]\n\n"
+                )
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            body = (
+                b'{"id":"chatcmpl-fixture","object":"chat.completion","choices":'
+                b'[{"index":0,"message":{"role":"assistant","content":"Hello"},'
+                b'"finish_reason":"stop"}],"usage":{"prompt_tokens":5,'
+                b'"completion_tokens":1,"total_tokens":6}}'
+            )
+            self._respond(200, body, "application/json")
             return
         self._respond(404, b"not found", "text/plain")
 
@@ -151,6 +185,25 @@ class TestFixtureServer:
             assert described.model_id == "phi4-mini:latest"
             # Only the documented list endpoint was contacted.
             assert [path for path, _headers in server.requests] == ["/v1/models"] * 3
+
+    def test_chat_generation_and_streaming_against_real_sockets(self) -> None:
+        with fixture_server() as server:
+            adapter = _adapter(f"{server.base_url}/v1")
+            result = adapter.generate(
+                model_id="phi4-mini:latest",
+                messages=[{"role": "user", "content": "Hi"}],
+            )
+            assert result.content == "Hello"
+            assert result.prompt_tokens == 5
+            assert result.completion_tokens == 1
+
+            chunks = list(
+                adapter.stream_generate(
+                    model_id="phi4-mini:latest",
+                    messages=[{"role": "user", "content": "Hi"}],
+                )
+            )
+            assert "".join(chunk.content for chunk in chunks) == "Hello"
 
     def test_auth_required_endpoint_maps_to_auth_failed_then_works_with_key(self) -> None:
         with fixture_server(requires_auth=True) as server:
