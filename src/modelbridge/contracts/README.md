@@ -15,6 +15,7 @@ exchange only the data structures defined in this package.
 | `compatibility_v1.py` | 1 | `CompatibilityStatus`, `CompatibilityFinding`, `CompatibilityAssessment` |
 | `agent_v1.py` | 1 | `AgentDescriptor`, `AgentHealth`, `AgentRegistration`, `AgentCapability`, `AgentCommunicationMessage`, agent enums |
 | `context_v1.py` | 1 | `ContextPackage`, `ContextTransfer`, `TransformationRecord`, context enums |
+| `workflow_v1.py` | 1 | `WorkflowDefinition`, `TaskDefinition`, `Checkpoint`, `WorkflowExecutionRecord`, workflow enums |
 
 ## Versioning policy
 
