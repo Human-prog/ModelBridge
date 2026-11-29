@@ -40,7 +40,7 @@ class LossAwareTransformer:
     def __init__(
         self,
         store: SQLiteContextStore,
-        audit: ContextAuditLog,
+        audit: ContextAuditLog | None = None,
     ) -> None:
         self._store = store
         self._audit = audit
@@ -89,7 +89,8 @@ class LossAwareTransformer:
         )
 
         self._store.store(derived)
-        self._audit.log_transform(source.id, derived.id, transform_type)
+        if self._audit is not None:
+            self._audit.log_transform(source.id, derived.id, transform_type)
         logger.debug(
             "LossAwareTransformer.transform: derived package created (id=%s, parent_id=%s)",
             derived.id,
@@ -146,7 +147,8 @@ class LossAwareTransformer:
             chain_length,
             package_id,
         )
-        self._audit.log_recover(package_id, current.id, chain_length)
+        if self._audit is not None:
+            self._audit.log_recover(package_id, current.id, chain_length)
         return current
 
     # -- chain verification -------------------------------------------------
@@ -159,7 +161,7 @@ class LossAwareTransformer:
         """
         from pydantic import ValidationError
 
-        from modelbridge.context.store import _compute_checksum
+        from modelbridge.context import _compute_checksum
 
         current_id: str | None = package_id
         visited: set[str] = set()

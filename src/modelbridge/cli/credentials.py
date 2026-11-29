@@ -5,9 +5,9 @@ from __future__ import annotations
 import typer
 
 from modelbridge.cli import _fail, console
-from modelbridge.core.errors import CredentialNotFoundError, VaultUnavailableError
 from modelbridge.security import get_securecore
 from modelbridge.security.redaction import redact_exception
+from modelbridge.security.securecore import CredentialNotFoundError, VaultUnavailableError
 
 credential_app = typer.Typer(
     help="Manage credentials stored in the OS-native vault.", no_args_is_help=True

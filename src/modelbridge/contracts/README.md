@@ -13,6 +13,8 @@ exchange only the data structures defined in this package.
 | `profile_v1.py` | 1 | `ConnectionProfile` |
 | `operation_v1.py` | 1 | `OperationResult`, `ConfigurationPlan`, `BackupReference`, `ValidationResult`, `VerificationResult`, phase/outcome enums |
 | `compatibility_v1.py` | 1 | `CompatibilityStatus`, `CompatibilityFinding`, `CompatibilityAssessment` |
+| `agent_v1.py` | 1 | `AgentDescriptor`, `AgentHealth`, `AgentRegistration`, `AgentCapability`, `AgentCommunicationMessage`, agent enums |
+| `context_v1.py` | 1 | `ContextPackage`, `ContextTransfer`, `TransformationRecord`, context enums |
 
 ## Versioning policy
 

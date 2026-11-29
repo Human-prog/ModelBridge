@@ -67,9 +67,19 @@ class SQLiteContextStore:
         )
         self._conn.commit()
 
-    def store(self, package: ContextPackage) -> None:
-        """Store a context package without replacing an existing id."""
+    def store(self, package: Any, *, overwrite: bool = False) -> None:
+        """Store a context package.
+
+        By default an existing id is not replaced and
+        :class:`DuplicateContextPackageError` is raised.  Pass ``overwrite=True``
+        to replace an existing record (used for controlled chain repair).
+        """
         data = package.model_dump(mode="json")
+        # Support both in-flight (id) and contract (package_id) schemas.
+        if "id" not in data and "package_id" in data:
+            data["id"] = data["package_id"]
+        if overwrite:
+            self._conn.execute("DELETE FROM context_packages WHERE id = ?", (data["id"],))
         cursor = self._conn.execute(
             """
             INSERT INTO context_packages

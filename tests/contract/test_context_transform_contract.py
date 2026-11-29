@@ -177,7 +177,8 @@ def test_recover_original_circular_chain_raises(
             parent_id=step1.id,
             transform_type=source.transform_type,
             created_at=source.created_at,
-        )
+        ),
+        overwrite=True,
     )
     with pytest.raises(TransformationError, match="Circular transformation chain"):
         transformer.recover_original(cyclic.id)

@@ -205,21 +205,21 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
-    --bg: #0b0f16;
-    --surface: #111820;
-    --card: #141d27;
-    --card-hover: #192430;
-    --border: #263240;
+    --bg: #090D14;
+    --surface: #111A28;
+    --card: #172235;
+    --card-hover: #1d2b3f;
+    --border: #253449;
     --border-hover: #3a4a5d;
-    --text: #f2f5f7;
-    --text-muted: #9aa7b4;
-    --accent: #72a9c8;
-    --accent-hover: #91bfd5;
-    --success: #4ade80;
-    --warning: #fbbf24;
-    --danger: #f87171;
-    --muted-bg: #1f2937;
-    --code-bg: #0b1120;
+    --text: #F1F5F9;
+    --text-muted: #94A3B8;
+    --accent: #60A5FA;
+    --accent-hover: #93C5FD;
+    --success: #34D399;
+    --warning: #FBBF24;
+    --danger: #F87171;
+    --muted-bg: #172235;
+    --code-bg: #0C121D;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -444,10 +444,11 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
 <body>
 <aside class="top-nav" aria-label="Dashboard sections">
   <div class="workspace-mark"><span class="brand-dot"></span><span>MODELBRIDGE</span><small>LOCAL WORKSPACE</small></div>
-  <div class="nav-group"><span class="nav-label">WORKSPACE</span><a href="#overview">Overview</a><a href="#connections">Connections</a><a href="#agents">Agents <em>planned</em></a><a href="#workflows">Workflows <em>planned</em></a></div>
+  <div class="nav-group"><span class="nav-label">WORKSPACE</span><a href="#overview">Overview</a><a href="#connections">Connections</a><a href="#workspaces">Workspaces <em>planned</em></a></div>
   <div class="nav-group"><span class="nav-label">AI INFRASTRUCTURE</span><a href="#models">Models</a><a href="#providers">Providers</a><a href="#platforms">Platforms</a><a href="#integrations">Integrations <em>planned</em></a></div>
+  <div class="nav-group"><span class="nav-label">AGENT ECOSYSTEM</span><a href="#agents">Agents <em>planned</em></a><a href="#capabilities">Capabilities <em>planned</em></a><a href="#workflows">Workflows <em>planned</em></a></div>
   <div class="nav-group"><span class="nav-label">CONTEXT ENGINE</span><a href="#context-packages">Context Packages <em>planned</em></a><a href="#transfers">Transfers <em>planned</em></a><a href="#archives">Archives <em>planned</em></a><a href="#transformations">Transformation History <em>planned</em></a></div>
-  <div class="nav-group"><span class="nav-label">OPERATIONS</span><a href="#activity">Activity</a><a href="#analytics">Analytics</a><a href="#system-health">System Health</a></div>
+  <div class="nav-group"><span class="nav-label">OBSERVABILITY</span><a href="#activity">Activity</a><a href="#analytics">Analytics</a><a href="#system-health">System Health</a></div>
   <div class="nav-group"><span class="nav-label">SECURITY</span><a href="#security">Security</a><a href="#credentials">Credentials</a><a href="#permissions">Permissions <em>planned</em></a><a href="#audit-logs">Audit Logs</a></div>
   <div class="nav-group"><span class="nav-label">CONFIGURATION</span><a href="#settings">Settings</a><a href="#api">Local API</a></div>
   <div class="workspace-footer" role="button" tabindex="0" onclick="toggleUserMenu(event)" onkeydown="if(event.key==='Enter'||event.key===' ')toggleUserMenu(event)"><span class="workspace-avatar">MB</span><span><strong>Local user</strong><small>Loopback workspace</small></span><span class="chevron">⌄</span></div>
@@ -1155,12 +1156,14 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     agents: ['Agents', 'Agent registration and capability discovery are planned for a future backend milestone.'],
     workflows: ['Workflows', 'Persistent workflow orchestration is planned for a future backend milestone.'],
     context: ['Context Engine', 'Context extraction and transfer surfaces are planned for a future backend milestone.'],
+    workspaces: ['Workspaces', 'Workspace management is planned for a future backend milestone.'],
+    capabilities: ['Capabilities', 'Agent capability discovery is planned for a future backend milestone.'],
     api: ['Local API', 'The existing loopback API contract used by clients and the dashboard.'],
   };
 
   function showRoute(route) {
     const key = ROUTE_META[route] ? route : 'overview';
-    const plannedRoutes = ['agents', 'workflows', 'context', 'integrations', 'context-packages', 'transfers', 'archives', 'transformations', 'permissions'];
+    const plannedRoutes = ['agents', 'workflows', 'context', 'integrations', 'context-packages', 'transfers', 'archives', 'transformations', 'permissions', 'workspaces', 'capabilities'];
     const viewKey = plannedRoutes.includes(key) ? 'planned' : (['api', 'credentials'].includes(key) ? 'settings' : (key === 'audit-logs' ? 'activity' : key));
     document.querySelectorAll('.route-view').forEach((view) => { view.hidden = view.id !== `route-${viewKey}`; });
     document.querySelectorAll('.top-nav a').forEach((link) => link.classList.toggle('active', link.getAttribute('href') === `#${key}`));

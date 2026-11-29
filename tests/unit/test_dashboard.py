@@ -129,9 +129,12 @@ class TestDashboardPage:
         html = LocalDashboard().get_dashboard_html()
         assert 'id="api-token-input"' in html
         assert "Authorization: `Bearer ${apiBearerToken}`" in html
-        assert html.count("apiRequestHeaders()") >= 2
-        assert "localStorage" not in html
+        assert html.count("apiRequestHeaders") >= 3
+        # localStorage is used for non-secret UI preferences (theme, density,
+        # refresh interval) only; the bearer token itself must never be
+        # persisted there.
         assert "sessionStorage" not in html
+        assert "localStorage.setItem(`modelbridge-" in html
 
     def test_page_includes_layout_markers(self) -> None:
         dashboard = LocalDashboard()
