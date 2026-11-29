@@ -228,7 +228,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     --code-bg: #0C121D;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
          background: radial-gradient(circle at 76% -10%, rgba(44,126,176,.13), transparent 34%),
                      radial-gradient(circle at 10% 20%, rgba(38,74,122,.08), transparent 28%), var(--bg);
          color: var(--text); line-height: 1.5; }
