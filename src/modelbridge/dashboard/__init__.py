@@ -500,6 +500,14 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     <div id="settings-api-panel" class="settings-panel" hidden><div class="dashboard-grid"><div class="card"><h2>API access</h2><form class="api-auth-form" onsubmit="connectApi(event)"><label for="api-token-input">API bearer token</label><input id="api-token-input" class="api-token-input" type="password" autocomplete="off" spellcheck="false"><div class="action-row"><button class="btn" type="submit">Connect</button><button class="btn btn-secondary" type="button" onclick="clearApiToken()">Clear token</button></div><p id="api-auth-status" class="muted" aria-live="polite">Enter a token only when the API requires bearer authentication. It stays in this page's memory and clears when the page reloads.</p></form><div id="settings-api-info"><p class="muted">Loading API information...</p></div></div><div class="card"><h2>Connection posture</h2><div id="settings-posture"><p class="muted">Loading posture...</p></div></div></div></div>
     <div id="settings-credentials" class="settings-panel" hidden><div class="dashboard-grid"><div class="card"><h2>Credential management</h2><p class="muted">Provider credentials are not accepted or displayed in this dashboard. Store them in the OS-native vault with <code>modelbridge credential store</code>, then reference them from a connection profile.</p></div><div class="card"><h2>Security</h2><p class="muted">The dashboard has no separate authentication and is intentionally loopback-only. The API bearer token authenticates API requests only; it does not enable remote dashboard access.</p></div></div></div>
   </section>
+  <section id="route-agents" class="route-view" hidden><div class="section-heading"><div><h2>Agents</h2><p>Registered AI agents and their capabilities.</p></div><button class="btn" onclick="loadAgents()">Refresh</button></div><div class="card table-card"><div id="agents-content"><p class="muted">Loading agents...</p></div></div></section>
+  <section id="route-context-packages" class="route-view" hidden><div class="section-heading"><div><h2>Context Packages</h2><p>Stored context packages for transfer.</p></div><button class="btn" onclick="loadContextPackages()">Refresh</button></div><div class="card table-card"><div id="context-packages-content"><p class="muted">Loading packages...</p></div></div></section>
+  <section id="route-transfers" class="route-view" hidden><div class="section-heading"><div><h2>Transfers</h2><p>Context transfer history.</p></div><button class="btn" onclick="loadContextTransfers()">Refresh</button></div><div class="card table-card"><div id="transfers-content"><p class="muted">Loading transfers...</p></div></div></section>
+  <section id="route-workflows" class="route-view" hidden><div class="section-heading"><div><h2>Workflows</h2><p>Workflow definitions and execution status.</p></div><button class="btn" onclick="loadWorkflows()">Refresh</button></div><div class="card table-card"><div id="workflows-content"><p class="muted">Loading workflows...</p></div></div></section>
+  <section id="route-integrations" class="route-view" hidden><div class="section-heading"><div><h2>Integrations</h2><p>Registered integrations and connectors.</p></div><button class="btn" onclick="loadIntegrations()">Refresh</button></div><div class="card table-card"><div id="integrations-content"><p class="muted">Loading integrations...</p></div></div></section>
+  <section id="route-permissions" class="route-view" hidden><div class="section-heading"><div><h2>Permissions</h2><p>Authorization policies and approval records.</p></div><button class="btn" onclick="loadPermissions()">Refresh</button></div><div class="card table-card"><div id="permissions-content"><p class="muted">Loading permissions...</p></div></div></section>
+  <section id="route-notifications" class="route-view" hidden><div class="section-heading"><div><h2>Notifications</h2><p>System notifications and alerts.</p></div><button class="btn" onclick="loadNotifications()">Refresh</button></div><div class="card table-card"><div id="notifications-content"><p class="muted">Loading notifications...</p></div></div></section>
+  <section id="route-workspaces" class="route-view" hidden><div class="section-heading"><div><h2>Workspaces</h2><p>Workspace management.</p></div><button class="btn" onclick="loadWorkspaces()">Refresh</button></div><div class="card table-card"><div id="workspaces-content"><p class="muted">Loading workspaces...</p></div></div></section>
   <section id="route-planned" class="route-view" hidden><div class="empty-state planned-state"><div class="planned-icon">◌</div><h2 id="planned-title">Coming soon</h2><p id="planned-copy">This surface is planned and is not enabled by the current backend.</p><span class="badge badge-pending">Planned</span></div></section>
   <section id="route-security" class="route-view" hidden><div class="security-grid"><div class="security-card"><span class="security-icon">◉</span><div><h2>Network</h2><p>Exposure and network configuration</p></div><strong id="security-network">Checking</strong></div><div class="security-card"><span class="security-icon">◆</span><div><h2>Credentials</h2><p>Provider credential state</p></div><strong id="security-credentials">Checking</strong></div><div class="security-card"><span class="security-icon">◌</span><div><h2>Permissions</h2><p>Authorization boundary</p></div><strong id="security-permissions">Review</strong></div><div class="security-card"><span class="security-icon">≡</span><div><h2>Audit logs</h2><p>Content-free security events</p></div><strong id="security-audit">Checking</strong></div></div><div class="card security-detail"><div class="card-heading"><div><h2>Security center</h2><p>Verified posture from the existing local API and diagnostics.</p></div><span class="data-chip">NO SECRETS EXPOSED</span></div><div id="security-content"><p class="muted">Loading diagnostics...</p></div></div></section>
 </main>
@@ -729,6 +737,78 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
       <table><thead><tr><th>ID</th><th>Name</th><th>Status</th></tr></thead>
       <tbody>${html}</tbody></table>
     `;
+  }
+
+  async function loadAgents() {
+    const data = await fetchJSON('/api/agents');
+    if (!data) { showUnavailable('agents-content', 'Agent data unavailable.'); return; }
+    const html = (data || []).map((a) => `<tr><td><strong>${esc(a.agent_id)}</strong></td><td>${esc(a.name)}</td><td>${esc(a.framework)}</td><td><span class="badge badge-ok">${esc(a.status)}</span></td></tr>`).join('');
+    document.getElementById('agents-content').innerHTML = (data || []).length === 0
+      ? '<p class="empty-state">No agents registered yet.</p>'
+      : `<table><thead><tr><th>ID</th><th>Name</th><th>Framework</th><th>Status</th></tr></thead><tbody>${html}</tbody></table>`;
+  }
+
+  async function loadContextPackages() {
+    const data = await fetchJSON('/api/context/packages');
+    if (!data) { showUnavailable('context-packages-content', 'Context packages unavailable.'); return; }
+    const html = (data || []).map((p) => `<tr><td><strong>${esc(p.package_id)}</strong></td><td>${esc(p.source)}</td><td>${esc(p.source_type)}</td></tr>`).join('');
+    document.getElementById('context-packages-content').innerHTML = (data || []).length === 0
+      ? '<p class="empty-state">No context packages yet.</p>'
+      : `<table><thead><tr><th>ID</th><th>Source</th><th>Type</th></tr></thead><tbody>${html}</tbody></table>`;
+  }
+
+  async function loadContextTransfers() {
+    const data = await fetchJSON('/api/context/transfers');
+    if (!data) { showUnavailable('transfers-content', 'Transfers unavailable.'); return; }
+    const html = (data || []).map((t) => `<tr><td><strong>${esc(t.transfer_id)}</strong></td><td>${esc(t.source_agent)}</td><td>${esc(t.destination_agent)}</td><td><span class="badge badge-ok">${esc(t.status)}</span></td></tr>`).join('');
+    document.getElementById('transfers-content').innerHTML = (data || []).length === 0
+      ? '<p class="empty-state">No transfers yet.</p>'
+      : `<table><thead><tr><th>ID</th><th>Source</th><th>Destination</th><th>Status</th></tr></thead><tbody>${html}</tbody></table>`;
+  }
+
+  async function loadWorkflows() {
+    const data = await fetchJSON('/api/workflows');
+    if (!data) { showUnavailable('workflows-content', 'Workflows unavailable.'); return; }
+    const html = (data || []).map((w) => `<tr><td><strong>${esc(w.workflow_id)}</strong></td><td>${esc(w.name)}</td><td><span class="badge badge-ok">${esc(w.status)}</span></td></tr>`).join('');
+    document.getElementById('workflows-content').innerHTML = (data || []).length === 0
+      ? '<p class="empty-state">No workflows yet.</p>'
+      : `<table><thead><tr><th>ID</th><th>Name</th><th>Status</th></tr></thead><tbody>${html}</tbody></table>`;
+  }
+
+  async function loadIntegrations() {
+    const data = await fetchJSON('/api/integrations');
+    if (!data) { showUnavailable('integrations-content', 'Integrations unavailable.'); return; }
+    const html = (data || []).map((i) => `<tr><td><strong>${esc(i.integration_id)}</strong></td><td>${esc(i.name)}</td><td>${esc(i.type)}</td><td><span class="badge badge-verified">enabled</span></td></tr>`).join('');
+    document.getElementById('integrations-content').innerHTML = (data || []).length === 0
+      ? '<p class="empty-state">No integrations registered yet.</p>'
+      : `<table><thead><tr><th>ID</th><th>Name</th><th>Type</th><th>Status</th></tr></thead><tbody>${html}</tbody></table>`;
+  }
+
+  async function loadPermissions() {
+    const data = await fetchJSON('/api/permissions');
+    if (!data) { showUnavailable('permissions-content', 'Permissions unavailable.'); return; }
+    const html = (data || []).map((p) => `<tr><td>${esc(p.resource || '')}</td><td>${esc(p.principal || '')}</td><td>${esc(p.scope || '')}</td><td>${esc(p.policy || '')}</td></tr>`).join('');
+    document.getElementById('permissions-content').innerHTML = (data || []).length === 0
+      ? '<p class="empty-state">No permission records yet.</p>'
+      : `<table><thead><tr><th>Resource</th><th>Principal</th><th>Scope</th><th>Policy</th></tr></thead><tbody>${html}</tbody></table>`;
+  }
+
+  async function loadNotifications() {
+    const data = await fetchJSON('/api/notifications');
+    if (!data) { showUnavailable('notifications-content', 'Notifications unavailable.'); return; }
+    const html = (data || []).map((n) => `<tr><td>${esc(n.severity || 'info')}</td><td>${esc(n.message || '')}</td><td>${esc(n.timestamp || '')}</td></tr>`).join('');
+    document.getElementById('notifications-content').innerHTML = (data || []).length === 0
+      ? '<p class="empty-state">No notifications.</p>'
+      : `<table><thead><tr><th>Severity</th><th>Message</th><th>Time</th></tr></thead><tbody>${html}</tbody></table>`;
+  }
+
+  async function loadWorkspaces() {
+    const data = await fetchJSON('/api/workspaces');
+    if (!data) { showUnavailable('workspaces-content', 'Workspaces unavailable.'); return; }
+    const html = (data || []).map((w) => `<tr><td><strong>${esc(w.id)}</strong></td><td>${esc(w.name)}</td></tr>`).join('');
+    document.getElementById('workspaces-content').innerHTML = (data || []).length === 0
+      ? '<p class="empty-state">No workspaces yet.</p>'
+      : `<table><thead><tr><th>ID</th><th>Name</th></tr></thead><tbody>${html}</tbody></table>`;
   }
 
   async function loadModels() {
@@ -1072,6 +1152,10 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   const COMMANDS = [
     ['Overview', 'overview', 'Go to command center'], ['Models', 'models', 'Inspect model registry'],
     ['Providers', 'providers', 'Inspect provider connections'], ['Platforms', 'platforms', 'Inspect detected platforms'],
+    ['Agents', 'agents', 'View registered agents'], ['Workflows', 'workflows', 'View workflow definitions'],
+    ['Context Packages', 'context-packages', 'View context packages'], ['Transfers', 'transfers', 'View context transfers'],
+    ['Integrations', 'integrations', 'View registered integrations'], ['Permissions', 'permissions', 'View permissions'],
+    ['Notifications', 'notifications', 'View notifications'], ['Workspaces', 'workspaces', 'View workspaces'],
     ['Connections', 'connections', 'Preview a configuration switch'], ['Activity', 'activity', 'View operational activity'],
     ['Analytics', 'analytics', 'View usage and cost estimates'], ['System Health', 'system-health', 'View runtime diagnostics'],
     ['Security', 'security', 'Review verified security posture'], ['Settings', 'settings', 'Manage local dashboard settings'],
@@ -1151,25 +1235,26 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     settings: ['Settings', 'Local API configuration and credential management.'],
     security: ['Security', 'Review the existing audit and local-only posture.'],
     'system-health': ['System Health', 'Live status and content-free runtime diagnostics.'],
-    integrations: ['Integrations', 'Connector discovery and authorization are planned for a future backend milestone.'],
-    'context-packages': ['Context Packages', 'Context package persistence is planned for a future backend milestone.'],
-    transfers: ['Transfers', 'Context delivery tracking is planned for a future backend milestone.'],
-    archives: ['Archives', 'Immutable context archives are planned for a future backend milestone.'],
-    transformations: ['Transformation History', 'Transformation manifests are planned for a future backend milestone.'],
-    permissions: ['Permissions', 'Permission policy inspection is planned for a future backend milestone.'],
-    credentials: ['Credentials', 'Credential management remains inside the existing secure backend flow.'],
-    'audit-logs': ['Audit Logs', 'Content-free audit history from the existing diagnostics layer.'],
-    agents: ['Agents', 'Agent registration and capability discovery are planned for a future backend milestone.'],
-    workflows: ['Workflows', 'Persistent workflow orchestration is planned for a future backend milestone.'],
-    context: ['Context Engine', 'Context extraction and transfer surfaces are planned for a future backend milestone.'],
-    workspaces: ['Workspaces', 'Workspace management is planned for a future backend milestone.'],
-    capabilities: ['Capabilities', 'Agent capability discovery is planned for a future backend milestone.'],
+    integrations: ['Integrations', 'Registered integrations and connectors.'],
+    'context-packages': ['Context Packages', 'Stored context packages.'],
+    transfers: ['Transfers', 'Context transfer history.'],
+    archives: ['Archives', 'Immutable context archives (planned).'],
+    transformations: ['Transformation History', 'Transformation manifests (planned).'],
+    permissions: ['Permissions', 'Authorization policies and approval records.'],
+    credentials: ['Credentials', 'Credential management via secure backend.'],
+    'audit-logs': ['Audit Logs', 'Content-free audit history.'],
+    agents: ['Agents', 'Registered AI agents and capabilities.'],
+    workflows: ['Workflows', 'Workflow definitions and execution.'],
+    context: ['Context Engine', 'Context extraction and transfer surfaces.'],
+    workspaces: ['Workspaces', 'Workspace management.'],
+    capabilities: ['Capabilities', 'Agent capability discovery.'],
+    notifications: ['Notifications', 'System notifications and alerts.'],
     api: ['Local API', 'The existing loopback API contract used by clients and the dashboard.'],
   };
 
   function showRoute(route) {
     const key = ROUTE_META[route] ? route : 'overview';
-    const plannedRoutes = ['agents', 'workflows', 'context', 'integrations', 'context-packages', 'transfers', 'archives', 'transformations', 'permissions', 'workspaces', 'capabilities'];
+    const plannedRoutes = ['archives', 'transformations', 'context'];
     const viewKey = plannedRoutes.includes(key) ? 'planned' : (['api', 'credentials'].includes(key) ? 'settings' : (key === 'audit-logs' ? 'activity' : key));
     document.querySelectorAll('.route-view').forEach((view) => { view.hidden = view.id !== `route-${viewKey}`; });
     document.querySelectorAll('.top-nav a').forEach((link) => link.classList.toggle('active', link.getAttribute('href') === `#${key}`));
@@ -1186,6 +1271,14 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     if (key === 'models') loadModels();
     if (key === 'providers') loadProviders();
     if (key === 'platforms') loadPlatforms();
+    if (key === 'agents') loadAgents();
+    if (key === 'context-packages') loadContextPackages();
+    if (key === 'transfers') loadContextTransfers();
+    if (key === 'workflows') loadWorkflows();
+    if (key === 'integrations') loadIntegrations();
+    if (key === 'permissions') loadPermissions();
+    if (key === 'notifications') loadNotifications();
+    if (key === 'workspaces') loadWorkspaces();
     if (key === 'connections') { loadResources(); loadSwitchCard(); }
     if (key === 'activity') { loadResources(); loadApiCard(); }
     if (key === 'analytics') { loadAnalytics(); loadCostEstimation(); }

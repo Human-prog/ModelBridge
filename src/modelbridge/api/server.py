@@ -246,6 +246,15 @@ class LocalAPIServer:
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self._is_running = False
+        # In-memory registries for v1.0.0 features
+        self._agents: dict[str, Any] = {}
+        self._workflows: dict[str, Any] = {}
+        self._integrations: dict[str, Any] = {}
+        self._context_packages: list[dict[str, Any]] = []
+        self._context_transfers: list[dict[str, Any]] = []
+        self._notifications: list[dict[str, Any]] = []
+        self._workspaces: list[dict[str, Any]] = [{"id": "default", "name": "Default Workspace"}]
+        self._permissions: list[dict[str, Any]] = []
 
     @property
     def is_running(self) -> bool:
@@ -789,6 +798,91 @@ class LocalAPIServer:
             "schema_version": 1,
         }
 
+    # --- v1.0.0 feature endpoints ---
+
+    def list_agents(self) -> list[dict[str, Any]]:
+        return list(self._agents.values())
+
+    def register_agent(self, data: dict[str, Any]) -> dict[str, Any]:
+        agent_id = data.get("agent_id") or f"agent-{len(self._agents) + 1}"
+        entry = {
+            "agent_id": agent_id,
+            "name": data.get("name", ""),
+            "framework": data.get("framework", "generic_http"),
+            "status": "registered",
+            "capabilities": data.get("capabilities", []),
+            "registered_at": datetime.now(UTC).isoformat(),
+        }
+        self._agents[agent_id] = entry
+        return entry
+
+    def list_context_packages(self) -> list[dict[str, Any]]:
+        return list(self._context_packages)
+
+    def create_context_package(self, data: dict[str, Any]) -> dict[str, Any]:
+        pkg = {
+            "package_id": f"ctx-{len(self._context_packages) + 1}",
+            "source": data.get("source", ""),
+            "source_type": data.get("source_type", "text"),
+            "content": data.get("content", {}),
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+        self._context_packages.append(pkg)
+        return pkg
+
+    def list_context_transfers(self) -> list[dict[str, Any]]:
+        return list(self._context_transfers)
+
+    def create_context_transfer(self, data: dict[str, Any]) -> dict[str, Any]:
+        tr = {
+            "transfer_id": f"tr-{len(self._context_transfers) + 1}",
+            "source_agent": data.get("source_agent", ""),
+            "destination_agent": data.get("destination_agent", ""),
+            "status": "created",
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+        self._context_transfers.append(tr)
+        return tr
+
+    def list_workflows(self) -> list[dict[str, Any]]:
+        return list(self._workflows.values())
+
+    def create_workflow(self, data: dict[str, Any]) -> dict[str, Any]:
+        wf_id = data.get("workflow_id") or f"wf-{len(self._workflows) + 1}"
+        entry = {
+            "workflow_id": wf_id,
+            "name": data.get("name", ""),
+            "status": "draft",
+            "tasks": data.get("tasks", []),
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+        self._workflows[wf_id] = entry
+        return entry
+
+    def list_integrations(self) -> list[dict[str, Any]]:
+        return list(self._integrations.values())
+
+    def register_integration(self, data: dict[str, Any]) -> dict[str, Any]:
+        int_id = data.get("integration_id") or f"int-{len(self._integrations) + 1}"
+        entry = {
+            "integration_id": int_id,
+            "name": data.get("name", ""),
+            "type": data.get("type", "custom"),
+            "enabled": True,
+            "registered_at": datetime.now(UTC).isoformat(),
+        }
+        self._integrations[int_id] = entry
+        return entry
+
+    def list_permissions(self) -> list[dict[str, Any]]:
+        return list(self._permissions)
+
+    def list_notifications(self) -> list[dict[str, Any]]:
+        return list(self._notifications)
+
+    def list_workspaces(self) -> list[dict[str, Any]]:
+        return list(self._workspaces)
+
 
 class _APIServer(ThreadingHTTPServer):
     """HTTP server carrying the API instance the handler serves."""
@@ -851,6 +945,22 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, api.diagnostics())
         elif path == "/api/audit":
             self._send_json(HTTPStatus.OK, api.audit_summary())
+        elif path == "/api/agents":
+            self._send_json(HTTPStatus.OK, api.list_agents())
+        elif path == "/api/context/packages":
+            self._send_json(HTTPStatus.OK, api.list_context_packages())
+        elif path == "/api/context/transfers":
+            self._send_json(HTTPStatus.OK, api.list_context_transfers())
+        elif path == "/api/workflows":
+            self._send_json(HTTPStatus.OK, api.list_workflows())
+        elif path == "/api/integrations":
+            self._send_json(HTTPStatus.OK, api.list_integrations())
+        elif path == "/api/permissions":
+            self._send_json(HTTPStatus.OK, api.list_permissions())
+        elif path == "/api/notifications":
+            self._send_json(HTTPStatus.OK, api.list_notifications())
+        elif path == "/api/workspaces":
+            self._send_json(HTTPStatus.OK, api.list_workspaces())
         elif path == "/api/analytics/metrics":
             api._record_request("/api/analytics/metrics")
             self._send_json(HTTPStatus.OK, api.analytics_metrics())
@@ -914,6 +1024,34 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 },
             )
             return
+        _new_post = {
+            "/api/agents": lambda p: api.register_agent(p),
+            "/api/context/packages": lambda p: api.create_context_package(p),
+            "/api/context/transfers": lambda p: api.create_context_transfer(p),
+            "/api/workflows": lambda p: api.create_workflow(p),
+            "/api/integrations": lambda p: api.register_integration(p),
+        }
+        if path in _new_post:
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid Content-Length"})
+                return
+            if length <= 0 or length > _MAX_REQUEST_BYTES:
+                self._send_json(
+                    HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                    {"error": "request body must be 1 byte to 1 MiB"},
+                )
+                return
+            try:
+                payload = json.loads(self.rfile.read(length))
+            except (json.JSONDecodeError, ValueError):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
+                return
+            result = _new_post[path](payload)
+            self._send_json(HTTPStatus.CREATED, result)
+            return
+
         if path not in ("/v1/chat/completions", "/api/switch/approve"):
             self.server.api._record_request(path, success=False)
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found", "path": path})
