@@ -510,7 +510,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   <section id="route-workspaces" class="route-view" hidden><div class="section-heading"><div><h2>Workspaces</h2><p>Workspace management.</p></div><button class="btn" onclick="loadWorkspaces()">Refresh</button></div><div class="card table-card"><div id="workspaces-content"><p class="muted">Loading workspaces...</p></div></div></section>
   <section id="route-archives" class="route-view" hidden><div class="section-heading"><div><h2>Archives</h2><p>Immutable context archives.</p></div><button class="btn" onclick="loadArchives()">Refresh</button></div><div class="card table-card"><div id="archives-content"><p class="muted">Loading archives...</p></div></div></section>
   <section id="route-transformations" class="route-view" hidden><div class="section-heading"><div><h2>Transformation History</h2><p>Context transformation records.</p></div><button class="btn" onclick="loadTransformations()">Refresh</button></div><div class="card table-card"><div id="transformations-content"><p class="muted">Loading transformations...</p></div></div></section>
-  <section id="route-planned" class="route-view" hidden><div class="empty-state planned-state"><div class="planned-icon">◌</div><h2 id="planned-title">Coming soon</h2><p id="planned-copy">This surface is planned and is not enabled by the current backend.</p><span class="badge badge-pending">Planned</span></div></section>
+
   <section id="route-security" class="route-view" hidden><div class="security-grid"><div class="security-card"><span class="security-icon">◉</span><div><h2>Network</h2><p>Exposure and network configuration</p></div><strong id="security-network">Checking</strong></div><div class="security-card"><span class="security-icon">◆</span><div><h2>Credentials</h2><p>Provider credential state</p></div><strong id="security-credentials">Checking</strong></div><div class="security-card"><span class="security-icon">◌</span><div><h2>Permissions</h2><p>Authorization boundary</p></div><strong id="security-permissions">Review</strong></div><div class="security-card"><span class="security-icon">≡</span><div><h2>Audit logs</h2><p>Content-free security events</p></div><strong id="security-audit">Checking</strong></div></div><div class="card security-detail"><div class="card-heading"><div><h2>Security center</h2><p>Verified posture from the existing local API and diagnostics.</p></div><span class="data-chip">NO SECRETS EXPOSED</span></div><div id="security-content"><p class="muted">Loading diagnostics...</p></div></div></section>
 </main>
 
@@ -1274,7 +1274,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
 
   function showRoute(route) {
     const key = ROUTE_META[route] ? route : 'overview';
-    const plannedRoutes = ['context'];
+    const plannedRoutes = [];
     const viewKey = plannedRoutes.includes(key) ? 'planned' : (['api', 'credentials'].includes(key) ? 'settings' : (key === 'audit-logs' ? 'activity' : key));
     document.querySelectorAll('.route-view').forEach((view) => { view.hidden = view.id !== `route-${viewKey}`; });
     document.querySelectorAll('.top-nav a').forEach((link) => link.classList.toggle('active', link.getAttribute('href') === `#${key}`));
@@ -1283,11 +1283,6 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     const meta = ROUTE_META[key];
     document.getElementById('page-title').textContent = meta[0];
     document.getElementById('page-subtitle').textContent = meta[1];
-    const planned = plannedRoutes.includes(key);
-    if (planned) {
-      document.getElementById('planned-title').textContent = meta[0];
-      document.getElementById('planned-copy').textContent = meta[1];
-    }
     if (key === 'models') loadModels();
     if (key === 'providers') loadProviders();
     if (key === 'platforms') loadPlatforms();
