@@ -171,13 +171,14 @@ def _redact_dict_values(data: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def _compute_checksum(package: ContextPackage) -> str:
+def _compute_checksum(package: Any) -> str:
     """Compute SHA-256 of a package's canonical serialization."""
     import hashlib
     import json
 
+    _id = getattr(package, "package_id", None) or getattr(package, "id", "")
     canonical = {
-        "id": package.id,
+        "id": _id,
         "version": package.version,
         "source": package.source,
         "source_type": package.source_type,

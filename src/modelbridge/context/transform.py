@@ -83,7 +83,7 @@ class LossAwareTransformer:
             source_type=source.source_type,
             content=new_content,
             credential_refs=set(source.credential_refs),
-            redacted=source.redacted,
+            redacted=source.redacted or transform_type == "redact",
             parent_id=source.id,
             transform_type=transform_type,
         )

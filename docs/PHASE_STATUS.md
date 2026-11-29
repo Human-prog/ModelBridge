@@ -38,6 +38,36 @@ in [`ROADMAP.md`](ROADMAP.md).
 
 **Blockers:** none.
 
+## v1.0.0 Development Progress (2026-11-28)
+
+The following new capabilities have been added beyond the v0.6.0 baseline:
+
+| Component | State | Evidence |
+| --- | --- | --- |
+| Agent contracts (agent_v1) | Implemented | `contracts/agent_v1.py`; ADR-0009 |
+| Context contracts (context_v1) | Implemented | `contracts/context_v1.py`; ADR-0009 |
+| Agent registry + discovery | Implemented | `agents/registry.py`, `agents/discovery.py` |
+| Agent adapters (Hermes, OpenCode, Generic HTTP) | Implemented | `agents/adapters/` |
+| Capability matching | Implemented | `agents/capabilities.py` |
+| Context ingestion + normalization | Implemented | `context/ingestion.py`, `context/normalization.py` |
+| Context delivery | Implemented | `context/delivery.py` |
+| Context access control | Implemented | `context/access.py` |
+| Context transfer service | Implemented | `context/transfer.py` |
+| Workflow contracts (workflow_v1) | Implemented | `contracts/workflow_v1.py` |
+| Workflow engine (sequential + parallel) | Implemented | `orchestration/engine.py` |
+| Integration registry | Implemented | `integrations/registry.py` |
+| Event bus | Implemented | `events/bus.py` |
+| Dashboard design tokens (v1 palette) | Implemented | `dashboard/__init__.py` |
+| Dashboard nav (7 sections) | Implemented | `dashboard/__init__.py` |
+| CSP headers on dashboard | Implemented | `dashboard/__init__.py` |
+| End-to-end pipeline tests | Implemented | `tests/integration/test_e2e_pipeline.py` (5 tests) |
+
+Quality gates (run 2026-11-28):
+- ruff check: All checks passed
+- ruff format --check: 222 files already formatted
+- mypy: Success: no issues found in 187 source files
+- pytest: 883 passed, 2 skipped
+
 ## Current implementation reality (2026-11-28)
 
 The earlier phase claims remain historical evidence, not a claim that every
