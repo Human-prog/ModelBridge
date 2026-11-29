@@ -450,12 +450,12 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
 <body>
 <aside class="top-nav" aria-label="Dashboard sections">
   <div class="workspace-mark"><span class="brand-dot"></span><span>MODELBRIDGE</span><small>LOCAL WORKSPACE</small></div>
-  <div class="nav-group"><span class="nav-label">WORKSPACE</span><a href="#overview">Overview</a><a href="#connections">Connections</a><a href="#workspaces">Workspaces <em>planned</em></a></div>
-  <div class="nav-group"><span class="nav-label">AI INFRASTRUCTURE</span><a href="#models">Models</a><a href="#providers">Providers</a><a href="#platforms">Platforms</a><a href="#integrations">Integrations <em>planned</em></a></div>
-  <div class="nav-group"><span class="nav-label">AGENT ECOSYSTEM</span><a href="#agents">Agents <em>planned</em></a><a href="#capabilities">Capabilities <em>planned</em></a><a href="#workflows">Workflows <em>planned</em></a></div>
-  <div class="nav-group"><span class="nav-label">CONTEXT ENGINE</span><a href="#context-packages">Context Packages <em>planned</em></a><a href="#transfers">Transfers <em>planned</em></a><a href="#archives">Archives <em>planned</em></a><a href="#transformations">Transformation History <em>planned</em></a></div>
+  <div class="nav-group"><span class="nav-label">WORKSPACE</span><a href="#overview">Overview</a><a href="#connections">Connections</a><a href="#workspaces">Workspaces</a></div>
+  <div class="nav-group"><span class="nav-label">AI INFRASTRUCTURE</span><a href="#models">Models</a><a href="#providers">Providers</a><a href="#platforms">Platforms</a><a href="#integrations">Integrations</a></div>
+  <div class="nav-group"><span class="nav-label">AGENT ECOSYSTEM</span><a href="#agents">Agents</a><a href="#capabilities">Capabilities</a><a href="#workflows">Workflows</a></div>
+  <div class="nav-group"><span class="nav-label">CONTEXT ENGINE</span><a href="#context-packages">Context Packages</a><a href="#transfers">Transfers</a><a href="#archives">Archives</a><a href="#transformations">Transformation History</a></div>
   <div class="nav-group"><span class="nav-label">OBSERVABILITY</span><a href="#activity">Activity</a><a href="#analytics">Analytics</a><a href="#system-health">System Health</a></div>
-  <div class="nav-group"><span class="nav-label">SECURITY</span><a href="#security">Security</a><a href="#credentials">Credentials</a><a href="#permissions">Permissions <em>planned</em></a><a href="#audit-logs">Audit Logs</a></div>
+  <div class="nav-group"><span class="nav-label">SECURITY</span><a href="#security">Security</a><a href="#credentials">Credentials</a><a href="#permissions">Permissions</a><a href="#audit-logs">Audit Logs</a></div>
   <div class="nav-group"><span class="nav-label">CONFIGURATION</span><a href="#settings">Settings</a><a href="#api">Local API</a></div>
   <div class="workspace-footer" role="button" tabindex="0" onclick="toggleUserMenu(event)" onkeydown="if(event.key==='Enter'||event.key===' ')toggleUserMenu(event)"><span class="workspace-avatar">MB</span><span><strong>Local user</strong><small>Loopback workspace</small></span><span class="chevron">⌄</span></div>
 </aside>
@@ -508,6 +508,8 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   <section id="route-permissions" class="route-view" hidden><div class="section-heading"><div><h2>Permissions</h2><p>Authorization policies and approval records.</p></div><button class="btn" onclick="loadPermissions()">Refresh</button></div><div class="card table-card"><div id="permissions-content"><p class="muted">Loading permissions...</p></div></div></section>
   <section id="route-notifications" class="route-view" hidden><div class="section-heading"><div><h2>Notifications</h2><p>System notifications and alerts.</p></div><button class="btn" onclick="loadNotifications()">Refresh</button></div><div class="card table-card"><div id="notifications-content"><p class="muted">Loading notifications...</p></div></div></section>
   <section id="route-workspaces" class="route-view" hidden><div class="section-heading"><div><h2>Workspaces</h2><p>Workspace management.</p></div><button class="btn" onclick="loadWorkspaces()">Refresh</button></div><div class="card table-card"><div id="workspaces-content"><p class="muted">Loading workspaces...</p></div></div></section>
+  <section id="route-archives" class="route-view" hidden><div class="section-heading"><div><h2>Archives</h2><p>Immutable context archives.</p></div><button class="btn" onclick="loadArchives()">Refresh</button></div><div class="card table-card"><div id="archives-content"><p class="muted">Loading archives...</p></div></div></section>
+  <section id="route-transformations" class="route-view" hidden><div class="section-heading"><div><h2>Transformation History</h2><p>Context transformation records.</p></div><button class="btn" onclick="loadTransformations()">Refresh</button></div><div class="card table-card"><div id="transformations-content"><p class="muted">Loading transformations...</p></div></div></section>
   <section id="route-planned" class="route-view" hidden><div class="empty-state planned-state"><div class="planned-icon">◌</div><h2 id="planned-title">Coming soon</h2><p id="planned-copy">This surface is planned and is not enabled by the current backend.</p><span class="badge badge-pending">Planned</span></div></section>
   <section id="route-security" class="route-view" hidden><div class="security-grid"><div class="security-card"><span class="security-icon">◉</span><div><h2>Network</h2><p>Exposure and network configuration</p></div><strong id="security-network">Checking</strong></div><div class="security-card"><span class="security-icon">◆</span><div><h2>Credentials</h2><p>Provider credential state</p></div><strong id="security-credentials">Checking</strong></div><div class="security-card"><span class="security-icon">◌</span><div><h2>Permissions</h2><p>Authorization boundary</p></div><strong id="security-permissions">Review</strong></div><div class="security-card"><span class="security-icon">≡</span><div><h2>Audit logs</h2><p>Content-free security events</p></div><strong id="security-audit">Checking</strong></div></div><div class="card security-detail"><div class="card-heading"><div><h2>Security center</h2><p>Verified posture from the existing local API and diagnostics.</p></div><span class="data-chip">NO SECRETS EXPOSED</span></div><div id="security-content"><p class="muted">Loading diagnostics...</p></div></div></section>
 </main>
@@ -809,6 +811,24 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     document.getElementById('workspaces-content').innerHTML = (data || []).length === 0
       ? '<p class="empty-state">No workspaces yet.</p>'
       : `<table><thead><tr><th>ID</th><th>Name</th></tr></thead><tbody>${html}</tbody></table>`;
+  }
+
+  async function loadArchives() {
+    const data = await fetchJSON('/api/context/archives');
+    if (!data) { showUnavailable('archives-content', 'Archives unavailable.'); return; }
+    const html = (data || []).map((a) => `<tr><td><strong>${esc(a.archive_id || a.id || '')}</strong></td><td>${esc(a.source || '')}</td></tr>`).join('');
+    document.getElementById('archives-content').innerHTML = (data || []).length === 0
+      ? '<p class="empty-state">No archives yet.</p>'
+      : `<table><thead><tr><th>ID</th><th>Source</th></tr></thead><tbody>${html}</tbody></table>`;
+  }
+
+  async function loadTransformations() {
+    const data = await fetchJSON('/api/context/transformations');
+    if (!data) { showUnavailable('transformations-content', 'Transformations unavailable.'); return; }
+    const html = (data || []).map((t) => `<tr><td><strong>${esc(t.record_id || t.id || '')}</strong></td><td>${esc(t.transform_type || '')}</td><td>${esc(t.source_package_id || '')}</td></tr>`).join('');
+    document.getElementById('transformations-content').innerHTML = (data || []).length === 0
+      ? '<p class="empty-state">No transformation records yet.</p>'
+      : `<table><thead><tr><th>ID</th><th>Type</th><th>Source</th></tr></thead><tbody>${html}</tbody></table>`;
   }
 
   async function loadModels() {
@@ -1238,8 +1258,8 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     integrations: ['Integrations', 'Registered integrations and connectors.'],
     'context-packages': ['Context Packages', 'Stored context packages.'],
     transfers: ['Transfers', 'Context transfer history.'],
-    archives: ['Archives', 'Immutable context archives (planned).'],
-    transformations: ['Transformation History', 'Transformation manifests (planned).'],
+    archives: ['Archives', 'Immutable context archives.'],
+    transformations: ['Transformation History', 'Transformation records.'],
     permissions: ['Permissions', 'Authorization policies and approval records.'],
     credentials: ['Credentials', 'Credential management via secure backend.'],
     'audit-logs': ['Audit Logs', 'Content-free audit history.'],
@@ -1254,7 +1274,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
 
   function showRoute(route) {
     const key = ROUTE_META[route] ? route : 'overview';
-    const plannedRoutes = ['archives', 'transformations', 'context'];
+    const plannedRoutes = ['context'];
     const viewKey = plannedRoutes.includes(key) ? 'planned' : (['api', 'credentials'].includes(key) ? 'settings' : (key === 'audit-logs' ? 'activity' : key));
     document.querySelectorAll('.route-view').forEach((view) => { view.hidden = view.id !== `route-${viewKey}`; });
     document.querySelectorAll('.top-nav a').forEach((link) => link.classList.toggle('active', link.getAttribute('href') === `#${key}`));
@@ -1279,6 +1299,8 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     if (key === 'permissions') loadPermissions();
     if (key === 'notifications') loadNotifications();
     if (key === 'workspaces') loadWorkspaces();
+    if (key === 'archives') loadArchives();
+    if (key === 'transformations') loadTransformations();
     if (key === 'connections') { loadResources(); loadSwitchCard(); }
     if (key === 'activity') { loadResources(); loadApiCard(); }
     if (key === 'analytics') { loadAnalytics(); loadCostEstimation(); }

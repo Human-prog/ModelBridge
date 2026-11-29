@@ -252,6 +252,8 @@ class LocalAPIServer:
         self._integrations: dict[str, Any] = {}
         self._context_packages: list[dict[str, Any]] = []
         self._context_transfers: list[dict[str, Any]] = []
+        self._context_archives: list[dict[str, Any]] = []
+        self._transformations: list[dict[str, Any]] = []
         self._notifications: list[dict[str, Any]] = []
         self._workspaces: list[dict[str, Any]] = [{"id": "default", "name": "Default Workspace"}]
         self._permissions: list[dict[str, Any]] = []
@@ -833,6 +835,12 @@ class LocalAPIServer:
     def list_context_transfers(self) -> list[dict[str, Any]]:
         return list(self._context_transfers)
 
+    def list_context_archives(self) -> list[dict[str, Any]]:
+        return list(self._context_archives)
+
+    def list_transformations(self) -> list[dict[str, Any]]:
+        return list(self._transformations)
+
     def create_context_transfer(self, data: dict[str, Any]) -> dict[str, Any]:
         tr = {
             "transfer_id": f"tr-{len(self._context_transfers) + 1}",
@@ -951,6 +959,10 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, api.list_context_packages())
         elif path == "/api/context/transfers":
             self._send_json(HTTPStatus.OK, api.list_context_transfers())
+        elif path == "/api/context/archives":
+            self._send_json(HTTPStatus.OK, api.list_context_archives())
+        elif path == "/api/context/transformations":
+            self._send_json(HTTPStatus.OK, api.list_transformations())
         elif path == "/api/workflows":
             self._send_json(HTTPStatus.OK, api.list_workflows())
         elif path == "/api/integrations":
