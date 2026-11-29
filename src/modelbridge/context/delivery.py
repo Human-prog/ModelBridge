@@ -29,11 +29,17 @@ class ContextDeliveryService:
     def deliver(self, package: Any, adapter: AgentAdapter) -> DeliveryResult:
         """Deliver a package to an agent adapter."""
         if not package.destination_agent:
-            return DeliveryResult(success=False, agent_id="", error="no destination agent specified")
+            return DeliveryResult(
+                success=False, agent_id="", error="no destination agent specified"
+            )
         try:
             ok = adapter.receive_context(package.model_dump(mode="json"))
             if ok:
-                logger.info("Context delivered to %s (package=%s)", package.destination_agent, package.package_id)
+                logger.info(
+                    "Context delivered to %s (package=%s)",
+                    package.destination_agent,
+                    package.package_id,
+                )
                 return DeliveryResult(success=True, agent_id=package.destination_agent)
             return DeliveryResult(
                 success=False, agent_id=package.destination_agent, error="adapter rejected delivery"

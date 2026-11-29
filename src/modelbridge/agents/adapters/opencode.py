@@ -49,7 +49,9 @@ class OpenCodeAgentAdapter(AgentAdapter):
             framework=AgentFramework.OPENCODE,
             endpoint=self._endpoint,
             model=self._model,
-            capabilities=[AgentCapability(name=c, state=CapabilityState.UNKNOWN) for c in self._capabilities],
+            capabilities=[
+                AgentCapability(name=c, state=CapabilityState.UNKNOWN) for c in self._capabilities
+            ],
             supported_context_formats=[ContextFormat.OPENCODE_SESSION, ContextFormat.CANONICAL],
             produced_context_formats=[ContextFormat.OPENCODE_SESSION, ContextFormat.CANONICAL],
         )

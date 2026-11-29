@@ -43,7 +43,9 @@ class CapabilityMatcher:
             if adapter is None:
                 continue
             descriptor = adapter.describe()
-            declared = {c.name for c in descriptor.capabilities if c.state != CapabilityState.UNSUPPORTED}
+            declared = {
+                c.name for c in descriptor.capabilities if c.state != CapabilityState.UNSUPPORTED
+            }
             matched = [cap for cap in required_capabilities if cap in declared]
             missing = [cap for cap in required_capabilities if cap not in declared]
 
@@ -79,5 +81,7 @@ class CapabilityMatcher:
         required_context_formats: list[str] | None = None,
     ) -> list[str]:
         """Return agent IDs that are suitable for the given requirements."""
-        matches = self.match(required_capabilities, required_context_formats=required_context_formats)
+        matches = self.match(
+            required_capabilities, required_context_formats=required_context_formats
+        )
         return [m.agent_id for m in matches if m.suitable]

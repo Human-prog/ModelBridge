@@ -96,14 +96,24 @@ class ContextPackage(_ContractModel):
     # --- provenance ---
     source: str = Field(min_length=1, max_length=256, description="Opaque source identifier.")
     source_type: ContextSource = Field(description="Kind of context.")
-    source_platform: str = Field(default="", max_length=128, description="Source platform (opencode, openclaw, etc.).")
-    source_model: str = Field(default="", max_length=256, description="Source model identifier (verbatim).")
+    source_platform: str = Field(
+        default="", max_length=128, description="Source platform (opencode, openclaw, etc.)."
+    )
+    source_model: str = Field(
+        default="", max_length=256, description="Source model identifier (verbatim)."
+    )
     source_agent: str = Field(default="", max_length=128, description="Source agent identifier.")
 
     # --- destination ---
-    destination_agent: str = Field(default="", max_length=128, description="Destination agent identifier.")
-    destination_platform: str = Field(default="", max_length=128, description="Destination platform.")
-    destination_model: str = Field(default="", max_length=256, description="Destination model identifier (verbatim).")
+    destination_agent: str = Field(
+        default="", max_length=128, description="Destination agent identifier."
+    )
+    destination_platform: str = Field(
+        default="", max_length=128, description="Destination platform."
+    )
+    destination_model: str = Field(
+        default="", max_length=256, description="Destination model identifier (verbatim)."
+    )
 
     # --- task ---
     task_id: str = Field(default="", max_length=128, description="Associated task identifier.")
@@ -113,14 +123,22 @@ class ContextPackage(_ContractModel):
     credential_refs: set[str] = Field(
         default_factory=set, description="Opaque credential references only."
     )
-    redacted: bool = Field(default=False, description="Whether content has passed through redaction.")
+    redacted: bool = Field(
+        default=False, description="Whether content has passed through redaction."
+    )
 
     # --- chain ---
-    parent_id: str | None = Field(default=None, max_length=64, description="Package this was derived from.")
-    transform_type: TransformationType | None = Field(default=None, description="Transformation that produced this package.")
+    parent_id: str | None = Field(
+        default=None, max_length=64, description="Package this was derived from."
+    )
+    transform_type: TransformationType | None = Field(
+        default=None, description="Transformation that produced this package."
+    )
 
     # --- integrity ---
-    checksum: str = Field(default="", description="SHA-256 integrity checksum (auto-computed if empty).")
+    checksum: str = Field(
+        default="", description="SHA-256 integrity checksum (auto-computed if empty)."
+    )
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     # --- preservation report ---

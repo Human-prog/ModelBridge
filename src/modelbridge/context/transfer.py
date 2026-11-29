@@ -98,7 +98,9 @@ class ContextTransferService:
                 derived = self._transformer.transform(
                     package.package_id, transform_type.value, transform_params
                 )
-                transfer.destination_package_id = str(getattr(derived, "package_id", None) or getattr(derived, "id", ""))
+                transfer.destination_package_id = str(
+                    getattr(derived, "package_id", None) or getattr(derived, "id", "")
+                )
                 final_package: Any = derived
             else:
                 transfer.destination_package_id = package.package_id
@@ -106,7 +108,9 @@ class ContextTransferService:
 
             # 3. Authorize
             if self._authorize is not None:
-                _pkg_id = getattr(final_package, "package_id", None) or getattr(final_package, "id", "")
+                _pkg_id = getattr(final_package, "package_id", None) or getattr(
+                    final_package, "id", ""
+                )
                 authorized = self._authorize(source_agent, destination_agent, _pkg_id)
                 if not authorized:
                     transfer.status = ContextTransferStatus.FAILED

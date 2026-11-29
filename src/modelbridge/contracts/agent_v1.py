@@ -99,9 +99,15 @@ class AgentDescriptor(_ContractModel):
     name: str = Field(min_length=1, max_length=256, description="Human-readable agent name.")
     framework: AgentFramework = Field(description="Agent framework/runtime.")
     version: str = Field(default="", max_length=64, description="Agent version string.")
-    endpoint: str = Field(default="", max_length=512, description="Agent endpoint URL (non-secret).")
-    runtime: str = Field(default="", max_length=128, description="Runtime environment (e.g. 'python', 'node').")
-    model: str = Field(default="", max_length=256, description="Model the agent uses (verbatim identifier).")
+    endpoint: str = Field(
+        default="", max_length=512, description="Agent endpoint URL (non-secret)."
+    )
+    runtime: str = Field(
+        default="", max_length=128, description="Runtime environment (e.g. 'python', 'node')."
+    )
+    model: str = Field(
+        default="", max_length=256, description="Model the agent uses (verbatim identifier)."
+    )
     capabilities: list[AgentCapability] = Field(
         default_factory=list, description="Declared capabilities."
     )
@@ -155,7 +161,9 @@ class AgentCommunicationMessage(_ContractModel):
     message_id: str = Field(default_factory=lambda: f"msg-{uuid4().hex[:12]}")
     agent_id: str = Field(min_length=1, max_length=128)
     direction: Literal["inbound", "outbound"] = Field(description="Message direction.")
-    payload_type: str = Field(min_length=1, max_length=64, description="Type of payload (task, context, status, etc.).")
+    payload_type: str = Field(
+        min_length=1, max_length=64, description="Type of payload (task, context, status, etc.)."
+    )
     payload: dict[str, Any] = Field(default_factory=dict, description="Message payload.")
     timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
