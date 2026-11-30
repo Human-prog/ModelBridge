@@ -8,6 +8,7 @@ Deliverables:
   - corruption detection
   - versioned migrations
   - a doctor verification command
+  - encrypted profile storage and sync (Phase MB-3)
 
 Acceptance criteria:
   - Kill-during-write tests leave state readable (no partial files)
@@ -15,6 +16,8 @@ Acceptance criteria:
     silent resets never happen
   - Migrations are versioned, tested and documented
   - State directories (config/data/cache) are documented in DATA_FLOW.md
+  - Profiles are encrypted with AEGISFORGE-X and persist across restarts
+  - Profile sync supports last-write-wins conflict resolution
 """
 
 from __future__ import annotations
@@ -29,6 +32,24 @@ from dataclasses import dataclass
 from datetime import UTC
 from pathlib import Path
 from typing import Any
+
+from modelbridge.core.errors import ModelBridgeError
+from modelbridge.persistence.profile_store import (
+    ProfileNotFoundError,
+    ProfileSync,
+    ProfileSyncError,
+    create_profile_sync,
+)
+from modelbridge.security.aegisforge_adapter import (
+    ModelBridgeCrypto,
+)
+
+__all__ = [
+    "ModelBridgeError",
+    "ProfileNotFoundError",
+    "ProfileSync",
+    "create_profile_sync",
+]
 
 
 class StorageError(Exception):
@@ -364,11 +385,7 @@ class PersistenceStore:
         return self._path_for(name).exists()
 
     def remove(self, name: str) -> None:
-        """Remove a state file.
-
-        Args:
-            name: The state name (used as filename).
-        """
+        """Remove a state file."""
         path = self._path_for(name)
         if path.exists():
             path.unlink()
