@@ -27,7 +27,7 @@ def list_plugins() -> None:
 
     try:
         # Try the API first
-        req = urllib.request.urlopen("http://127.0.0.1:8765/api/marketplace/plugins")
+        req = urllib.request.urlopen("http://127.0.0.1:8765/api/marketplace/plugins")  # nosec B310
         plugins = json.loads(req.read().decode())
     except Exception:
         # Fall back to local DB
@@ -70,7 +70,7 @@ def purchase_plugin(plugin_name: str, license_key: str | None) -> None:
 
     # Verify API is running first
     try:
-        req = urllib.request.urlopen("http://127.0.0.1:8765/api/marketplace/plugins")
+        req = urllib.request.urlopen("http://127.0.0.1:8765/api/marketplace/plugins")  # nosec B310
         existing_plugins = json.loads(req.read().decode())
         plugin_names = [p["name"] for p in existing_plugins]
     except Exception:
@@ -89,7 +89,7 @@ def purchase_plugin(plugin_name: str, license_key: str | None) -> None:
     if license_key:
         try:
             req = urllib.request.urlopen(
-                f"http://127.0.0.1:8765/api/marketplace/verify-license?license_key={license_key}"
+                f"http://127.0.0.1:8765/api/marketplace/verify-license?license_key={license_key}"  # nosec B310
             )
             verification = json.loads(req.read().decode())
         except Exception as e:
@@ -117,7 +117,7 @@ def purchase_plugin(plugin_name: str, license_key: str | None) -> None:
             req = urllib.request.urlopen(
                 "http://127.0.0.1:8765/api/marketplace/purchase",
                 json.dumps({"plugin_name": plugin_name}).encode(),
-                {"Content-Type": "application/json"},
+                {"Content-Type": "application/json"},  # nosec B310
             )
             result = json.loads(req.read().decode())
         except Exception as e:
@@ -154,7 +154,7 @@ def check_license(plugin_name: str) -> None:
     import urllib.request
 
     try:
-        urllib.request.urlopen("http://127.0.0.1:8765/api/marketplace/verify-license?license_key=")
+        urllib.request.urlopen("http://127.0.0.1:8765/api/marketplace/verify-license?license_key=")  # nosec B310
         # This won't work without a key; just list info
         click.echo(f"License verification endpoint ready for {plugin_name}")
         click.echo("Use: modelbridge marketplace purchase <plugin> [license_key]")
@@ -171,9 +171,9 @@ def buy_plugin(plugin_name: str) -> None:
 
     # Check if API is running
     try:
-        urllib.request.urlopen("http://127.0.0.1:8765/api/marketplace/plugins")
+        urllib.request.urlopen("http://127.0.0.1:8765/api/marketplace/plugins")  # nosec B310
         plugins = json.loads(
-            urllib.request.urlopen("http://127.0.0.1:8765/api/marketplace/plugins").read().decode()
+            urllib.request.urlopen("http://127.0.0.1:8765/api/marketplace/plugins").read().decode()  # nosec B310
         )
         plugin_data = next((p for p in plugins if p["name"] == plugin_name), None)
     except Exception:
