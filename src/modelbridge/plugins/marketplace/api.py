@@ -10,22 +10,14 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
+from uuid import uuid4
 
 import jwt
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
-
-from modelbridge.core.errors import ModelBridgeError
-from modelbridge.persistence import PersistenceStore, StateDocument, compute_checksum
-from modelbridge.security.aegisforge_adapter import ModelBridgeCrypto, AegisForgeUnavailableError
-from modelbridge.plugins.marketplace import (
-    MarketplaceClient,
-    Plugin,
-    create_marketplace_client,
-)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,10 +26,12 @@ MARKETPLACE_JWT_SECRET = os.environ.get(
     "MODELBRIDGE_MARKETPLACE_SECRET",
     "dev-marketplace-secret-change-in-production",
 )
-MARKETPLACE_LICENSE_STORE = Path(os.environ.get(
-    "MODELBRIDGE_LICENSE_DB",
-    str(Path.home() / ".modelbridge" / "licenses.json"),
-))
+MARKETPLACE_LICENSE_STORE = Path(
+    os.environ.get(
+        "MODELBRIDGE_LICENSE_DB",
+        str(Path.home() / ".modelbridge" / "licenses.json"),
+    )
+)
 MARKETPLACE_TRIAL_DAYS = int(os.environ.get("MODELBRIDGE_TRIAL_DAYS", "14"))
 MARKETPLACE_AAD = b"marketplace"
 
@@ -85,6 +79,7 @@ _PLUMBING_DB: dict[str, dict[str, Any]] = {
 
 # ── License Store ──────────────────────────────────────────────────────
 
+
 def _load_licenses() -> dict[str, dict[str, Any]]:
     """Load license keys from persistent store."""
     try:
@@ -102,6 +97,7 @@ def _save_licenses(licenses: dict[str, dict[str, Any]]) -> None:
 
 # ── JWT License Key Functions ──────────────────────────────────────────
 
+
 def create_license_key(plugin_name: str, trial: bool = False) -> str:
     """Create a signed JWT license key.
 
@@ -112,7 +108,7 @@ def create_license_key(plugin_name: str, trial: bool = False) -> str:
     Returns:
         Encoded JWT license key.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     now_str = now.isoformat()
     expires_days = MARKETPLACE_TRIAL_DAYS if trial else None
     expires_str = (now + timedelta(days=expires_days)).isoformat() if expires_days else None
@@ -126,7 +122,11 @@ def create_license_key(plugin_name: str, trial: bool = False) -> str:
         "jti": str(uuid4()),  # JWT ID for revocation
     }
 
-    key = MARKETPLACE_JWT_SECRET.encode("utf-8") if isinstance(MARKETPLACE_JWT_SECRET, str) else MARKETPLACE_JWT_SECRET
+    key = (
+        MARKETPLACE_JWT_SECRET.encode("utf-8")
+        if isinstance(MARKETPLACE_JWT_SECRET, str)
+        else MARKETPLACE_JWT_SECRET
+    )
     return jwt.encode(payload, key, algorithm="HS256")
 
 
@@ -140,17 +140,21 @@ def verify_license_key(license_key: str) -> dict[str, Any]:
         Dictionary with verification results.
     """
     try:
-        key = MARKETPLACE_JWT_SECRET.encode("utf-8") if isinstance(MARKETPLACE_JWT_SECRET, str) else MARKETPLACE_JWT_SECRET
+        key = (
+            MARKETPLACE_JWT_SECRET.encode("utf-8")
+            if isinstance(MARKETPLACE_JWT_SECRET, str)
+            else MARKETPLACE_JWT_SECRET
+        )
         payload = jwt.decode(license_key, key, algorithms=["HS256"])
 
         # Check expiration
         expires_at = payload.get("expires_at")
         if expires_at:
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             # Handle both datetime objects and ISO format strings
             if isinstance(expires_at, datetime):
                 if expires_at.tzinfo is None:
-                    expires_at = expires_at.replace(tzinfo=timezone.utc)
+                    expires_at = expires_at.replace(tzinfo=UTC)
                 if now > expires_at:
                     return {
                         "valid": False,
@@ -161,7 +165,7 @@ def verify_license_key(license_key: str) -> dict[str, Any]:
                 try:
                     expires_dt = datetime.fromisoformat(expires_at)
                     if expires_dt.tzinfo is None:
-                        expires_dt = expires_dt.replace(tzinfo=timezone.utc)
+                        expires_dt = expires_dt.replace(tzinfo=UTC)
                     if now > expires_dt:
                         return {
                             "valid": False,
@@ -190,6 +194,7 @@ def verify_license_key(license_key: str) -> dict[str, Any]:
 
 # ── Trial Status Check ────────────────────────────────────────────────
 
+
 def check_trial_status(license_data: dict[str, Any]) -> dict[str, Any]:
     """Check trial status and remaining days.
 
@@ -213,17 +218,19 @@ def check_trial_status(license_data: dict[str, Any]) -> dict[str, Any]:
     from datetime import datetime
 
     if isinstance(expires_at, datetime):
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=timezone.utc)
+            expires_at = expires_at.replace(tzinfo=UTC)
         delta = expires_at - now
         remaining_days = max(delta.days, 0)
         expired = delta.total_seconds() <= 0
     else:
         # Timestamp integer
-        now_ts = datetime.now(timezone.utc).timestamp()
+        now_ts = datetime.now(UTC).timestamp()
         expires_ts = (
-            expires_at if isinstance(expires_at, int) else datetime.fromisoformat(expires_at).timestamp()
+            expires_at
+            if isinstance(expires_at, int)
+            else datetime.fromisoformat(expires_at).timestamp()
         )
         delta_days = (expires_ts - now_ts) / 86400
         remaining_days = max(int(delta_days), 0)
@@ -239,6 +246,7 @@ def check_trial_status(license_data: dict[str, Any]) -> dict[str, Any]:
 
 
 # ── Persistent License Management ──────────────────────────────────────
+
 
 def store_license(plugin_name: str, license_key: str, user_id: str | None = None) -> None:
     """Store a verified license key persistently.
@@ -261,7 +269,7 @@ def store_license(plugin_name: str, license_key: str, user_id: str | None = None
         "expires_at": verification.get("expires_at"),
         "trial": verification.get("trial", False),
         "user_id": user_id,
-        "created": datetime.now(timezone.utc).isoformat(),
+        "created": datetime.now(UTC).isoformat(),
     }
 
     _save_licenses(licenses)
@@ -287,6 +295,7 @@ def get_license_info(license_key: str) -> dict[str, Any]:
 
 
 # ── Stripe Payment Integration ────────────────────────────────────────
+
 
 def create_stripe_checkout_session(
     plugin_name: str,
@@ -334,7 +343,6 @@ def create_stripe_checkout_session(
             }
         ]
 
-        session_metadata = metadata or {}
         metadata_prefix = {"plugin_name": plugin_name}
         if metadata:
             metadata_prefix.update(metadata)
@@ -356,7 +364,7 @@ def create_stripe_checkout_session(
             "amount_total_dollars": amount / 100,
         }
 
-    except Exception as exc:
+    except Exception:
         _LOGGER.exception("Stripe checkout session creation failed")
         raise
 
@@ -378,9 +386,9 @@ def handle_stripe_webhook(
     """
     try:
         event = stripe.Webhook.construct_event(payload, signature, endpoint_secret)
-    except ValueError as exc:
+    except ValueError:
         _LOGGER.exception("Invalid webhook payload")
-        raise HTTPException(status_code=400, detail="Invalid payload")
+        raise HTTPException(status_code=400, detail="Invalid payload") from None
 
     if event.type == "checkout.session.completed":
         session = event["data"]["object"]
@@ -424,8 +432,10 @@ async def list_plugins() -> list[dict[str, Any]]:
         List of plugin dictionaries with pricing and feature info.
     """
     plugins = []
-    for plugin_name, plugin_data in _PLUMBING_DB.items():
-        trial = plugin_data.get("trial_days", 0) > 0 and not plugin_data.get("is_subscription", False)
+    for _plugin_name, plugin_data in _PLUMBING_DB.items():
+        trial = plugin_data.get("trial_days", 0) > 0 and not plugin_data.get(
+            "is_subscription", False
+        )
         plugins.append(
             {
                 "name": plugin_data["name"],
@@ -479,7 +489,9 @@ async def purchase_plugin(request: Request) -> JSONResponse:
                     "message": "License key verified",
                 }
             )
-        raise HTTPException(status_code=400, detail=f"Invalid license key: {verification.get('error')}")
+        raise HTTPException(
+            status_code=400, detail=f"Invalid license key: {verification.get('error')}"
+        )
 
     # Otherwise, process new purchase
     trial = plugin.get("trial_days", 0) > 0 and not plugin.get("is_subscription", False)
@@ -490,7 +502,9 @@ async def purchase_plugin(request: Request) -> JSONResponse:
     # Store license persistently
     store_license(plugin_name, license_key)
 
-    trial_status = check_trial_status(verification={"valid": True, "trial": trial, "expires_at": None})
+    trial_status = check_trial_status(
+        verification={"valid": True, "trial": trial, "expires_at": None}
+    )
 
     return JSONResponse(
         content={
@@ -531,12 +545,15 @@ async def verify_license_endpoint(license_key: str) -> JSONResponse:
         Verification results.
     """
     verification = verify_license_key(license_key)
-    trial_status = check_trial_status(verification) if verification.get("valid") else {"status": "invalid"}
+    trial_status = (
+        check_trial_status(verification) if verification.get("valid") else {"status": "invalid"}
+    )
 
     return JSONResponse(content={"verification": verification, "trial_status": trial_status})
 
 
 # ── Startup: Load prior licenses ──────────────────────────────────────
+
 
 @app.on_event("startup")
 async def startup_event() -> None:

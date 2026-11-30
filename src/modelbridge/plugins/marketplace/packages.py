@@ -4,31 +4,29 @@ Provides encrypted plugin content using AEGISFORGE-X envelope encryption (AES-25
 Premium plugins are delivered encrypted and can only be decrypted with a valid license key.
 
 Usage::
-    
+
     from modelbridge.security import ModelBridgeCrypto
     from modelbridge.plugins.marketplace.packages import encrypt_plugin_content, \
         decrypt_plugin_content, get_plugin_metadata
-    
+
     crypto = ModelBridgeCrypto(master_key)
     plugin_name = "premium-filters"
     content = b'{"filters": ["gradient", "blur"]}'
-    
+
     # Encrypt for distribution
     envelope_hex = encrypt_plugin_content(plugin_name, crypto, content)
-    
+
     # Decrypt with valid license
     decrypted = decrypt_plugin_content(plugin_name, crypto, envelope_hex)
 """
 
 from __future__ import annotations
 
-import json
 import logging
-from pathlib import Path
-from typing import Any, Optional, Dict, Any as AnyType
+from typing import Any
 
 from modelbridge.core.errors import ModelBridgeError
-from modelbridge.security.aegisforge_adapter import ModelBridgeCrypto, AegisForgeUnavailableError
+from modelbridge.security.aegisforge_adapter import ModelBridgeCrypto
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -80,9 +78,7 @@ def get_plugin_metadata(plugin_name: str) -> dict[str, Any]:
     return PREMIUM_PLUGINS[plugin_name]
 
 
-def encrypt_plugin_content(
-    plugin_name: str, crypto: ModelBridgeCrypto, content: bytes
-) -> str:
+def encrypt_plugin_content(plugin_name: str, crypto: ModelBridgeCrypto, content: bytes) -> str:
     """Encrypt plugin content with AEGISFORGE-X envelope encryption.
 
     Args:
@@ -101,8 +97,8 @@ def encrypt_plugin_content(
 
     try:
         # Get plugin metadata for AAD (Additional Authenticated Data)
-        metadata = get_plugin_metadata(plugin_name)
-        aad = f"plugin:{plugin_name}".encode("utf-8")
+        get_plugin_metadata(plugin_name)
+        aad = f"plugin:{plugin_name}".encode()
 
         # Encrypt the content
         envelope = crypto.seal_profile(content, aad=aad)
@@ -117,9 +113,7 @@ def encrypt_plugin_content(
         raise PackageError(f"Failed to encrypt plugin content: {exc}") from exc
 
 
-def decrypt_plugin_content(
-    plugin_name: str, crypto: ModelBridgeCrypto, envelope_hex: str
-) -> bytes:
+def decrypt_plugin_content(plugin_name: str, crypto: ModelBridgeCrypto, envelope_hex: str) -> bytes:
     """Decrypt plugin content with AEGISFORGE-X envelope encryption.
 
     Args:
@@ -139,8 +133,8 @@ def decrypt_plugin_content(
 
     try:
         # Get plugin metadata for AAD
-        metadata = get_plugin_metadata(plugin_name)
-        aad = f"plugin:{plugin_name}".encode("utf-8")
+        get_plugin_metadata(plugin_name)
+        aad = f"plugin:{plugin_name}".encode()
 
         # Decrypt the content
         envelope = bytes.fromhex(envelope_hex)
@@ -161,7 +155,7 @@ def get_available_plugins() -> list[dict[str, Any]]:
         List of plugin dictionaries with name, version, description, and features.
     """
     plugins = []
-    for name, metadata in PREMIUM_PLUGINS.items():
+    for _name, metadata in PREMIUM_PLUGINS.items():
         plugins.append(
             {
                 "name": metadata["name"],
@@ -172,3 +166,23 @@ def get_available_plugins() -> list[dict[str, Any]]:
             }
         )
     return plugins
+
+
+_PLUMBING_DB: dict[str, dict[str, Any]] = {
+    "plumbing-basic": {
+        "name": "plumbing-basic",
+        "version": "1.0.0",
+        "description": "Basic plumbing utilities",
+        "category": "utilities",
+        "is_subscription": False,
+        "trial_days": 7,
+    },
+    "plumbing-pro": {
+        "name": "plumbing-pro",
+        "version": "2.0.0",
+        "description": "Professional plumbing tools",
+        "category": "utilities",
+        "is_subscription": True,
+        "trial_days": 0,
+    },
+}

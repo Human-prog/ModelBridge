@@ -13,9 +13,10 @@ import json
 import logging
 import uuid
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from modelbridge.core.errors import ModelBridgeError
+from modelbridge.security import ModelBridgeCrypto
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -110,7 +111,11 @@ class ProfileSync:
 
         doc = StateDocument(
             version=PROFILE_SCHEMA_VERSION,
-            data={"envelope_hex": ref_id, "aad": _PROFILE_AAD.hex(), "schema_version": PROFILE_SCHEMA_VERSION},
+            data={
+                "envelope_hex": ref_id,
+                "aad": _PROFILE_AAD.hex(),
+                "schema_version": PROFILE_SCHEMA_VERSION,
+            },
             checksum="",
         )
 
@@ -126,7 +131,7 @@ class ProfileSync:
 
         return ref_id
 
-    def load(self, name: str) -> Optional[dict[str, Any]]:
+    def load(self, name: str) -> dict[str, Any] | None:
         """Load and decrypt a profile.
 
         Args:

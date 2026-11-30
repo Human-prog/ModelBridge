@@ -8,12 +8,10 @@ from __future__ import annotations
 
 import json
 import sys
-from pathlib import Path
-from typing import Optional
 
 import click
 
-from modelbridge.plugins.marketplace import MarketplaceClient, create_marketplace_client
+from modelbridge.plugins.marketplace.packages import _PLUMBING_DB
 
 
 @click.group(name="marketplace", help="ModelBridge plugin marketplace commands.")
@@ -42,8 +40,10 @@ def list_plugins() -> None:
     click.echo(f"Available plugins ({len(plugins)}):")
     click.echo("-" * 60)
     for plugin in plugins:
-        prefix = "[Trial]" if plugin.get("is_trial") else (
-            "[Premium]" if plugin.get("price_cents", 0) > 0 else "[Free]"
+        prefix = (
+            "[Trial]"
+            if plugin.get("is_trial")
+            else ("[Premium]" if plugin.get("price_cents", 0) > 0 else "[Free]")
         )
         click.echo(f"{prefix} {plugin['name']} v{plugin['version']}")
         click.echo(f"  Description: {plugin['description']}")
@@ -58,15 +58,15 @@ def list_plugins() -> None:
 @marketplace_cli.command("purchase", help="Purchase a plugin from the marketplace.")
 @click.argument("plugin_name")
 @click.argument("license_key", required=False)
-def purchase_plugin(plugin_name: str, license_key: Optional[str]) -> None:
+def purchase_plugin(plugin_name: str, license_key: str | None) -> None:
     """Purchase a plugin from the marketplace.
 
     \b
     PLUGIN_NAME  Name of the plugin to purchase
     LICENSE_KEY  License key (optional; will generate if not provided)
     """
-    import urllib.request
     import urllib.error
+    import urllib.request
 
     # Verify API is running first
     try:
@@ -97,13 +97,14 @@ def purchase_plugin(plugin_name: str, license_key: Optional[str]) -> None:
             return
 
         if not verification.get("valid", False):
-            click.echo(f"Invalid license key: {verification.get('error', 'unknown error')}", err=True)
+            click.echo(
+                f"Invalid license key: {verification.get('error', 'unknown error')}", err=True
+            )
             return
 
         trial_status = verification.get("trial_status", {})
-        click.echo(
-            f"✅ License verified for '{plugin_name}' v{plugin['version'] if 'plugin' in dir() else '?'}"
-        )
+        plugin_data = _PLUMBING_DB.get(plugin_name, {})
+        click.echo(f"✅ License verified for '{plugin_name}' v{plugin_data.get('version', '?')}")
         if trial_status.get("status") == "trial":
             remaining = trial_status.get("remaining_days", 0)
             click.echo(f"  Trial status: {trial_status['status']} ({remaining} days remaining)")
@@ -138,7 +139,9 @@ def purchase_plugin(plugin_name: str, license_key: Optional[str]) -> None:
 
             # Display trial info
             if trial_status.get("status") == "trial":
-                click.echo(f"  ▶ Trial active - {trial_status.get('remaining_days', 0)} days remaining")
+                click.echo(
+                    f"  ▶ Trial active - {trial_status.get('remaining_days', 0)} days remaining"
+                )
         else:
             click.echo(f"❌ Purchase failed: {result.get('message', 'unknown error')}", err=True)
 
@@ -147,13 +150,11 @@ def purchase_plugin(plugin_name: str, license_key: Optional[str]) -> None:
 @click.argument("plugin_name")
 def check_license(plugin_name: str) -> None:
     """Check license status for a plugin."""
-    import urllib.request
     import urllib.error
+    import urllib.request
 
     try:
-        req = urllib.request.urlopen(
-            f"http://127.0.0.1:8765/api/marketplace/verify-license?license_key="
-        )
+        urllib.request.urlopen("http://127.0.0.1:8765/api/marketplace/verify-license?license_key=")
         # This won't work without a key; just list info
         click.echo(f"License verification endpoint ready for {plugin_name}")
         click.echo("Use: modelbridge marketplace purchase <plugin> [license_key]")
@@ -165,13 +166,15 @@ def check_license(plugin_name: str) -> None:
 @click.argument("plugin_name")
 def buy_plugin(plugin_name: str) -> None:
     """Buy a plugin via Stripe payment."""
-    import urllib.request
     import urllib.error
+    import urllib.request
 
     # Check if API is running
     try:
-        req = urllib.request.urlopen("http://127.0.0.1:8765/api/marketplace/plugins")
-        plugins = json.loads(req.read().decode())
+        urllib.request.urlopen("http://127.0.0.1:8765/api/marketplace/plugins")
+        plugins = json.loads(
+            urllib.request.urlopen("http://127.0.0.1:8765/api/marketplace/plugins").read().decode()
+        )
         plugin_data = next((p for p in plugins if p["name"] == plugin_name), None)
     except Exception:
         plugin_data = None
@@ -183,9 +186,12 @@ def buy_plugin(plugin_name: str) -> None:
     # Create Stripe checkout session
     try:
         import subprocess
-        result = subprocess.run(
+
+        subprocess.run(
             [sys.executable, "-m", "modelbridge", "serve"],
-            capture_output=True, text=True, timeout=5
+            capture_output=True,
+            text=True,
+            timeout=5,
         )
         # In production, would redirect to Stripe checkout
         click.echo("🔗 Redirecting to Stripe checkout...")
