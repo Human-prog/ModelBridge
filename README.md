@@ -266,8 +266,7 @@ actions, plus dependency auditing and secret scanning.
 
 ## License
 
-Not yet selected - an owner decision that must be made before any public
-release.
+[Apache-2.0](https://opensource.org/licenses/Apache-2.0)
 
 ## Install (Docker)
 
