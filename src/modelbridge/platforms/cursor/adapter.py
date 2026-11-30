@@ -43,9 +43,9 @@ from modelbridge.contracts.platform_v1 import (
 )
 from modelbridge.contracts.profile_v1 import ConnectionProfile
 from modelbridge.contracts.provider_v1 import CapabilityState
-from modelbridge.platforms.command import CommandResult  # TODO: verify import path
+from modelbridge.platforms.command import CommandResult
 from modelbridge.platforms.command import (
-    run_command as _default_command_runner,  # TODO: verify import path
+    run_command as _default_command_runner,
 )
 from modelbridge.security.redaction import redact_text
 

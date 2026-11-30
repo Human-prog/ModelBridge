@@ -108,7 +108,7 @@ class TestLifecycle:
 
     def test_non_loopback_requires_explicit_opt_in(self, isolated_home: Path) -> None:
         server = LocalAPIServer(host="0.0.0.0", port=0)  # noqa: S104 - testing the refusal
-        with pytest.raises(ValueError, match="no authentication"):
+        with pytest.raises(ValueError, match="requires --allow-remote"):
             server.start()
         assert server.is_running is False
 
@@ -335,3 +335,72 @@ class TestHTTPSurface:
         server.stop()
         with pytest.raises(urllib.error.URLError):
             _get(f"http://127.0.0.1:{port}/health")
+
+
+class TestAnalytics:
+    """Analytics endpoints over real HTTP - no mocks."""
+
+    def test_metrics_endpoint_shape(self, running_server: LocalAPIServer) -> None:
+        status, body, _headers = _get(
+            f"http://127.0.0.1:{running_server.port}/api/analytics/metrics"
+        )
+        assert status == 200
+        envelope = json.loads(body)
+        assert "metrics" in envelope
+        m = envelope["metrics"]
+        for key in (
+            "total_requests",
+            "total_errors",
+            "error_rate",
+            "requests_by_endpoint",
+            "tokens",
+            "models_used",
+        ):
+            assert key in m, f"missing metrics key: {key}"
+        assert isinstance(m["tokens"], dict)
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+            assert key in m["tokens"], f"missing tokens key: {key}"
+
+    def test_cost_endpoint_shape(self, running_server: LocalAPIServer) -> None:
+        status, body, _headers = _get(f"http://127.0.0.1:{running_server.port}/api/analytics/cost")
+        assert status == 200
+        payload = json.loads(body)
+        assert "estimated_total_usd" in payload
+        assert isinstance(payload["estimated_total_usd"], (int, float))
+        assert "by_model" in payload
+        assert isinstance(payload["by_model"], list)
+        assert "default_pricing_per_1k" in payload
+        assert isinstance(payload["default_pricing_per_1k"], dict)
+        assert "prompt" in payload["default_pricing_per_1k"]
+        assert "completion" in payload["default_pricing_per_1k"]
+        assert "note" in payload
+
+    def test_metrics_tracks_request_and_tokens(self, running_server: LocalAPIServer) -> None:
+        before = json.loads(
+            _get(f"http://127.0.0.1:{running_server.port}/api/analytics/metrics")[1]
+        )["metrics"]
+
+        # Direct instrumentation (equivalent to the server recording a real request)
+        running_server._record_request("/v1/chat/completions", True)
+        running_server._metrics.record_tokens("gpt-4o-mini", 100, 50)
+
+        after = json.loads(
+            _get(f"http://127.0.0.1:{running_server.port}/api/analytics/metrics")[1]
+        )["metrics"]
+
+        # 1 explicit record + 1 from the measurement _get() call itself
+        assert after["total_requests"] == before["total_requests"] + 2
+        assert after["tokens"]["total_tokens"] == before["tokens"]["total_tokens"] + 150
+        assert "gpt-4o-mini" in after["models_used"]
+
+    def test_cost_records_per_model_breakdown(self, running_server: LocalAPIServer) -> None:
+        running_server._record_request("/v1/chat/completions", True)
+        running_server._metrics.record_tokens("claude-3-haiku", 200, 0)
+
+        payload = json.loads(_get(f"http://127.0.0.1:{running_server.port}/api/analytics/cost")[1])
+        by_model = {entry["model"]: entry for entry in payload["by_model"]}
+        assert "claude-3-haiku" in by_model
+        assert by_model["claude-3-haiku"]["requests"] >= 1
+        assert by_model["claude-3-haiku"]["total_tokens"] >= 200
+        assert isinstance(by_model["claude-3-haiku"]["estimated_usd"], (int, float))
+        assert payload["estimated_total_usd"] >= 0

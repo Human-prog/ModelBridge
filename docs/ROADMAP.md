@@ -421,14 +421,15 @@ Goal: a local UI over the same tested core.
 
 Deliverables: loopback-only web dashboard (status, providers/models,
 profiles, switch preview/approve, operation history, audit view, resource
-view); served by the local API process; authentication for any non-loopback
-access; no privileged action originates from UI input alone; local assets
-only.
+view); served by the local API process; no dashboard-level authentication, so
+non-loopback binds are rejected; an in-memory bearer token may authenticate
+API requests but does not enable remote dashboard access; no privileged
+action originates from UI input alone; local assets only.
 
 Acceptance criteria:
 
-- [ ] Loopback-only by default; remote access requires explicit configuration
-      plus authentication.
+- [ ] Dashboard listener binds only to loopback; non-loopback binds are
+      rejected because dashboard-level authentication is not implemented.
 - [ ] Every action maps to the same backend authorization and transaction
       paths as CLI/API (no UI-only shortcuts).
 - [ ] The UI can preview and approve but never performs file/system

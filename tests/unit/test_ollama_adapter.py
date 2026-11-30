@@ -349,3 +349,52 @@ class TestDescribeModel:
 
         with pytest.raises(ProviderResponseError, match="JSON object"):
             make_adapter(handler).describe_model("qwen2.5-coder:7b")
+
+
+class TestGeneration:
+    def test_generate_returns_real_ollama_message_and_usage(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            assert request.url.path == "/api/chat"
+            payload = json.loads(request.read())
+            assert payload["model"] == "qwen2.5-coder:7b"
+            assert payload["stream"] is False
+            return httpx.Response(
+                200,
+                json={
+                    "done": True,
+                    "message": {"role": "assistant", "content": "Hello"},
+                    "prompt_eval_count": 4,
+                    "eval_count": 1,
+                },
+            )
+
+        result = make_adapter(handler).generate(
+            model_id="qwen2.5-coder:7b",
+            messages=[{"role": "user", "content": "Hi"}],
+            max_tokens=16,
+        )
+        assert result.content == "Hello"
+        assert result.prompt_tokens == 4
+        assert result.completion_tokens == 1
+        assert result.finish_reason == "stop"
+
+    def test_stream_generate_yields_chunks_and_done(self) -> None:
+        lines = (
+            '{"message":{"role":"assistant","content":"Hel"},"done":false}\n'
+            '{"message":{"role":"assistant","content":"lo"},"done":false}\n'
+            '{"done":true,"message":{"role":"assistant","content":""}}\n'
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            assert request.url.path == "/api/chat"
+            assert json.loads(request.read())["stream"] is True
+            return httpx.Response(200, content=lines.encode())
+
+        chunks = list(
+            make_adapter(handler).stream_generate(
+                model_id="qwen2.5-coder:7b",
+                messages=[{"role": "user", "content": "Hi"}],
+            )
+        )
+        assert [chunk.content for chunk in chunks if chunk.content] == ["Hel", "lo"]
+        assert chunks[-1].finish_reason == "stop"

@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from modelbridge.cli import app
+from modelbridge.dashboard import DASHBOARD_HOST
 from tests.fixtures.cli_harness import plain, runner
 
 
@@ -92,7 +93,7 @@ def test_serve_no_dashboard_skips_the_dashboard(
     assert "Dashboard:" not in plain(result.output)
 
 
-def test_serve_forwards_host_port_and_remote_opt_in(
+def test_serve_keeps_dashboard_loopback_when_api_is_remote(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[tuple[str, str, dict[str, Any]]] = []
@@ -119,9 +120,17 @@ def test_serve_forwards_host_port_and_remote_opt_in(
         kwargs for name, action, kwargs in calls if name == "dashboard" and action == "init"
     )
     assert api_init == {"host": "0.0.0.0", "port": 9000, "allow_remote": True}  # noqa: S104
-    assert dashboard_init["host"] == "0.0.0.0"  # noqa: S104
+    assert dashboard_init["host"] == DASHBOARD_HOST
     assert dashboard_init["port"] == 9001
-    assert dashboard_init["allow_remote"] is True
+    assert "allow_remote" not in dashboard_init
+    assert f"Dashboard: http://{DASHBOARD_HOST}:12346" in plain(result.output)
+
+
+def test_dashboard_command_does_not_offer_remote_bind_option() -> None:
+    result = runner.invoke(app, ["dashboard", "--help"])
+
+    assert result.exit_code == 0, result.output
+    assert "--allow-remote" not in plain(result.output)
 
 
 def test_serve_start_failure_is_reported_without_stopping_unstarted_servers(

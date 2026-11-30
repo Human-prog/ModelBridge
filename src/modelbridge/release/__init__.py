@@ -5,7 +5,7 @@ release.
 
 Deliverables:
   - full end-to-end acceptance script (fresh venv -> install ->
-    status -> discover -> route -> switch -> verify -> rollback -> audit review)
+    status -> discover -> compatibility -> switch -> verify -> rollback -> audit review)
   - reproducible build/test/release procedures
   - versioned packaging
   - release integrity per the original CodeShield scope
@@ -30,10 +30,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from modelbridge.security.redaction import redact_text
 
 
 @dataclass
@@ -304,7 +307,7 @@ class AcceptanceScript:
     """Full end-to-end acceptance script for ModelBridge.
 
     Runs the complete acceptance flow:
-    fresh venv -> install -> status -> discover -> route -> switch ->
+    fresh venv -> install -> status -> discover -> compatibility -> switch ->
     verify -> rollback -> audit review
 
     This is a script definition - actual execution requires the ModelBridge
@@ -343,14 +346,36 @@ class AcceptanceScript:
         return """#!/usr/bin/env bash
 # ModelBridge End-to-End Acceptance Script
 # Phase 20: Fresh-environment install -> install -> status -> discover ->
-#   route -> switch -> verify -> rollback -> audit review
+#   compatibility -> switch -> verify -> rollback -> audit review
 #
 # This script proves the whole product reproducibly from a clean machine.
 
 set -euo pipefail
 
 MODELBRIDGE_VERSION="${MODELBRIDGE_VERSION:-0.6.0}"
-VENV_DIR="${VENV_DIR:-/tmp/modelbridge-venv}"
+if [ -n "${VENV_DIR:-}" ]; then
+  if [ -e "$VENV_DIR" ]; then
+    echo "VENV_DIR already exists; select an unused path for a fresh environment." >&2
+    exit 1
+  fi
+else
+  VENV_DIR="$(mktemp -d "${TMPDIR:-/tmp}/modelbridge-venv.XXXXXX")"
+fi
+
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    PYTHON=python
+    VENV_BIN="$VENV_DIR/Scripts"
+    PIP="$VENV_BIN/pip.exe"
+    MODELBRIDGE="$VENV_BIN/modelbridge.exe"
+    ;;
+  *)
+    PYTHON=python3
+    VENV_BIN="$VENV_DIR/bin"
+    PIP="$VENV_BIN/pip"
+    MODELBRIDGE="$VENV_BIN/modelbridge"
+    ;;
+esac
 
 echo "=== ModelBridge Acceptance Script (Phase 20) ==="
 echo "Version: $MODELBRIDGE_VERSION"
@@ -359,61 +384,94 @@ echo ""
 
 # Step 1: Fresh environment install
 echo "[Step 1] Creating fresh virtual environment..."
-python3 -m venv "$VENV_DIR"
-"$VENV_DIR/bin/pip" install --upgrade pip
+"$PYTHON" -m venv "$VENV_DIR"
+"$PIP" install --upgrade pip
 
 echo "[Step 2] Installing ModelBridge..."
-"$VENV_DIR/bin/pip" install "modelbridge==$MODELBRIDGE_VERSION"
+"$PIP" install "modelbridge==$MODELBRIDGE_VERSION"
 
 echo "[Step 3] Verifying installation..."
-"$VENV_DIR/bin/modelbridge" --version
+"$MODELBRIDGE" --version
 
 # Step 4: Status check
 echo "[Step 4] Running modelbridge status..."
-"$VENV_DIR/bin/modelbridge" status
+"$MODELBRIDGE" status
 
 # Step 5: Model discovery
 echo "[Step 5] Discovering models..."
-"$VENV_DIR/bin/modelbridge" providers list || true
-"$VENV_DIR/bin/modelbridge" models refresh || true
+"$MODELBRIDGE" providers list
+"$MODELBRIDGE" models refresh
 
-# Step 6: Route explain
-echo "[Step 6] Running route explain..."
-"$VENV_DIR/bin/modelbridge" route explain "code generation task" || true
+# Step 6: Provider/model compatibility
+echo "[Step 6] Checking provider/model compatibility..."
+"$MODELBRIDGE" compatibility check --provider ollama --model "qwen2.5-coder:7b" --platform opencode
 
 # Step 7: Switch (dry-run)
 echo "[Step 7] Running switch dry-run..."
-"$VENV_DIR/bin/modelbridge" switch --model "ollama/qwen2.5-coder:7b" --dry-run || true
+"$MODELBRIDGE" switch --provider ollama --model "qwen2.5-coder:7b" --dry-run
 
 # Step 8: Verify
 echo "[Step 8] Running verification..."
-"$VENV_DIR/bin/modelbridge" history --limit 5 || true
+"$MODELBRIDGE" history --limit 5
 
 # Step 9: Rollback (if applicable)
 echo "[Step 9] Testing rollback..."
-"$VENV_DIR/bin/modelbridge" rollback --list || true
+"$MODELBRIDGE" rollback --list
 
 # Step 10: Audit review
 echo "[Step 10] Reviewing audit log..."
-"$VENV_DIR/bin/modelbridge" history --limit 10 || true
+"$MODELBRIDGE" history --limit 10
 
 echo ""
 echo "=== Acceptance Script Complete ==="
-echo "All steps executed. Review output above for any failures."
+echo "All required acceptance checks passed."
 """
 
     def run_script(self) -> list[AcceptanceScriptResult]:
-        """Run the acceptance script (if ModelBridge is installed).
+        """Execute the generated Bash acceptance script.
 
         Returns:
-            A list of AcceptanceScriptResult objects.
+            A list containing the successful script result.
+
+        Raises:
+            subprocess.CalledProcessError: if an acceptance command fails.
+            OSError: if Bash cannot be started.
         """
-        # This is a placeholder - actual execution requires the CLI
+        command = ["bash", "-c", self.generate_script()]
+        display_command = "bash -c <generated acceptance script>"
+        try:
+            completed = subprocess.run(  # noqa: S603 - generated script, no caller shell input
+                command,
+                cwd=self.project_dir,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        except subprocess.CalledProcessError as exc:
+            output = "\n".join(str(part) for part in (exc.stdout, exc.stderr) if part)
+            self.record(
+                step="acceptance_script",
+                status="failed",
+                command=display_command,
+                output=redact_text(output),
+                error=f"acceptance script exited with status {exc.returncode}",
+            )
+            raise
+        except OSError as exc:
+            self.record(
+                step="acceptance_script",
+                status="failed",
+                command=display_command,
+                output="",
+                error=str(exc),
+            )
+            raise
+
         self.record(
-            step="acceptance_script_definition",
+            step="acceptance_script",
             status="passed",
-            command="generate_acceptance_script",
-            output="Acceptance script generated successfully",
+            command=display_command,
+            output=redact_text(completed.stdout + completed.stderr),
         )
         return self.results
 

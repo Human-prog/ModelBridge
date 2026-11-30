@@ -62,9 +62,9 @@ class TestLifecycle:
         finally:
             dashboard.stop()
 
-    def test_non_loopback_requires_explicit_opt_in(self) -> None:
+    def test_non_loopback_is_always_refused(self) -> None:
         dashboard = LocalDashboard(host="0.0.0.0", port=0)  # noqa: S104 - testing refusal
-        with pytest.raises(ValueError, match="no authentication"):
+        with pytest.raises(ValueError, match="loopback-only"):
             dashboard.start()
         assert dashboard.is_running is False
 
@@ -113,6 +113,29 @@ class TestDashboardPage:
         ]
         assert external == []
 
+    def test_credentials_page_does_not_accept_key_input(self) -> None:
+        html = LocalDashboard().get_dashboard_html()
+        assert "Add API key" not in html
+        assert 'id="key-input"' not in html
+        assert "modelbridge credential store" in html
+        assert "intentionally loopback-only" in html
+
+    def test_remote_api_status_does_not_claim_authentication_is_disabled(self) -> None:
+        html = LocalDashboard().get_dashboard_html()
+        assert "Bearer authentication required" in html
+        assert "(no authentication)" not in html
+
+    def test_api_bearer_token_is_page_memory_only_and_sent_with_requests(self) -> None:
+        html = LocalDashboard().get_dashboard_html()
+        assert 'id="api-token-input"' in html
+        assert "Authorization: `Bearer ${apiBearerToken}`" in html
+        assert html.count("apiRequestHeaders") >= 3
+        # localStorage is used for non-secret UI preferences (theme, density,
+        # refresh interval) only; the bearer token itself must never be
+        # persisted there.
+        assert "sessionStorage" not in html
+        assert "localStorage.setItem(`modelbridge-" in html
+
     def test_page_includes_layout_markers(self) -> None:
         dashboard = LocalDashboard()
         html = dashboard.get_dashboard_html()
@@ -120,7 +143,7 @@ class TestDashboardPage:
         assert re.search(r"<script(\s|>|$)", html, re.IGNORECASE) is not None
 
     def test_page_uses_request_hostname_not_loopback(self) -> None:
-        """The dashboard works through a remote host name (Docker/Ubuntu)."""
+        """The browser uses its local dashboard hostname for API requests."""
         html = LocalDashboard().get_dashboard_html()
         assert "window.location.hostname" in html
         assert "const API_BASE = 'http://127.0.0.1" not in html
@@ -133,6 +156,14 @@ class TestDashboardPage:
             assert f":{api.port}`" in html
         finally:
             api.stop()
+
+    def test_switch_card_passes_relative_api_paths_to_request_helpers(self) -> None:
+        html = LocalDashboard().get_dashboard_html()
+        assert "fetchJSON(`${API_BASE}/api/providers`)" not in html
+        assert "fetchJSON('/api/providers')" in html
+        assert "fetchJSON('/api/models')" in html
+        assert "fetchJSON('/api/platforms')" in html
+        assert "postJSON('/api/switch/approve'" in html
 
 
 class TestHTTPSurface:

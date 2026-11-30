@@ -11,13 +11,19 @@ from __future__ import annotations
 
 from typing import Any, Final
 
+from modelbridge.contracts.connector_v1 import (
+    CapabilityState,
+    ConnectorCapability,
+)
 from modelbridge.contracts.platform_v1 import (
     ConfigurationMechanism,
     PlatformDescriptor,
 )
 from modelbridge.contracts.profile_v1 import ConnectionProfile
 from modelbridge.contracts.provider_v1 import (
-    CapabilityState,
+    CapabilityState as ProviderCapabilityState,
+)
+from modelbridge.contracts.provider_v1 import (
     EndpointConfig,
     HealthStatus,
     ModelCapabilities,
@@ -61,7 +67,7 @@ def make_model(**overrides: Any) -> ModelDescriptor:
 def make_capabilities(**states: str) -> ModelCapabilities:
     """Build capabilities from keyword pairs, for example ``streaming="supported"``."""
     return ModelCapabilities(
-        capabilities={key: CapabilityState(value) for key, value in states.items()}
+        capabilities={key: ProviderCapabilityState(value) for key, value in states.items()}
     )
 
 
@@ -94,3 +100,14 @@ def make_health(**overrides: Any) -> ProviderHealth:
         "checked_at": "2026-01-01T00:00:00Z",
     }
     return ProviderHealth.model_validate({**defaults, **overrides})
+
+
+def make_connector_capability(**overrides: Any) -> ConnectorCapability:
+    """Build a connector capability; defaults to unknown state, opaque credential ref only."""
+    defaults: dict[str, Any] = {
+        "name": "chat.completion",
+        "interface": "chat.completion",
+        "description": "Chat completion via connector.",
+        "state": CapabilityState.UNKNOWN,
+    }
+    return ConnectorCapability.model_validate({**defaults, **overrides})

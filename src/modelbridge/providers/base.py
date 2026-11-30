@@ -24,6 +24,8 @@ Safety rules for implementations
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 from typing import ClassVar, Protocol, runtime_checkable
 
 from modelbridge.contracts.provider_v1 import (
@@ -75,4 +77,52 @@ class ProviderAdapter(Protocol):
         Raises:
             UnknownModelError: if the provider does not offer ``model_id``.
         """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationResult:
+    """One completed provider generation result."""
+
+    content: str
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    latency_ms: float = 0.0
+    finish_reason: str = "stop"
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationChunk:
+    """One bounded provider generation chunk."""
+
+    content: str
+    finish_reason: str | None = None
+
+
+@runtime_checkable
+class GeneratingProviderAdapter(Protocol):
+    """Optional provider capability for chat/completions generation."""
+
+    provider_id: ClassVar[str]
+
+    def generate(
+        self,
+        *,
+        model_id: str,
+        messages: Sequence[dict[str, str]],
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> GenerationResult:
+        """Generate one completion without streaming."""
+        ...
+
+    def stream_generate(
+        self,
+        *,
+        model_id: str,
+        messages: Sequence[dict[str, str]],
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> Iterator[GenerationChunk]:
+        """Yield completion chunks. Implementations must remain bounded."""
         ...

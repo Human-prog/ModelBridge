@@ -51,6 +51,11 @@ class AppPaths:
         return self.data_dir / "audit" / "operations.jsonl"
 
     @property
+    def pid_path(self) -> Path:
+        """PID file for a running local server instance (halt target for ``kill``)."""
+        return self.config_dir / "server.pid"
+
+    @property
     def profiles_path(self) -> Path:
         """Connection profile store (Phase 3)."""
         return self.config_dir / "profiles.json"

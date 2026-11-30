@@ -805,9 +805,9 @@ class TestRestoreBackup:
         content = b"original"
         backup = self._backup(tmp_path, content)
         Path(backup.backup_path).unlink()
-        result = make_adapter(tmp_path).restore_backup(backup)
-        assert result.outcome is OperationOutcome.FAILURE
-        assert result.user_action_required is True
+        with pytest.raises(ContractError) as raised:
+            make_adapter(tmp_path).restore_backup(backup)
+        assert "OpenClaw" in str(raised.value)
 
     def test_restore_write_failure_is_reported(self, tmp_path: Path) -> None:
         content = b"original"

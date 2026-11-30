@@ -9,6 +9,7 @@ description = "Local-first model provider connection and switching system for AI
 readme = "README.md"
 requires-python = ">=3.11"
 keywords = ["ai", "model-management", "ollama", "opencode", "cli"]
+license = "Apache-2.0"
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
     "Environment :: Console",
@@ -40,6 +41,13 @@ dev = [
 crypto = [
     "cryptography>=41",
     "argon2-cffi>=23",
+]
+
+marketplace = [
+    "fastapi>=0.100",
+    "uvicorn[standard]>=0.27",
+    "python-stripe>=8.5",
+    "pyjwt[crypto]>=2.8",
 ]
 
 [project.scripts]
@@ -82,6 +90,10 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = "cryptography.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["opentelemetry", "opentelemetry.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

@@ -1,0 +1,187 @@
+test_apply_auth_requirement_marks_user_action (tests.unit.test_openclaw_adapter_unittest.TestApplyConfiguration.test_apply_auth_requirement_marks_user_action) ... ok
+test_apply_creates_missing_file_without_cli (tests.unit.test_openclaw_adapter_unittest.TestApplyConfiguration.test_apply_creates_missing_file_without_cli) ... ok
+test_apply_dry_run_failure_leaves_file_untouched (tests.unit.test_openclaw_adapter_unittest.TestApplyConfiguration.test_apply_dry_run_failure_leaves_file_untouched) ... ok
+test_apply_dry_run_invalid_config_marks_user_action (tests.unit.test_openclaw_adapter_unittest.TestApplyConfiguration.test_apply_dry_run_invalid_config_marks_user_action) ... ok
+test_apply_no_changes_required (tests.unit.test_openclaw_adapter_unittest.TestApplyConfiguration.test_apply_no_changes_required) ... ok
+test_apply_real_patch_failure_is_reported (tests.unit.test_openclaw_adapter_unittest.TestApplyConfiguration.test_apply_real_patch_failure_is_reported) ... ok
+test_apply_rejects_mismatched_plan (tests.unit.test_openclaw_adapter_unittest.TestApplyConfiguration.test_apply_rejects_mismatched_plan) ... ok
+test_apply_rejects_plan_without_declared_path (tests.unit.test_openclaw_adapter_unittest.TestApplyConfiguration.test_apply_rejects_plan_without_declared_path) ... ok
+test_apply_sends_validated_patch_then_real_write (tests.unit.test_openclaw_adapter_unittest.TestApplyConfiguration.test_apply_sends_validated_patch_then_real_write) ... ok
+test_apply_without_cli_writes_desired_config_atomically (tests.unit.test_openclaw_adapter_unittest.TestApplyConfiguration.test_apply_without_cli_writes_desired_config_atomically) ... ERROR
+test_api_mismatch_is_refused (tests.unit.test_openclaw_adapter_unittest.TestBuildDesiredConfig.test_api_mismatch_is_refused) ... ok
+test_from_empty_document_creates_all_sections (tests.unit.test_openclaw_adapter_unittest.TestBuildDesiredConfig.test_from_empty_document_creates_all_sections) ... ok
+test_identical_dict_state_produces_no_changes (tests.unit.test_openclaw_adapter_unittest.TestBuildDesiredConfig.test_identical_dict_state_produces_no_changes) ... ok
+test_identical_string_state_produces_no_changes (tests.unit.test_openclaw_adapter_unittest.TestBuildDesiredConfig.test_identical_string_state_produces_no_changes) ... ok
+test_missing_api_value_is_set (tests.unit.test_openclaw_adapter_unittest.TestBuildDesiredConfig.test_missing_api_value_is_set) ... ok
+test_preserves_unrelated_provider_and_model_fields (tests.unit.test_openclaw_adapter_unittest.TestBuildDesiredConfig.test_preserves_unrelated_provider_and_model_fields) ... ok
+test_unreasonable_structures_are_refused (tests.unit.test_openclaw_adapter_unittest.TestBuildDesiredConfig.test_unreasonable_structures_are_refused) ... ok
+test_dict_form_patch_uses_primary_object (tests.unit.test_openclaw_adapter_unittest.TestBuildPatch.test_dict_form_patch_uses_primary_object) ... ok
+test_patch_model_array_is_superset_of_existing_rows (tests.unit.test_openclaw_adapter_unittest.TestBuildPatch.test_patch_model_array_is_superset_of_existing_rows) ... ok
+test_string_form_patch_keeps_string (tests.unit.test_openclaw_adapter_unittest.TestBuildPatch.test_string_form_patch_keeps_string) ... ok
+test_descriptor_claims_only_supported_features (tests.unit.test_openclaw_adapter_unittest.TestDescribe.test_descriptor_claims_only_supported_features) ... ok
+test_limitations_document_comment_stripping_and_credentials (tests.unit.test_openclaw_adapter_unittest.TestDescribe.test_limitations_document_comment_stripping_and_credentials) ... ok
+test_config_only_detection_when_cli_missing (tests.unit.test_openclaw_adapter_unittest.TestDetect.test_config_only_detection_when_cli_missing) ... ok
+test_detected_with_version (tests.unit.test_openclaw_adapter_unittest.TestDetect.test_detected_with_version) ... ok
+test_missing_config_notes_creation (tests.unit.test_openclaw_adapter_unittest.TestDetect.test_missing_config_notes_creation) ... ok
+test_nothing_installed (tests.unit.test_openclaw_adapter_unittest.TestDetect.test_nothing_installed) ... FAIL
+test_state_directory_without_config_is_config_missing (tests.unit.test_openclaw_adapter_unittest.TestDetect.test_state_directory_without_config_is_config_missing) ... FAIL
+test_version_probe_failure_is_noted (tests.unit.test_openclaw_adapter_unittest.TestDetect.test_version_probe_failure_is_noted) ... ok
+test_version_read_from_stderr (tests.unit.test_openclaw_adapter_unittest.TestDetect.test_version_read_from_stderr) ... ok
+test_empty_file_is_unparseable (tests.unit.test_openclaw_adapter_unittest.TestInspectConfiguration.test_empty_file_is_unparseable) ... ok
+test_env_override_is_disclosed (tests.unit.test_openclaw_adapter_unittest.TestInspectConfiguration.test_env_override_is_disclosed) ... ok
+test_missing_file_is_reported (tests.unit.test_openclaw_adapter_unittest.TestInspectConfiguration.test_missing_file_is_reported) ... ok
+test_no_default_model_is_noted (tests.unit.test_openclaw_adapter_unittest.TestInspectConfiguration.test_no_default_model_is_noted) ... ok
+test_object_model_form_reports_primary (tests.unit.test_openclaw_adapter_unittest.TestInspectConfiguration.test_object_model_form_reports_primary) ... ok
+test_string_model_form_is_reported (tests.unit.test_openclaw_adapter_unittest.TestInspectConfiguration.test_string_model_form_is_reported) ... ok
+test_unparseable_file_is_noted (tests.unit.test_openclaw_adapter_unittest.TestInspectConfiguration.test_unparseable_file_is_noted) ... ok
+test_openai_compatible_mapping_uses_verbatim_v1_url (tests.unit.test_openclaw_adapter_unittest.TestPlanConfiguration.test_openai_compatible_mapping_uses_verbatim_v1_url) ... ok
+test_plan_env_override_is_disclosed (tests.unit.test_openclaw_adapter_unittest.TestPlanConfiguration.test_plan_env_override_is_disclosed) ... ok
+test_plan_for_missing_file_creates_it (tests.unit.test_openclaw_adapter_unittest.TestPlanConfiguration.test_plan_for_missing_file_creates_it) ... ok
+test_plan_records_diff_for_existing_provider (tests.unit.test_openclaw_adapter_unittest.TestPlanConfiguration.test_plan_records_diff_for_existing_provider) ... ok
+test_plan_refuses_api_mismatch (tests.unit.test_openclaw_adapter_unittest.TestPlanConfiguration.test_plan_refuses_api_mismatch) ... ok
+test_plan_refuses_empty_file (tests.unit.test_openclaw_adapter_unittest.TestPlanConfiguration.test_plan_refuses_empty_file) ... ok
+test_plan_refuses_unmapped_provider (tests.unit.test_openclaw_adapter_unittest.TestPlanConfiguration.test_plan_refuses_unmapped_provider) ... ok
+test_plan_refuses_unparseable_config (tests.unit.test_openclaw_adapter_unittest.TestPlanConfiguration.test_plan_refuses_unparseable_config) ... ok
+test_plan_requires_endpoint (tests.unit.test_openclaw_adapter_unittest.TestPlanConfiguration.test_plan_requires_endpoint) ... ok
+test_plan_requires_matching_platform (tests.unit.test_openclaw_adapter_unittest.TestPlanConfiguration.test_plan_requires_matching_platform) ... ok
+test_plan_without_changes_is_a_noop (tests.unit.test_openclaw_adapter_unittest.TestPlanConfiguration.test_plan_without_changes_is_a_noop) ... ok
+test_string_model_form_stays_a_string (tests.unit.test_openclaw_adapter_unittest.TestPlanConfiguration.test_string_model_form_stays_a_string) ... ok
+test_restore_backup_creates_state_dir_when_missing (tests.unit.test_openclaw_adapter_unittest.TestRestoreBackup.test_restore_backup_creates_state_dir_when_missing) ... ERROR
+test_restore_backup_rejects_foreign_backup (tests.unit.test_openclaw_adapter_unittest.TestRestoreBackup.test_restore_backup_rejects_foreign_backup) ... FAIL
+test_restore_backup_rejects_plan_without_paths (tests.unit.test_openclaw_adapter_unittest.TestRestoreBackup.test_restore_backup_rejects_plan_without_paths) ... FAIL
+test_restore_backup_restores_from_cli_backup (tests.unit.test_openclaw_adapter_unittest.TestRestoreBackup.test_restore_backup_restores_from_cli_backup) ... ok
+test_affected_path_outside_config_is_an_error (tests.unit.test_openclaw_adapter_unittest.TestValidateConfiguration.test_affected_path_outside_config_is_an_error) ... FAIL
+test_platform_mismatch_is_an_error (tests.unit.test_openclaw_adapter_unittest.TestValidateConfiguration.test_platform_mismatch_is_an_error) ... ok
+test_refused_plan_reports_config_problem (tests.unit.test_openclaw_adapter_unittest.TestValidateConfiguration.test_refused_plan_reports_config_problem) ... ok
+test_valid_plan_passes (tests.unit.test_openclaw_adapter_unittest.TestValidateConfiguration.test_valid_plan_passes) ... ok
+test_live_command_execution_error_is_reported (tests.unit.test_openclaw_adapter_unittest.TestVerifyConnection.test_live_command_execution_error_is_reported) ... ok
+test_live_missing_reference_is_reported (tests.unit.test_openclaw_adapter_unittest.TestVerifyConnection.test_live_missing_reference_is_reported) ... ok
+test_live_models_list_exit_code_is_reported (tests.unit.test_openclaw_adapter_unittest.TestVerifyConnection.test_live_models_list_exit_code_is_reported) ... ok
+test_live_validate_failure_is_reported (tests.unit.test_openclaw_adapter_unittest.TestVerifyConnection.test_live_validate_failure_is_reported) ... ok
+test_live_verification_uses_validate_and_models_list (tests.unit.test_openclaw_adapter_unittest.TestVerifyConnection.test_live_verification_uses_validate_and_models_list) ... FAIL
+test_static_fails_on_empty_file (tests.unit.test_openclaw_adapter_unittest.TestVerifyConnection.test_static_fails_on_empty_file) ... ERROR
+test_static_fails_on_unparseable_config (tests.unit.test_openclaw_adapter_unittest.TestVerifyConnection.test_static_fails_on_unparseable_config) ... ERROR
+test_static_fails_when_target_not_selected (tests.unit.test_openclaw_adapter_unittest.TestVerifyConnection.test_static_fails_when_target_not_selected) ... ok
+test_static_verification_without_cli (tests.unit.test_openclaw_adapter_unittest.TestVerifyConnection.test_static_verification_without_cli) ... FAIL
+test_unmapped_provider_fails_target_state (tests.unit.test_openclaw_adapter_unittest.TestVerifyConnection.test_unmapped_provider_fails_target_state) ... ok
+test_empty_file_is_an_error (tests.unit.test_openclaw_config_file_unittest.TestLoadConfig.test_empty_file_is_an_error) ... ok
+test_invalid_text_reports_json5 (tests.unit.test_openclaw_config_file_unittest.TestLoadConfig.test_invalid_text_reports_json5) ... ok
+test_json5_comments_and_trailing_commas_parse (tests.unit.test_openclaw_config_file_unittest.TestLoadConfig.test_json5_comments_and_trailing_commas_parse) ... ok
+test_missing_file_loads_as_empty_mapping (tests.unit.test_openclaw_config_file_unittest.TestLoadConfig.test_missing_file_loads_as_empty_mapping) ... ok
+test_non_object_top_level_is_rejected (tests.unit.test_openclaw_config_file_unittest.TestLoadConfig.test_non_object_top_level_is_rejected) ... ok
+test_whitespace_only_file_is_an_error (tests.unit.test_openclaw_config_file_unittest.TestLoadConfig.test_whitespace_only_file_is_an_error) ... ok
+test_renders_canonical_json_round_trip (tests.unit.test_openclaw_config_file_unittest.TestRenderConfig.test_renders_canonical_json_round_trip) ... ok
+test_blank_env_var_falls_back (tests.unit.test_openclaw_config_file_unittest.TestResolveConfigPath.test_blank_env_var_falls_back) ... ok
+test_default_is_home_openclaw_json (tests.unit.test_openclaw_config_file_unittest.TestResolveConfigPath.test_default_is_home_openclaw_json) ... ok
+test_env_var_wins_over_home (tests.unit.test_openclaw_config_file_unittest.TestResolveConfigPath.test_env_var_wins_over_home) ... ok
+test_explicit_override_wins_over_env (tests.unit.test_openclaw_config_file_unittest.TestResolveConfigPath.test_explicit_override_wins_over_env) ... ok
+test_default_is_home_openclaw (tests.unit.test_openclaw_config_file_unittest.TestResolveStateDir.test_default_is_home_openclaw) ... ok
+test_env_var_wins (tests.unit.test_openclaw_config_file_unittest.TestResolveStateDir.test_env_var_wins) ... ok
+
+======================================================================
+ERROR: test_apply_without_cli_writes_desired_config_atomically (tests.unit.test_openclaw_adapter_unittest.TestApplyConfiguration.test_apply_without_cli_writes_desired_config_atomically)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\Arega\Desktop\Projects\01 - High Priority Projects\Modelbridge\tests\unit\test_openclaw_adapter_unittest.py", line 619, in test_apply_without_cli_writes_desired_config_atomically
+    self.assertEqual(written["agents"]["defaults"]["model"], {"primary": _REF})
+                     ~~~~~~~^^^^^^^^^^
+KeyError: 'agents'
+
+======================================================================
+ERROR: test_restore_backup_creates_state_dir_when_missing (tests.unit.test_openclaw_adapter_unittest.TestRestoreBackup.test_restore_backup_creates_state_dir_when_missing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\Arega\Desktop\Projects\01 - High Priority Projects\Modelbridge\tests\unit\test_openclaw_adapter_unittest.py", line 866, in test_restore_backup_creates_state_dir_when_missing
+    shutil.rmtree(Path(tmp) / "state")
+  File "C:\Program Files\Python312\Lib\shutil.py", line 781, in rmtree
+    return _rmtree_unsafe(path, onexc)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python312\Lib\shutil.py", line 623, in _rmtree_unsafe
+    for dirpath, dirnames, filenames in results:
+                                        ^^^^^^^
+  File "<frozen os>", line 369, in walk
+  File "C:\Program Files\Python312\Lib\shutil.py", line 621, in onerror
+    onexc(os.scandir, err.filename, err)
+  File "<frozen os>", line 366, in walk
+FileNotFoundError: [WinError 3] The system cannot find the path specified: 'C:\\Users\\Arega\\AppData\\Local\\Temp\\tmposv7wbyb\\state'
+
+======================================================================
+ERROR: test_static_fails_on_empty_file (tests.unit.test_openclaw_adapter_unittest.TestVerifyConnection.test_static_fails_on_empty_file)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\Arega\Desktop\Projects\01 - High Priority Projects\Modelbridge\tests\unit\test_openclaw_adapter_unittest.py", line 717, in test_static_fails_on_empty_file
+    result = adapter.verify_connection(profile)
+                                       ^^^^^^^
+NameError: name 'profile' is not defined. Did you forget to import 'profile'
+
+======================================================================
+ERROR: test_static_fails_on_unparseable_config (tests.unit.test_openclaw_adapter_unittest.TestVerifyConnection.test_static_fails_on_unparseable_config)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\Arega\Desktop\Projects\01 - High Priority Projects\Modelbridge\tests\unit\test_openclaw_adapter_unittest.py", line 707, in test_static_fails_on_unparseable_config
+    result = adapter.verify_connection(profile)
+                                       ^^^^^^^
+NameError: name 'profile' is not defined. Did you forget to import 'profile'
+
+======================================================================
+FAIL: test_nothing_installed (tests.unit.test_openclaw_adapter_unittest.TestDetect.test_nothing_installed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\Arega\Desktop\Projects\01 - High Priority Projects\Modelbridge\tests\unit\test_openclaw_adapter_unittest.py", line 234, in test_nothing_installed
+    self.assertIs(detection.status, DetectionStatus.NOT_INSTALLED)
+AssertionError: <DetectionStatus.DETECTED: 'detected'> is not <DetectionStatus.NOT_INSTALLED: 'not_installed'>
+
+======================================================================
+FAIL: test_state_directory_without_config_is_config_missing (tests.unit.test_openclaw_adapter_unittest.TestDetect.test_state_directory_without_config_is_config_missing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\Arega\Desktop\Projects\01 - High Priority Projects\Modelbridge\tests\unit\test_openclaw_adapter_unittest.py", line 221, in test_state_directory_without_config_is_config_missing
+    self.assertIs(detection.status, DetectionStatus.CONFIG_MISSING)
+AssertionError: <DetectionStatus.DETECTED: 'detected'> is not <DetectionStatus.CONFIG_MISSING: 'config_missing'>
+
+======================================================================
+FAIL: test_restore_backup_rejects_foreign_backup (tests.unit.test_openclaw_adapter_unittest.TestRestoreBackup.test_restore_backup_rejects_foreign_backup)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\Arega\Desktop\Projects\01 - High Priority Projects\Modelbridge\tests\unit\test_openclaw_adapter_unittest.py", line 879, in test_restore_backup_rejects_foreign_backup
+    with self.assertRaises(ContractError) as raised:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ContractError not raised
+
+======================================================================
+FAIL: test_restore_backup_rejects_plan_without_paths (tests.unit.test_openclaw_adapter_unittest.TestRestoreBackup.test_restore_backup_rejects_plan_without_paths)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\Arega\Desktop\Projects\01 - High Priority Projects\Modelbridge\tests\unit\test_openclaw_adapter_unittest.py", line 888, in test_restore_backup_rejects_plan_without_paths
+    with self.assertRaises(ContractError) as raised:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ContractError not raised
+
+======================================================================
+FAIL: test_affected_path_outside_config_is_an_error (tests.unit.test_openclaw_adapter_unittest.TestValidateConfiguration.test_affected_path_outside_config_is_an_error)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\Arega\Desktop\Projects\01 - High Priority Projects\Modelbridge\tests\unit\test_openclaw_adapter_unittest.py", line 479, in test_affected_path_outside_config_is_an_error
+    self.assertFalse(result.ok)
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_live_verification_uses_validate_and_models_list (tests.unit.test_openclaw_adapter_unittest.TestVerifyConnection.test_live_verification_uses_validate_and_models_list)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\Arega\Desktop\Projects\01 - High Priority Projects\Modelbridge\tests\unit\test_openclaw_adapter_unittest.py", line 741, in test_live_verification_uses_validate_and_models_list
+    self.assertTrue(result.verified)
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_static_verification_without_cli (tests.unit.test_openclaw_adapter_unittest.TestVerifyConnection.test_static_verification_without_cli)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\Arega\Desktop\Projects\01 - High Priority Projects\Modelbridge\tests\unit\test_openclaw_adapter_unittest.py", line 683, in test_static_verification_without_cli
+    self.assertTrue(result.verified)
+AssertionError: False is not true
+
+----------------------------------------------------------------------
+Ran 79 tests in 0.222s
+
+FAILED (failures=7, errors=4)
