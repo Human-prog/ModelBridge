@@ -9,6 +9,7 @@ description = "Local-first model provider connection and switching system for AI
 readme = "README.md"
 requires-python = ">=3.11"
 keywords = ["ai", "model-management", "ollama", "opencode", "cli"]
+license = "Apache-2.0"
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
     "Environment :: Console",
