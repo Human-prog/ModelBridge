@@ -36,6 +36,12 @@ No commits, pushes, tags, releases, or publications performed.
 ## Blockers
 - None
 
+## Test Skip Reasons (43 skipped)
+- `AEGISFORGE-X not installed`: test_profile_sync.py — 13 tests skipped because the optional AEGISFORGE-X adapter package is not installed in this environment. This is an optional dependency gap, not missing coverage.
+- `POSIX permission bits only`: test_files_utils.py — 1 test skipped because POSIX-specific permission bits are not applicable on Windows. Platform limitation, not missing coverage.
+
+None of the skipped tests relate to M4.2, M4.6, or M4.8 acceptance criteria.
+
 ## Key Decisions
 - AuditLog instantiated with path=self.audit_path because AuditLog.__init__ requires a path parameter
 - credential_metadata raises CredentialNotManagedError for unknown references; HTTP handler maps to 404 JSON
