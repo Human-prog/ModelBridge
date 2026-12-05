@@ -101,10 +101,11 @@ The authoritative, evidence-based status is in
 
 ## Install (development)
 
-ModelBridge is distributed as an installable Python package. There is no
-Windows desktop installer, no Docker image, no Ubuntu systemd service, no
-batch launcher, and no desktop shortcut in this release. Install from source
-and run the `modelbridge` CLI directly.
+ModelBridge is distributed as an installable Python package. A Windows
+desktop installer (`installer/install.bat`) is included that creates the
+venv, installs the package editable, and adds Desktop/Start Menu shortcuts.
+No Docker image, no Ubuntu systemd service in this release. Install from
+source and run the `modelbridge` CLI directly.
 
 ```powershell
 git clone <repository-url>
@@ -131,8 +132,9 @@ modelbridge status
 ```
 
 The `modelbridge` command is the CLI entry point declared in `pyproject.toml`
-under `[project.scripts]`. There is no `modelbridge.bat`; use `modelbridge`
-directly.
+under `[project.scripts]`. The Windows installer also creates a `modelbridge.bat`
+batch launcher behind the Desktop/Start Menu shortcuts; use `modelbridge`
+directly from any terminal.
 
 ### Example commands
 
