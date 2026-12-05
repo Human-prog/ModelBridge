@@ -13,6 +13,7 @@ All request paths are audited (metadata only) and obey routing policy.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -31,14 +32,37 @@ from pydantic import BaseModel, Field, ValidationError
 
 from modelbridge.config.paths import resolve_paths
 from modelbridge.contracts.profile_v1 import ConnectionProfile
-from modelbridge.core.errors import ModelRegistryError
+from modelbridge.core.errors import ModelBridgeError, ModelRegistryError
 from modelbridge.core.models import ModelRegistry
 from modelbridge.core.registry import create_platform_registry, create_provider_registry
 from modelbridge.core.transactions import ConfigurationTransactionEngine
 from modelbridge.logging.audit import AuditExtension, AuditLogger
 from modelbridge.logging.diagnostics import DiagnosticsExporter
+from modelbridge.persistence.repositories import Repositories
+from modelbridge.persistence.services import (
+    InvalidTransitionError,
+    NotFoundError,
+    Services,
+    ValidationError,
+)
+from modelbridge.persistence.storage import StorageEngine
+from modelbridge.capability import BuiltinCapability, CapabilityCatalog
+from modelbridge.auth import Principal
+from modelbridge.contracts.operation_v1 import (
+    OperationOutcome,
+    OperationPhase,
+    OperationResult,
+    OperationType,
+)
+from modelbridge.execution import CapabilityExecutionService
+from modelbridge.permissions import AuthorizationEngine, Permission, Scope
 from modelbridge.providers.base import GeneratingProviderAdapter
 from modelbridge.security.audit import AuditLog
+from modelbridge.integration.connectors import ConnectorRegistry
+from modelbridge.integrations.registry import IntegrationDescriptor, IntegrationRegistry
+from modelbridge.integration.health import HealthService
+from modelbridge.integration.execution_adapter import IntegrationExecutionAdapter
+from modelbridge.security.credentials import CredentialManager, CredentialNotManagedError
 
 LOGGER = logging.getLogger(__name__)
 
@@ -257,11 +281,112 @@ class LocalAPIServer:
         self._notifications: list[dict[str, Any]] = []
         self._workspaces: list[dict[str, Any]] = [{"id": "default", "name": "Default Workspace"}]
         self._permissions: list[dict[str, Any]] = []
+        # Durable JSON storage layer (Milestone 2) — lazily initialized.
+        self._storage_engine: StorageEngine | None = None
+        self._repos: Repositories | None = None
+        self._services: Services | None = None
+        self._capability_gateway: CapabilityExecutionService | None = None
+        # Milestone 4 integration components
+        self._audit_log: AuditLog = AuditLog(path=self.audit_path)
+        self._credential_manager: CredentialManager = CredentialManager(
+            audit_log=self._audit_log,
+        )
+        self._connector_registry: ConnectorRegistry = ConnectorRegistry()
+        self._integration_registry: IntegrationRegistry = IntegrationRegistry()
+        self._health_service: HealthService = HealthService(
+            registry=self._connector_registry,
+        )
+        self._integration_adapter: IntegrationExecutionAdapter = IntegrationExecutionAdapter(
+            connector_registry=self._connector_registry,
+            credential_manager=self._credential_manager,
+        )
 
     @property
     def is_running(self) -> bool:
         """Return whether the server is currently running."""
         return self._is_running
+
+    @property
+    def services(self) -> Services:
+        """Lazy storage-backed service layer for durable JSON state.
+
+        Initialized on first access; storage lives under the configured
+        data directory's ``storage`` subdirectory.  Falls back to an
+        in-memory temp directory if the storage directory cannot be created.
+        """
+        if self._services is None:
+            try:
+                paths = resolve_paths()
+                storage_dir = paths.storage_dir
+                storage_dir.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                import tempfile
+
+                storage_dir = Path(tempfile.mkdtemp(prefix="modelbridge-storage-"))
+            if self._storage_engine is None:
+                self._storage_engine = StorageEngine(storage_dir, schema_version=1)
+            if self._repos is None:
+                self._repos = Repositories(self._storage_engine)
+            self._services = Services(self._repos)
+        return self._services
+
+    @property
+    def capability_gateway(self) -> CapabilityExecutionService:
+        """Capability execution gateway reusing existing services and catalog.
+
+        Wires Milestone 3.2 end-to-end capability execution: an
+        :class:`AuthorizationEngine` is registered with a ``capability.execute``
+        ALLOW policy over ``Scope.EXECUTE``, the ``echo.v1`` reference
+        capability is registered into the :class:`CapabilityCatalog` with
+        ``Scope.EXECUTE``, and the echo handler is wired so authenticated,
+        principal-scoped execution reaches a registered handler.
+
+        The permission engine still enforces every request: DENY and ASK
+        never invoke the handler, invalid input and unknown capabilities are
+        refused before invocation, and rejected attempts are recorded by
+        AuditService and returned as structured ``OperationResult`` refusals
+        -- fail-closed.
+        """
+        if self._capability_gateway is None:
+            engine = AuthorizationEngine()
+            engine.register_policy(
+                "capability.execute", Permission.ALLOW, {Scope.EXECUTE}
+            )
+            catalog = CapabilityCatalog()
+            catalog.register_builtin(
+                BuiltinCapability.create(
+                    name="echo.v1",
+                    interface="echo.v1",
+                    description="Local deterministic echo reference capability",
+                    scopes={Scope.EXECUTE},
+                    input_schema={
+                        "type": "object",
+                        "properties": {"message": {"type": "string"}},
+                        "required": ["message"],
+                    },
+                    output_schema={
+                        "type": "object",
+                        "properties": {
+                            "echo": {"type": "string"},
+                            "length": {"type": "integer"},
+                        },
+                    },
+                )
+            )
+
+            def _echo_handler(input_data: dict[str, Any]) -> dict[str, Any]:
+                message = input_data["message"]
+                return {"echo": message, "length": len(message)}
+
+            gateway = CapabilityExecutionService(
+                self.services,
+                engine,
+                catalog=catalog,
+                integration_registry=self._integration_registry,
+            )
+            gateway.register_handler("echo.v1", _echo_handler)
+            self._capability_gateway = gateway
+        return self._capability_gateway
 
     def _require_loopback_or_opt_in(self) -> None:
         if self.host not in _LOOPBACK_HOSTS and not self.allow_remote:
@@ -275,15 +400,36 @@ class LocalAPIServer:
                 "MODELBRIDGE_API_TOKEN or auth_token"
             )
 
-    def authorize(self, headers: Any) -> bool:
-        """Authenticate remote bindings; loopback remains token-free."""
+    def authenticate(self, headers: Any) -> Principal | None:
+        """Resolve a request-scoped principal from validated credentials.
+
+        Derives identity exclusively from validated authentication material.
+        Loopback requests resolve to a single ``local`` principal (the existing
+        loopback trust model is preserved unchanged).  Remote requests require
+        a valid bearer token; the principal identifier is a salted hash of the
+        token -- the raw token is never stored on the principal or logged.
+
+        Returns ``None`` for invalid or missing credentials (fail-closed).
+        """
         if self.host in _LOOPBACK_HOSTS:
-            return True
+            return Principal(id="local", source="loopback")
         if self.auth_token is None:
-            return False
+            return None
         authorization = str(headers.get("Authorization", ""))
         scheme, _, token = authorization.partition(" ")
-        return scheme.lower() == "bearer" and token == self.auth_token
+        if scheme.lower() != "bearer" or not token or token != self.auth_token:
+            return None
+        token_id = hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
+        return Principal(id=f"token:{token_id}", source="remote")
+
+    def authorize(self, headers: Any) -> bool:
+        """Authenticate remote bindings; loopback remains token-free.
+
+        Kept for backward compatibility.  Delegates to :meth:`authenticate`;
+        callers that need the resolved principal should call
+        :meth:`authenticate` directly.
+        """
+        return self.authenticate(headers) is not None
 
     def _bounded_provider_models(self, provider: Any) -> list[Any]:
         """Bound provider discovery at two seconds to keep API requests responsive."""
@@ -803,20 +949,53 @@ class LocalAPIServer:
     # --- v1.0.0 feature endpoints ---
 
     def list_agents(self) -> list[dict[str, Any]]:
-        return list(self._agents.values())
+        # Durable storage-backed (Milestone 2).  Maps service records to the
+        # existing v1.0.0 agent response shape so API contracts are preserved.
+        records = self.services.agents.list_agents()
+        return [
+            {
+                "agent_id": r["id"],
+                "name": r["name"],
+                "framework": r.get("agent_type", "generic_http"),
+                "status": r.get("status", "registered"),
+                "capabilities": r.get("config", {}).get("capabilities", []),
+                "registered_at": r["created_at"],
+                "project_id": r.get("project_id"),
+            }
+            for r in records
+        ]
 
-    def register_agent(self, data: dict[str, Any]) -> dict[str, Any]:
-        agent_id = data.get("agent_id") or f"agent-{len(self._agents) + 1}"
-        entry = {
-            "agent_id": agent_id,
-            "name": data.get("name", ""),
-            "framework": data.get("framework", "generic_http"),
-            "status": "registered",
-            "capabilities": data.get("capabilities", []),
-            "registered_at": datetime.now(UTC).isoformat(),
+    def register_agent(
+        self, data: dict[str, Any], principal: Principal | None = None
+    ) -> dict[str, Any]:
+        # Durable storage-backed (Milestone 2).  Accepts the existing v1.0.0
+        # request fields and maps them onto the service layer.
+        name = data.get("name", "")
+        agent_type = data.get("framework", "generic_http")
+        config: dict[str, Any] = {}
+        if data.get("capabilities"):
+            config["capabilities"] = data["capabilities"]
+        project_id = data.get("project_id")
+        # The authenticated principal is recorded as the agent owner.  This is
+        # the only principal-to-agent relationship the repository establishes;
+        # callers cannot supply an owner or actor in the request body.
+        owner_id = principal.id if principal is not None else None
+        agent = self.services.agents.create_agent(
+            name=name,
+            agent_type=agent_type,
+            config=config,
+            project_id=project_id,
+            owner_id=owner_id,
+        )
+        return {
+            "agent_id": agent["id"],
+            "name": agent["name"],
+            "framework": agent.get("agent_type", "generic_http"),
+            "status": agent.get("status", "registered"),
+            "capabilities": agent.get("config", {}).get("capabilities", []),
+            "registered_at": agent["created_at"],
+            "project_id": agent.get("project_id"),
         }
-        self._agents[agent_id] = entry
-        return entry
 
     def list_context_packages(self) -> list[dict[str, Any]]:
         return list(self._context_packages)
@@ -853,34 +1032,132 @@ class LocalAPIServer:
         return tr
 
     def list_workflows(self) -> list[dict[str, Any]]:
-        return list(self._workflows.values())
+        # Durable storage-backed (Milestone 2).  Maps service records to the
+        # existing v1.0.0 workflow response shape so API contracts are preserved.
+        records = self.services.workflows.list_workflows()
+        return [
+            {
+                "workflow_id": r["id"],
+                "name": r["name"],
+                "status": r.get("status", "draft"),
+                "tasks": r.get("steps", []),
+                "created_at": r["created_at"],
+                "project_id": r.get("project_id"),
+            }
+            for r in records
+        ]
 
     def create_workflow(self, data: dict[str, Any]) -> dict[str, Any]:
-        wf_id = data.get("workflow_id") or f"wf-{len(self._workflows) + 1}"
-        entry = {
-            "workflow_id": wf_id,
-            "name": data.get("name", ""),
-            "status": "draft",
-            "tasks": data.get("tasks", []),
-            "created_at": datetime.now(UTC).isoformat(),
+        # Durable storage-backed (Milestone 2).  Accepts the existing v1.0.0
+        # request fields and maps them onto the service layer.
+        name = data.get("name", "")
+        steps = data.get("tasks", [])
+        project_id = data.get("project_id")
+        workflow = self.services.workflows.create_workflow(
+            name=name,
+            steps=steps,
+            project_id=project_id,
+        )
+        return {
+            "workflow_id": workflow["id"],
+            "name": workflow["name"],
+            "status": workflow.get("status", "draft"),
+            "tasks": workflow.get("steps", []),
+            "created_at": workflow["created_at"],
+            "project_id": workflow.get("project_id"),
         }
-        self._workflows[wf_id] = entry
-        return entry
 
     def list_integrations(self) -> list[dict[str, Any]]:
-        return list(self._integrations.values())
+        """List all registered integrations using the integration registry.
+
+        Returns a list of integration descriptor serializations, including
+        enabled state and declared capabilities.
+        """
+        import dataclasses as _dc
+
+        return [_dc.asdict(d) for d in self._integration_registry.list_all()]
 
     def register_integration(self, data: dict[str, Any]) -> dict[str, Any]:
-        int_id = data.get("integration_id") or f"int-{len(self._integrations) + 1}"
-        entry = {
-            "integration_id": int_id,
-            "name": data.get("name", ""),
-            "type": data.get("type", "custom"),
-            "enabled": True,
-            "registered_at": datetime.now(UTC).isoformat(),
-        }
-        self._integrations[int_id] = entry
-        return entry
+        """Register a new integration via the integration registry."""
+        import dataclasses as _dc
+
+        int_id = data.get("integration_id") or f"int-{len(self._integration_registry) + 1}"
+        descriptor = IntegrationDescriptor(
+            integration_id=int_id,
+            name=data.get("name", ""),
+            version=data.get("version", "1.0.0"),
+            integration_type=data.get("type", "custom"),
+            capabilities=data.get("capabilities", []),
+            permissions=data.get("permissions", []),
+            auth_scheme=data.get("auth_scheme", "none"),
+            supported_operations=data.get("supported_operations", []),
+            config_schema=data.get("config_schema", {}),
+            enabled=True,
+        )
+        self._integration_registry.register(descriptor)
+        return _dc.asdict(descriptor)
+
+    def get_integration(self, integration_id: str) -> dict[str, Any]:
+        """Return a single integration's descriptor by id.
+
+        Raises NotFoundError if the integration is unknown.
+        """
+        import dataclasses as _dc
+
+        descriptor = self._integration_registry.get(integration_id)
+        if descriptor is None:
+            raise NotFoundError(f"integration not found: {integration_id}")
+        return _dc.asdict(descriptor)
+
+    def get_integration_capabilities(self, integration_id: str) -> list[str]:
+        """Return the declared capabilities for an integration by id.
+
+        Raises NotFoundError if the integration is unknown.
+        """
+        descriptor = self._integration_registry.get(integration_id)
+        if descriptor is None:
+            raise NotFoundError(f"integration not found: {integration_id}")
+        return list(descriptor.capabilities)
+
+    def enable_integration(self, integration_id: str) -> dict[str, Any]:
+        """Enable an integration by id.  Raises NotFoundError if unknown."""
+        import dataclasses as _dc
+
+        descriptor = self._integration_registry.get(integration_id)
+        if descriptor is None:
+            raise NotFoundError(f"integration not found: {integration_id}")
+        descriptor.enabled = True
+        return _dc.asdict(descriptor)
+
+    def disable_integration(self, integration_id: str) -> dict[str, Any]:
+        """Disable an integration by id.  Raises NotFoundError if unknown."""
+        import dataclasses as _dc
+
+        descriptor = self._integration_registry.get(integration_id)
+        if descriptor is None:
+            raise NotFoundError(f"integration not found: {integration_id}")
+        descriptor.enabled = False
+        return _dc.asdict(descriptor)
+
+    def integration_health(self) -> dict[str, Any]:
+        """Return health status for all registered integrations.
+
+        Delegates to HealthService.check_all(), which audits every check.
+        No credential values are ever included in the response.
+        """
+        report = self._health_service.check_all()
+        return report.summary()
+
+    def credential_metadata(self, reference: str) -> dict[str, Any]:
+        """Return metadata for a credential without exposing its secret value.
+
+        Returns keys: purpose, created_at, rotated_at, last_used_at.
+        Raises NotFoundError if the reference is unknown.
+        """
+        try:
+            return self._credential_manager.get_credential_metadata(reference)
+        except CredentialNotManagedError as exc:
+            raise NotFoundError(str(exc)) from exc
 
     def list_permissions(self) -> list[dict[str, Any]]:
         return list(self._permissions)
@@ -890,6 +1167,193 @@ class LocalAPIServer:
 
     def list_workspaces(self) -> list[dict[str, Any]]:
         return list(self._workspaces)
+
+    # --- Milestone 2: durable storage endpoints ---
+
+    def list_projects(self) -> list[dict[str, Any]]:
+        return self.services.projects.list_projects()
+
+    def create_project(self, data: dict[str, Any]) -> dict[str, Any]:
+        name = data.get("name", "")
+        description = data.get("description", "")
+        return self.services.projects.create_project(name, description)
+
+    def get_project(self, project_id: str) -> dict[str, Any]:
+        return self.services.projects.get_project(project_id)
+
+    def delete_project(self, project_id: str) -> None:
+        self.services.projects.delete_project(project_id)
+
+    def list_executions(self, workflow_id: str | None = None) -> list[dict[str, Any]]:
+        return self.services.executions.list_executions(workflow_id)
+
+    def create_execution(self, data: dict[str, Any]) -> dict[str, Any]:
+        workflow_id = data.get("workflow_id", "")
+        input_data = data.get("input_data")
+        return self.services.executions.create_execution(workflow_id, input_data)
+
+    def transition_execution(
+        self, execution_id: str, data: dict[str, Any]
+    ) -> dict[str, Any]:
+        new_status = data.get("status", "")
+        output = data.get("output")
+        error = data.get("error")
+        return self.services.executions.transition_execution(
+            execution_id, new_status, output=output, error=error
+        )
+
+    def log_audit(self, data: dict[str, Any]) -> dict[str, Any]:
+        action = data.get("action", "")
+        actor = data.get("actor")
+        target_type = data.get("target_type")
+        target_id = data.get("target_id")
+        metadata = data.get("metadata")
+        return self.services.audits.log(
+            action, actor=actor, target_type=target_type, target_id=target_id, metadata=metadata
+        )
+
+    def list_audits(
+        self,
+        action: str | None = None,
+        target_type: str | None = None,
+    ) -> list[dict[str, Any]]:
+        return self.services.audits.list_audits(action=action, target_type=target_type)
+
+    def execute_capability(
+        self, data: dict[str, Any], principal: Principal | None = None
+    ) -> dict[str, Any]:
+        """Execute a capability through the capability execution gateway.
+
+        The authenticated principal is resolved from request context -- never
+        from the request body -- and propagated as ``actor``.  The caller may
+        not spoof a principal through the request JSON.
+
+        Before delegating to the gateway, the agent/project authorization
+        boundary is checked: the agent must exist, be owned by the
+        authenticated principal, and (when a project is requested) belong to
+        that project.  Missing or unrecognized ownership is documented, not
+        auto-granted -- the gateway will refuse execution without weakening
+        security.
+
+        Spoofed request-body ``actor``/``agent_id``/``project_id`` values are
+        never used as identity; they only serve as the requested target to be
+        verified against the authenticated principal.
+        """
+        capability_name = data.get("capability", "")
+        input_data = data.get("input")
+        project_id = data.get("project_id")
+        agent_id = data.get("agent_id")
+        actor = principal.id if principal is not None else None
+
+        # Verify the principal may act for the requested agent within the
+        # requested project.  No owner_id / principal-to-agent relationship
+        # exists on legacy agents (created before Milestone 3.1), so such
+        # agents cannot be verified and execution is refused rather than
+        # granting access by default.
+        if actor is None:
+            refusal = OperationResult(
+                operation_type=OperationType.CAPABILITY_EXECUTE,
+                outcome=OperationOutcome.REFUSED,
+                phase_reached=OperationPhase.INSPECT,
+                message=(
+                    "authenticated actor is required"
+                ),
+                started_at=datetime.now(UTC),
+                diagnostics=("authenticated actor is required",),
+            )
+            self._audit_execution_attempt(
+                capability=capability_name,
+                actor=actor,
+                project_id=project_id,
+                agent_id=agent_id,
+                authorization_outcome="refused_before_auth",
+                execution_outcome=OperationOutcome.REFUSED.value,
+                diagnostics=refusal.diagnostics,
+            )
+            return refusal.model_dump(mode="json")
+        if actor is not None and agent_id is not None:
+            agent = self.services.repos.agents.find_agent_by_owner_and_project(
+                agent_id=agent_id, owner_id=actor, project_id=project_id
+            )
+            if agent is None:
+                refusal = OperationResult(
+                    operation_type=OperationType.CAPABILITY_EXECUTE,
+                    outcome=OperationOutcome.REFUSED,
+                    phase_reached=OperationPhase.INSPECT,
+                    message=(
+                        "agent not found or not authorized for the authenticated principal"
+                    ),
+                    started_at=datetime.now(UTC),
+                    diagnostics=(
+                        f"agent_id={agent_id!r}, project_id={project_id!r}, actor={actor!r}",
+                    ),
+                )
+                self._audit_execution_attempt(
+                    capability=capability_name,
+                    actor=actor,
+                    project_id=project_id,
+                    agent_id=agent_id,
+                    authorization_outcome=OperationOutcome.REFUSED.value,
+                    execution_outcome=OperationOutcome.REFUSED.value,
+                    diagnostics=refusal.diagnostics,
+                )
+                return refusal.model_dump(mode="json")
+
+        result = self.capability_gateway.execute_capability(
+            capability_name,
+            input_data,
+            actor=actor,
+            project_id=project_id,
+            agent_id=agent_id,
+        )
+        return result.model_dump(mode="json")
+
+    def _audit_execution_attempt(
+        self,
+        *,
+        capability: str,
+        actor: str | None,
+        project_id: str | None,
+        agent_id: str | None,
+        authorization_outcome: str,
+        execution_outcome: str,
+        diagnostics: str | tuple[str, ...] | None = None,
+    ) -> None:
+        """Append-only audit record for a capability execution attempt.
+
+        Mirrors the gateway's audit conventions: the authenticated principal
+        (never a caller-supplied actor) is recorded as the identity of
+        record.  No credentials can reach this record -- ``authenticate``
+        hashes bearer tokens before a principal is created, so the server
+        layer never sees a raw token.  Used for refusals decided at the API
+        layer before the gateway is reached; the gateway audits the attempts
+        it executes, so every attempt is recorded exactly once.
+        """
+        metadata: dict[str, str] = {
+            "capability": capability,
+            "operation": "capability.execute",
+            "authorization_outcome": authorization_outcome,
+            "execution_outcome": execution_outcome,
+            "project_id": project_id or "",
+            "agent_id": agent_id or "",
+        }
+        if diagnostics:
+            metadata["diagnostics"] = (
+                " ".join(diagnostics) if isinstance(diagnostics, tuple) else diagnostics
+            )
+        self.services.audits.log(
+            action="capability.execute",
+            actor=actor or "unauthenticated",
+            target_type="capability",
+            target_id=capability,
+            metadata=metadata,
+        )
+
+    def verify_storage_integrity(self) -> dict[str, Any]:
+        return self.services.verify_integrity()
+
+    def storage_doctor_check(self) -> dict[str, Any]:
+        return self.services.doctor_check()
 
 
 class _APIServer(ThreadingHTTPServer):
@@ -913,16 +1377,22 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
 
     server: _APIServer
 
+    def __init__(self, request: Any, client_address: Any, server: Any) -> None:
+        # Request-scoped principal, resolved in do_GET/do_POST before routing.
+        # No global mutable principal state is used.
+        self._principal: Principal | None = None
+        super().__init__(request, client_address, server)
+
     def log_message(self, format: str, *args: object) -> None:
         LOGGER.debug("api %s - %s", self.address_string(), format % args)
 
     def do_OPTIONS(self) -> None:
         self.send_response(HTTPStatus.NO_CONTENT)
         self._send_cors_headers()
-        self.send_header("Allow", "GET, POST, OPTIONS")
+        self.send_header("Allow", "GET, POST, DELETE, OPTIONS")
         self.end_headers()
 
-    def do_GET(self) -> None:
+    def do_DELETE(self) -> None:
         path = urlsplit(self.path).path
         api = self.server.api
         if not api.authorize(self.headers):
@@ -930,6 +1400,39 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 HTTPStatus.UNAUTHORIZED,
                 {"error": "Bearer authentication required for remote API access"},
             )
+            return
+        if path.startswith("/api/projects/"):
+            project_id = path[len("/api/projects/"):]
+            api._record_request("/api/projects/<id>")
+            try:
+                api.delete_project(project_id)
+                self._send_json(HTTPStatus.OK, {"deleted": True, "project_id": project_id})
+            except NotFoundError:
+                self._send_json(
+                    HTTPStatus.NOT_FOUND,
+                    {"error": "project not found", "project_id": project_id},
+                )
+            return
+        self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found", "path": path})
+
+    def do_GET(self) -> None:
+        path = urlsplit(self.path).path
+        api = self.server.api
+        principal = api.authenticate(self.headers)
+        if principal is None:
+            self._send_json(
+                HTTPStatus.UNAUTHORIZED,
+                {"error": "Bearer authentication required for remote API access"},
+            )
+            return
+        self._principal = principal
+        if path.startswith("/api/projects/"):
+            project_id = path[len("/api/projects/"):]
+            api._record_request("/api/projects/<id>")
+            try:
+                self._send_json(HTTPStatus.OK, api.get_project(project_id))
+            except NotFoundError:
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "project not found", "project_id": project_id})
             return
         if path == "/api/status":
             api._record_request("/api/status")
@@ -967,12 +1470,53 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, api.list_workflows())
         elif path == "/api/integrations":
             self._send_json(HTTPStatus.OK, api.list_integrations())
+        elif path == "/api/integrations/health":
+            api._record_request("/api/integrations/health")
+            self._send_json(HTTPStatus.OK, api.integration_health())
+        elif path.startswith("/api/integrations/credential-metadata/"):
+            api._record_request("/api/integrations/credential-metadata/<reference>")
+            reference = path[len("/api/integrations/credential-metadata/"):]
+            try:
+                self._send_json(HTTPStatus.OK, api.credential_metadata(reference))
+            except NotFoundError:
+                self._send_json(
+                    HTTPStatus.NOT_FOUND,
+                    {"error": "credential not found", "reference": reference},
+                )
+        elif path.startswith("/api/integrations/") and path != "/api/integrations":
+            api._record_request("/api/integrations/<id>")
+            parts = path[len("/api/integrations/"):].split("/")
+            integration_id = parts[0]
+            if len(parts) == 1:
+                try:
+                    self._send_json(HTTPStatus.OK, api.get_integration(integration_id))
+                except NotFoundError:
+                    self._send_json(
+                        HTTPStatus.NOT_FOUND,
+                        {"error": "integration not found", "integration_id": integration_id},
+                    )
+            elif len(parts) == 2 and parts[1] == "capabilities":
+                try:
+                    self._send_json(HTTPStatus.OK, api.get_integration_capabilities(integration_id))
+                except NotFoundError:
+                    self._send_json(
+                        HTTPStatus.NOT_FOUND,
+                        {"error": "integration not found", "integration_id": integration_id},
+                    )
+            else:
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
         elif path == "/api/permissions":
             self._send_json(HTTPStatus.OK, api.list_permissions())
         elif path == "/api/notifications":
             self._send_json(HTTPStatus.OK, api.list_notifications())
         elif path == "/api/workspaces":
             self._send_json(HTTPStatus.OK, api.list_workspaces())
+        elif path == "/api/projects":
+            self._send_json(HTTPStatus.OK, api.list_projects())
+        elif path == "/api/executions":
+            self._send_json(HTTPStatus.OK, api.list_executions())
+        elif path == "/api/audits":
+            self._send_json(HTTPStatus.OK, api.list_audits())
         elif path == "/api/analytics/metrics":
             api._record_request("/api/analytics/metrics")
             self._send_json(HTTPStatus.OK, api.analytics_metrics())
@@ -1018,12 +1562,14 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
         api = self.server.api
-        if not api.authorize(self.headers):
+        principal = api.authenticate(self.headers)
+        if principal is None:
             self._send_json(
                 HTTPStatus.UNAUTHORIZED,
                 {"error": "Bearer authentication required for remote API access"},
             )
             return
+        self._principal = principal
         if path == "/api/add-key":
             api._record_request(path, success=False)
             self._send_json(
@@ -1036,12 +1582,83 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 },
             )
             return
+        if path.startswith("/api/executions/") and path.endswith("/transition"):
+            execution_id = path[len("/api/executions/"):-len("/transition")]
+            api._record_request("/api/executions/<id>/transition")
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid Content-Length"})
+                return
+            if length <= 0 or length > _MAX_REQUEST_BYTES:
+                self._send_json(
+                    HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                    {"error": "request body must be 1 byte to 1 MiB"},
+                )
+                return
+            try:
+                payload = json.loads(self.rfile.read(length))
+            except (json.JSONDecodeError, ValueError):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
+                return
+            try:
+                result = api.transition_execution(execution_id, payload)
+                self._send_json(HTTPStatus.OK, result)
+            except NotFoundError:
+                self._send_json(
+                    HTTPStatus.NOT_FOUND,
+                    {"error": "execution not found", "execution_id": execution_id},
+                )
+            except InvalidTransitionError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        if path.startswith("/api/integrations/") and (path.endswith("/enable") or path.endswith("/disable")):
+            api._record_request("/api/integrations/<id>/enable|disable")
+            parts = path[len("/api/integrations/"):].split("/")
+            integration_id = parts[0]
+            action = parts[1]
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid Content-Length"})
+                return
+            if length <= 0 or length > _MAX_REQUEST_BYTES:
+                self._send_json(
+                    HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                    {"error": "request body must be 1 byte to 1 MiB"},
+                )
+                return
+            try:
+                json.loads(self.rfile.read(length))
+            except (json.JSONDecodeError, ValueError):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
+                return
+            try:
+                if action == "enable":
+                    self._send_json(HTTPStatus.OK, api.enable_integration(integration_id))
+                else:
+                    self._send_json(HTTPStatus.OK, api.disable_integration(integration_id))
+            except NotFoundError:
+                self._send_json(
+                    HTTPStatus.NOT_FOUND,
+                    {"error": "integration not found", "integration_id": integration_id},
+                )
+            return
+        if path.startswith("/api/projects/"):
+            project_id = path[len("/api/projects/"):]
+            api._record_request("/api/projects/<id>")
+            self._send_json(HTTPStatus.METHOD_NOT_ALLOWED, {"error": "DELETE method required", "project_id": project_id})
+            return
         _new_post = {
-            "/api/agents": lambda p: api.register_agent(p),
+            "/api/agents": lambda p: api.register_agent(p, principal=self._principal),
+            "/api/capabilities/execute": lambda p: api.execute_capability(p, principal=self._principal),
             "/api/context/packages": lambda p: api.create_context_package(p),
             "/api/context/transfers": lambda p: api.create_context_transfer(p),
             "/api/workflows": lambda p: api.create_workflow(p),
             "/api/integrations": lambda p: api.register_integration(p),
+            "/api/projects": lambda p: api.create_project(p),
+            "/api/executions": lambda p: api.create_execution(p),
+            "/api/audits": lambda p: api.log_audit(p),
         }
         if path in _new_post:
             try:
