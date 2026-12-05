@@ -3,6 +3,12 @@
 All notable changes to ModelBridge are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions track
 `pyproject.toml`. No tagged releases exist yet.
+## [1.0.0] 2026-12-04 — Release candidate
+
+- Loopback-first local API and dashboard binding; non-loopback exposure requires explicit `--allow-remote` opt-in
+- Transactional configuration changes with dry-run preview, byte-level backups, verification, and rollback
+- Encrypted credential and profile stores with key rotation (unit-tested; not live-verified)
+- Windows installer creates `.lnk` shortcuts via `create_shortcuts.bat`
 
 ## [Unreleased]
 

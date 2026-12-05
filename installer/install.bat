@@ -15,11 +15,10 @@ pip install -e "%INSTALL_DIR%" || (
     exit /b 1
 )
 
-call "%INSTALL_DIR%\installer\create_shortcuts.bat" 2>nul || (
-    echo Creating shortcuts manually...
-    copy "%INSTALL_DIR%\modelbridge.bat" "%USERPROFILE%\Desktop\ModelBridge.lnk" /Y >nul 2>&1 || echo Shortcut creation requires manual setup
-    mkdir "%APPDATA%\Microsoft\Windows\Start Menu\Programs\ModelBridge" 2>nul
+call "%INSTALL_DIR%\installer\create_shortcuts.bat" || (
+	echo Shortcut creation requires manual setup: run installer\create_shortcuts.bat or installer\create_shortcuts.ps1
 )
+mkdir "%APPDATA%\Microsoft\Windows\Start Menu\Programs\ModelBridge" 2>nul
 
 echo Installed to %INSTALL_DIR% (loopback-only 127.0.0.1:8765 / 8766)
 echo Run: .venv\Scripts\python -m modelbridge.cli serve

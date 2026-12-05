@@ -404,3 +404,267 @@ class TestAnalytics:
         assert by_model["claude-3-haiku"]["total_tokens"] >= 200
         assert isinstance(by_model["claude-3-haiku"]["estimated_usd"], (int, float))
         assert payload["estimated_total_usd"] >= 0
+
+
+class TestM46IntegrationAPI:
+    """Focused tests for Milestone 4.6 integration API endpoints.
+
+    Covers integration health checks and credential metadata redaction.
+    No credential values are ever returned in responses.
+    """
+
+    def test_integration_health_endpoint_shape(
+        self, running_server: LocalAPIServer
+    ) -> None:
+        status, body, _headers = _get(
+            f"http://127.0.0.1:{running_server.port}/api/integrations/health"
+        )
+        assert status == 200
+        payload = json.loads(body)
+        for key in ("checked_at", "overall", "connectors", "counts"):
+            assert key in payload, f"missing health key: {key}"
+        assert set(payload["counts"]) == {"healthy", "degraded", "unknown"}
+
+    def test_credential_metadata_returns_no_secret(
+        self, running_server: LocalAPIServer
+    ) -> None:
+        ref = running_server._credential_manager.store_credential(
+            "super-secret-value", purpose="test-purpose"
+        )
+        status, body, _headers = _get(
+            f"http://127.0.0.1:{running_server.port}/api/integrations/credential-metadata/{ref}"
+        )
+        assert status == 200
+        payload = json.loads(body)
+        for key in ("purpose", "created_at", "rotated_at", "last_used_at"):
+            assert key in payload, f"missing metadata key: {key}"
+        # Secret must never appear in the metadata response
+        assert "super-secret-value" not in json.dumps(payload)
+        assert payload["purpose"] == "test-purpose"
+
+    def test_credential_metadata_unknown_reference_is_404(
+        self, running_server: LocalAPIServer
+    ) -> None:
+        with pytest.raises(urllib.error.HTTPError) as excinfo:
+            _get(
+                f"http://127.0.0.1:{running_server.port}/api/integrations/credential-metadata/nonexistent-ref"
+            )
+        assert excinfo.value.code == 404
+
+    def test_credential_metadata_after_rotate(
+        self, running_server: LocalAPIServer
+    ) -> None:
+        ref = running_server._credential_manager.store_credential(
+            "secret-v1", purpose="rotation-test"
+        )
+        new_ref = running_server._credential_manager.rotate_credential(
+            ref, "secret-v2"
+        )
+        # Metadata is carried forward to the new reference
+        meta_new = running_server.credential_metadata(new_ref)
+        assert meta_new["purpose"] == "rotation-test"
+        assert meta_new["rotated_at"] is None  # new ref not yet rotated
+
+        # Old reference metadata was moved to the new reference
+        with pytest.raises(Exception):
+            running_server.credential_metadata(ref)
+
+    def test_integration_register_and_list(self, running_server: LocalAPIServer) -> None:
+        """Register an integration via POST and confirm it appears in list."""
+        payload = json.dumps({
+            "integration_id": "test-int-1",
+            "name": "Test Integration",
+            "type": "provider",
+            "capabilities": ["echo.v1"],
+            "permissions": ["capability.execute"],
+        }).encode()
+        status, body = _post(
+            f"http://127.0.0.1:{running_server.port}/api/integrations",
+            payload,
+        )
+        assert status == 201, body
+        created = json.loads(body)
+        assert created["integration_id"] == "test-int-1"
+        assert created["enabled"] is True
+        assert created["capabilities"] == ["echo.v1"]
+
+        status, body, _ = _get(
+            f"http://127.0.0.1:{running_server.port}/api/integrations"
+        )
+        assert status == 200
+        listed = json.loads(body)
+        ids = {item["integration_id"] for item in listed}
+        assert "test-int-1" in ids
+
+    def test_integration_detail_endpoint(self, running_server: LocalAPIServer) -> None:
+        """GET /api/integrations/<id> returns the integration descriptor."""
+        running_server.register_integration({
+            "integration_id": "detail-int",
+            "name": "Detail Integration",
+            "type": "mcp",
+            "capabilities": ["capability-a", "capability-b"],
+            "auth_scheme": "bearer",
+        })
+        status, body, _ = _get(
+            f"http://127.0.0.1:{running_server.port}/api/integrations/detail-int"
+        )
+        assert status == 200
+        payload = json.loads(body)
+        assert payload["integration_id"] == "detail-int"
+        assert payload["name"] == "Detail Integration"
+        assert payload["enabled"] is True
+        assert payload["capabilities"] == ["capability-a", "capability-b"]
+
+    def test_integration_capabilities_endpoint(self, running_server: LocalAPIServer) -> None:
+        """GET /api/integrations/<id>/capabilities returns the capabilities list."""
+        running_server.register_integration({
+            "integration_id": "caps-int",
+            "capabilities": ["cap-x", "cap-y"],
+        })
+        status, body, _ = _get(
+            f"http://127.0.0.1:{running_server.port}/api/integrations/caps-int/capabilities"
+        )
+        assert status == 200
+        payload = json.loads(body)
+        assert payload == ["cap-x", "cap-y"]
+
+    def test_integration_detail_unknown_is_404(self, running_server: LocalAPIServer) -> None:
+        """GET /api/integrations/<unknown> returns 404."""
+        with pytest.raises(urllib.error.HTTPError) as excinfo:
+            _get(
+                f"http://127.0.0.1:{running_server.port}/api/integrations/no-such-int"
+            )
+        assert excinfo.value.code == 404
+
+    def test_integration_capabilities_unknown_is_404(self, running_server: LocalAPIServer) -> None:
+        """GET /api/integrations/<unknown>/capabilities returns 404."""
+        with pytest.raises(urllib.error.HTTPError) as excinfo:
+            _get(
+                f"http://127.0.0.1:{running_server.port}/api/integrations/no-such-int/capabilities"
+            )
+        assert excinfo.value.code == 404
+
+    def test_integration_enable_and_disable(self, running_server: LocalAPIServer) -> None:
+        """POST enable/disable toggles the integration's enabled state."""
+        running_server.register_integration({
+            "integration_id": "toggle-int",
+            "capabilities": ["cap-z"],
+        })
+
+        # Disable
+        status, body = _post(
+            f"http://127.0.0.1:{running_server.port}/api/integrations/toggle-int/disable",
+            b"{}",
+        )
+        assert status == 200, body
+        disabled = json.loads(body)
+        assert disabled["enabled"] is False
+
+        # Detail reflects disabled
+        status, body, _ = _get(
+            f"http://127.0.0.1:{running_server.port}/api/integrations/toggle-int"
+        )
+        assert json.loads(body)["enabled"] is False
+
+        # Enable
+        status, body = _post(
+            f"http://127.0.0.1:{running_server.port}/api/integrations/toggle-int/enable",
+            b"{}",
+        )
+        assert status == 200, body
+        enabled = json.loads(body)
+        assert enabled["enabled"] is True
+
+    def test_integration_enable_unknown_is_404(self, running_server: LocalAPIServer) -> None:
+        """POST enable on unknown integration returns 404."""
+        with pytest.raises(urllib.error.HTTPError) as excinfo:
+            _post(
+                f"http://127.0.0.1:{running_server.port}/api/integrations/no-such-int/enable",
+                b"{}",
+            )
+        assert excinfo.value.code == 404
+
+    def test_integration_disable_unknown_is_404(self, running_server: LocalAPIServer) -> None:
+        """POST disable on unknown integration returns 404."""
+        with pytest.raises(urllib.error.HTTPError) as excinfo:
+            _post(
+                f"http://127.0.0.1:{running_server.port}/api/integrations/no-such-int/disable",
+                b"{}",
+            )
+        assert excinfo.value.code == 404
+
+    def test_disabled_integration_cannot_execute(self, running_server: LocalAPIServer) -> None:
+        """A capability belonging to a disabled integration is refused at the gateway."""
+        running_server.register_integration({
+            "integration_id": "disabled-int",
+            "capabilities": ["echo.v1"],
+        })
+        _post(
+            f"http://127.0.0.1:{running_server.port}/api/integrations/disabled-int/disable",
+            b"{}",
+        )
+
+        payload = json.dumps({
+            "capability": "echo.v1",
+            "input": {"message": "hello"},
+        }).encode()
+        status, body = _post(
+            f"http://127.0.0.1:{running_server.port}/api/capabilities/execute",
+            payload,
+        )
+        result = json.loads(body)
+        assert result["outcome"] == "refused", body
+        assert "is disabled" in result["message"], body
+        assert "disabled-int" in result["message"]
+
+    def test_integration_enable_already_enabled_is_idempotent(
+        self, running_server: LocalAPIServer
+    ) -> None:
+        """POST enable on an already-enabled integration returns 200, still enabled."""
+        running_server.register_integration(
+            {
+                "integration_id": "already-enabled-int",
+                "capabilities": ["cap-z"],
+            }
+        )
+        # First enable (default is already enabled)
+        status, body = _post(
+            f"http://127.0.0.1:{running_server.port}/api/integrations/already-enabled-int/enable",
+            b"{}",
+        )
+        assert status == 200, body
+        assert json.loads(body)["enabled"] is True
+
+        # Second enable is idempotent
+        status, body = _post(
+            f"http://127.0.0.1:{running_server.port}/api/integrations/already-enabled-int/enable",
+            b"{}",
+        )
+        assert status == 200, body
+        assert json.loads(body)["enabled"] is True
+
+    def test_integration_disable_already_disabled_is_idempotent(
+        self, running_server: LocalAPIServer
+    ) -> None:
+        """POST disable on an already-disabled integration returns 200, still disabled."""
+        running_server.register_integration(
+            {
+                "integration_id": "already-disabled-int",
+                "capabilities": ["cap-z"],
+            }
+        )
+        # Disable once
+        status, body = _post(
+            f"http://127.0.0.1:{running_server.port}/api/integrations/already-disabled-int/disable",
+            b"{}",
+        )
+        assert status == 200, body
+        assert json.loads(body)["enabled"] is False
+
+        # Disable again is idempotent
+        status, body = _post(
+            f"http://127.0.0.1:{running_server.port}/api/integrations/already-disabled-int/disable",
+            b"{}",
+        )
+        assert status == 200, body
+        assert json.loads(body)["enabled"] is False

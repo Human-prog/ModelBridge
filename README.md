@@ -21,22 +21,17 @@ current state covers:
   dashboard on 8766, both served from real sockets (not stubs); CORS allows the
   same-host dashboard origin only; non-loopback binds require `--allow-remote`
   / `MODELBRIDGE_ALLOW_REMOTE=1`.
-- Real Docker/Ubuntu deployment: `Dockerfile` runs `CMD ["serve"]`; `docker-compose.yml`
-  binds loopback by default; `deploy/modelbridge.service` starts the server; the
-  `install-ubuntu.sh` script verifies the health endpoint.
-- Real Windows desktop packaging: `modelbridge.bat` launches the CLI; `serve`
-  with no arguments starts the API and dashboard; `create_shortcuts.bat` / the
-  PowerShell version create real `.lnk` files (Desktop + Start Menu); the
-  legacy `.url` shortcuts (which pointed at `.bat` files and could not launch
-  anything) are removed.
-- Real security: loopback-first (`127.0.0.1`) by default, non-loopback binds
-  require `--allow-remote`; `EncryptedCredentialStore` (AES-256-GCM + AAD
-  `b"modelbridge:credential"`) and `EncryptedProfileStore` (`MBENC1:` + AAD
-  `b"profile-store"`) pass 12 and 11 unit tests against the installed
-  `crypto` extra; `ProfileSync` (envelope format v1, AAD with platform label,
-  last-write-wins) passes 9 unit tests; `ModelBridgeCrypto` uses typed
-  intermediates; `rotate_key` takes `(bytes, bytes)` pairs; sync AAD is
-  `b"modelbridge-profile-sync-v1"`.
+- Real deployment: source installation only. Install from source using the
+  development instructions below; run `modelbridge serve` directly. There is no
+  Docker deployment file, no Ubuntu systemd service, and no Ubuntu installation
+  script in this release. Windows: `installer/install.bat` creates the venv,
+  installs the package editable, and runs `installer/create_shortcuts.bat` plus
+  `installer/create_shortcuts.ps1`, which create real `.lnk` shortcuts on the
+  Desktop and Start Menu (PowerShell/WScript.Shell) and remove any legacy `.url`
+  shortcuts; `modelbridge.bat` is the batch launcher behind those shortcuts.
+  `uninstaller/uninstall.bat` removes them.
+- Real security: loopback-first (`127.0.0.1`) by default; non-loopback binds
+  require `--allow-remote` (`allow_remote=0` blocks `0.0.0.0`). `EncryptedCredentialStore` (AES-256-GCM + AAD `b"modelbridge:credential"`) and `EncryptedProfileStore` (`MBENC1:` + AAD `b"profile-store"`) are unit-tested in `tests/unit/test_encrypted_credential_store.py` and `tests/unit/test_encrypted_profiles.py`; both suites skip when the optional `crypto` extra / AEGISFORGE-X module is not installed (12 and 11 tests skipped in this environment). `ProfileSync` (envelope format v1, AAD with platform label, last-write-wins) is unit-tested in `tests/unit/test_profile_sync.py` — also skipped without the optional crypto extra (9 tests skipped in this environment). `test_apple_adapter.py` (18 tests) passes off macOS: `ApplePlatformAdapter` reports `not_installed` and `verify_connection` reports `verified=False` without Keychain. `ModelBridgeCrypto` uses typed intermediates; `rotate_key` takes `(bytes, bytes)` pairs; sync AAD is `b"modelbridge-profile-sync-v1"`. These security results are unit-tested with fakes and doubles, not live-verified against a real OS keychain or vault.
 - Apple adapter (`ApplePlatformAdapter`): detects `not_installed` honestly
   on non-Darwin; `verify_connection` reports `verified=False` off macOS; docs
   updated so Apple and Workflow rows say "Works (unit)" rather than "Works
@@ -106,6 +101,12 @@ The authoritative, evidence-based status is in
 
 ## Install (development)
 
+ModelBridge is distributed as an installable Python package. A Windows
+desktop installer (`installer/install.bat`) is included that creates the
+venv, installs the package editable, and adds Desktop/Start Menu shortcuts.
+No Docker image, no Ubuntu systemd service in this release. Install from
+source and run the `modelbridge` CLI directly.
+
 ```powershell
 git clone <repository-url>
 cd modelbridge
@@ -113,28 +114,27 @@ python -m venv .venv
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
 ```
 
-## Install (Windows desktop application)
+On Linux/macOS:
 
-To install ModelBridge as a desktop application accessible from Windows Start Menu search:
-
-```powershell
-# Clone and install
+```bash
 git clone <repository-url>
 cd modelbridge
-
-# Run the installer
-.\installer\install.bat
-
-# Or manually create shortcuts
-.\installer\create_shortcuts.bat
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
 ```
 
-After installation, you can launch ModelBridge from:
-- **Desktop**: Double-click `ModelBridge.url`
-- **Start Menu**: `Start > All Programs > ModelBridge > ModelBridge.url`
-- **Taskbar**: Right-click the desktop shortcut → "Pin to taskbar"
-- **Windows Search**: Type "ModelBridge" in the Windows search bar
-- **Command line**: `modelbridge --help` or `modelbridge.bat --help`
+Verify the install:
+
+```bash
+modelbridge --version
+modelbridge status
+```
+
+The `modelbridge` command is the CLI entry point declared in `pyproject.toml`
+under `[project.scripts]`. The Windows installer also creates a `modelbridge.bat`
+batch launcher behind the Desktop/Start Menu shortcuts; use `modelbridge`
+directly from any terminal.
 
 ### Example commands
 
@@ -225,7 +225,8 @@ implemented are not listed in `--help`, and there are no hidden stubs.
 ```
 
 CI (`.github/workflows/`) runs the same checks on Python 3.11-3.13 with pinned
-actions, plus dependency auditing and secret scanning.
+actions, plus dependency auditing and secret scanning. See the workflow:
+`.github/workflows/ci.yml` (no status badge, since this repo has no remote CI runs yet).
 
 ## Repository map
 
@@ -268,82 +269,18 @@ actions, plus dependency auditing and secret scanning.
 
 [Apache-2.0](https://opensource.org/licenses/Apache-2.0)
 
-## Install (Docker)
+## Documentation
 
-Run ModelBridge as a Docker container:
+- [`docs/ROADMAP.md`](docs/ROADMAP.md) - the 20-phase plan and acceptance criteria
+- [`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md) - verified state of every capability
+- [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) - system design and extension points
+- [`docs/architecture/DATA_FLOW.md`](docs/architecture/DATA_FLOW.md) - what data moves where
+- [`docs/security/THREAT_MODEL.md`](docs/security/THREAT_MODEL.md) - assets, threats, mitigations
+- [`docs/security/CONFIGURATION_CHANGE_POLICY.md`](docs/security/CONFIGURATION_CHANGE_POLICY.md) - how configuration is changed safely
+- [`SECURITY.md`](SECURITY.md) - credential, cryptography and reporting policy
+- [`docs/integrations/PROVIDER_ADAPTERS.md`](docs/integrations/PROVIDER_ADAPTERS.md) - registered provider adapters and their endpoints
+- [`docs/integrations/PLATFORM_ADAPTERS.md`](docs/integrations/PLATFORM_ADAPTERS.md) - registered platform adapters and their configuration semantics
+- [`docs/integrations/COMPATIBILITY_MATRIX.md`](docs/integrations/COMPATIBILITY_MATRIX.md) - evaluated provider/model/platform combinations
+- [`docs/TESTING.md`](docs/TESTING.md) - how to run and reason about the tests
+- [`CHANGELOG.md`](CHANGELOG.md) - release history
 
-```bash
-# Clone the repository
-git clone <repository-url>
-cd modelbridge
-
-# Build and run with Docker Compose
-docker compose up -d
-
-# Or build and run with plain Docker
-docker build -t modelbridge:0.6.0 .
-docker run -d \
-  --name modelbridge \
-  -p 8765:8765 \
-  -p 8766:8766 \
-  -v modelbridge-config:/app/config \
-  -v modelbridge-data:/app/data \
-  -v modelbridge-cache:/app/cache \
-  modelbridge:0.6.0
-```
-
-Access the API at `http://localhost:8765` and the dashboard at `http://localhost:8766`.
-
-Stop with:
-```bash
-docker compose down
-```
-
-## Install (Ubuntu Server)
-
-Install ModelBridge as a systemd service on Ubuntu 22.04+:
-
-```bash
-# Clone the repository
-git clone <repository-url>
-cd modelbridge
-
-# Run the installer (requires sudo)
-sudo bash install-ubuntu.sh
-```
-
-The installer will:
-1. Install Python 3.12 and build dependencies
-2. Create the `modelbridge` system user
-3. Install ModelBridge to `/opt/modelbridge`
-4. Create systemd service at `/etc/systemd/system/modelbridge.service`
-5. Start and enable the service
-
-Manage the service with:
-```bash
-sudo systemctl status modelbridge
-sudo systemctl start modelbridge
-sudo systemctl stop modelbridge
-sudo systemctl restart modelbridge
-journalctl -u modelbridge -f  # View logs
-```
-
-Run ModelBridge commands as the `modelbridge` user:
-```bash
-sudo -u modelbridge /opt/modelbridge/.venv/bin/modelbridge status
-sudo -u modelbridge /opt/modelbridge/.venv/bin/modelbridge providers list
-sudo -u modelbridge /opt/modelbridge/.venv/bin/modelbridge route explain "code generation"
-```
-
-Web API: `http://localhost:8765`  
-Dashboard: `http://localhost:8766`  
-Config: `/etc/modelbridge`  
-Data: `/var/lib/modelbridge`  
-Cache: `/var/cache/modelbridge`
-
-Example usage:
-```bash
-sudo -u modelbridge /opt/modelbridge/.venv/bin/modelbridge status
-sudo -u modelbridge /opt/modelbridge/.venv/bin/modelbridge providers list
-sudo -u modelbridge /opt/modelbridge/.venv/bin/modelbridge route explain "code generation"
-```

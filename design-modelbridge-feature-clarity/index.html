@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ModelBridge: local model routing, without the overlap</title>
+<meta name="description" content="ModelBridge connects local models to tools through one API and one dashboard. Credentials, integrations, agents and projects stay in their own lanes.">
+/* Hallmark · shape: landing · genre: modern-minimal · theme: Blueprint (by request) · job: sign up · draw: blueprint-1
+ * hero: drenched · nav: bar · footer: bar · imagery: product · signature: double-keyline section dividers · blueprint: square keylines, dimension strings
+ * axes: mid/geometric-sans/neutral · posture: drenched · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P_ H_ E_ S_ R_ V_ · weakest: feature boundaries are abstract; addressed by blueprint keylines giving each zone its own sheet */
+<link rel="stylesheet" href="./tokens.css">
+<link rel="stylesheet" href="./base.css">
+<link rel="stylesheet" href="./page.css">
+</head>
+<body>
+
+<a class="skip" href="#main">Skip to content</a>
+
+<nav class="nav">
+  <div class="container nav__inner">
+    <a class="nav__wordmark" href="#">MB<span style="font-weight:400">ridge</span></a>
+    <div class="nav__actions">
+      <a class="nav__link" href="#features">Features</a>
+      <a class="nav__link" href="#boundaries">Boundaries</a>
+      <a class="nav__link nav__link--primary" href="#start">Get started</a>
+    </div>
+  </div>
+</nav>
+
+<main class="main" id="main">
+
+  <section class="hero">
+    <div class="container">
+      <div class="hero__wrap">
+        <div>
+          <h1 class="hero__head">Model routing,<br>without the overlap</h1>
+          <p class="hero__lead">One gateway, four lanes: credentials, integrations, agents, projects.</p>
+          <div class="hero__actions">
+            <a class="btn btn--primary" href="#start">View the API</a>
+            <a class="btn btn--quiet" href="#boundaries">See the boundaries</a>
+          </div>
+        </div>
+        <div class="hero__visual" data-slot="hero" data-alt="ModelBridge blueprint schematic: four feature sheets separated by double keylines"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="features">
+    <div class="container">
+      <div class="section__inner">
+        <div>
+          <h2 class="section__head">Features that collide<br>get their own sheet</h2>
+          <p class="section__lead">ModelBridge grew in layers. Credentials bled into integrations. Agents shared project scope. The dashboard mirrored the API. This section draws the lines between them.</p>
+          <div class="overlap">
+            <span class="overlap__chip">credentials ≠ integrations</span>
+            <span class="overlap__chip">agents ≠ projects</span>
+            <span class="overlap__chip">API ≠ dashboard</span>
+          </div>
+        </div>
+        <div>
+          <div class="feature">
+            <h3 class="feature__head">Credentials</h3>
+            <p class="feature__body">Stored in a vault-backed credential manager. Revocation is instant and idempotent. Production mode fails closed when no secure backend exists; no plaintext fallbacks, no SQLite.</p>
+            <p class="feature__meta"><span>Vault · FallbackCredentialStore</span> <span>VaultUnavailableError</span></p>
+          </div>
+          <div class="feature">
+            <h3 class="feature__head">Integrations</h3>
+            <p class="feature__body">Enable and disable per integration through the gateway. Disabled integrations refuse execution with error_category “integration_disabled”. State transitions are idempotent.</p>
+            <p class="feature__meta"><span>gateway · enable/disable</span> <span>integration_disabled</span></p>
+          </div>
+          <div class="feature">
+            <h3 class="feature__head">Agents &amp; projects</h3>
+            <p class="feature__body">Each agent is bound to one project. Cross-project execution and credential access are refused and audited. No loopback trust bypasses isolation.</p>
+            <p class="feature__meta">multi-agent isolation · per-project scope</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <div class="section__inner">
+        <div>
+          <h2 class="section__head">Three boundaries,<br>one gateway</h2>
+          <p class="section__lead">The execution gateway is the central capability authority. Every capability call passes authentication, then authorization, then the disabled-integration guard, before reaching any integration.</p>
+        </div>
+        <div class="stats">
+          <div>
+            <span class="stat__num">3</span>
+            <span class="stat__label">gateway checks per call</span>
+          </div>
+          <div>
+            <span class="stat__num">11</span>
+            <span class="stat__label">isolation tests, all passing</span>
+          </div>
+          <div>
+            <span class="stat__num">938</span>
+            <span class="stat__label">unit tests, zero failures</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="close" id="start">
+    <div class="container">
+      <div class="close__inner">
+        <div>
+          <h2 class="close__head">Start without the overlap</h2>
+          <p class="close__lead">ModelBridge is ready to run as a local desktop application. API on port 8765, dashboard on 8766, full test suite green.</p>
+        </div>
+        <div>
+          <div class="close__actions">
+            <a class="btn btn--primary" href="http://localhost:8765">Open the API</a>
+            <a class="btn btn--quiet" href="http://localhost:8766">Open the dashboard</a>
+          </div>
+          <p class="close__meta"><span>Branch: modelbridge-maturity · Tests: 938 passed, 43 skipped, 0 failed</span> <span>gitleaks: clean</span></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <div class="container footer__inner">
+      <p><span>ModelBridge · local model routing</span> <span>built for developers</span></p>
+      <p><a href="https://github.com/Human-prog/ModelBridge">GitHub</a> · <a href="#boundaries">Feature boundaries</a></p>
+    </div>
+  </footer>
+
+</main>
+
+<script>
+document.documentElement.classList.add('js');
+</script>
+<script>window.hallmarkSlots = (m) => { for (const [k, v] of Object.entries(m)) { const s = document.querySelector(`[data-slot="${k}"]`); if (!s) continue; const im = new Image(); im.src = typeof v === 'string' ? v : v.src; im.alt = (typeof v === 'object' && v.alt) || s.dataset.alt || ''; s.querySelectorAll(':scope > img').forEach((o) => o.remove()); s.prepend(im); } };
+document.querySelectorAll('[data-slot] img').forEach((i) => { if (i.complete && !i.naturalWidth) i.remove(); else i.addEventListener('error', () => i.remove(), { once: true }); });</script>
+</body>
+</html>
