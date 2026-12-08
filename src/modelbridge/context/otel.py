@@ -47,9 +47,15 @@ _SimpleSpanProcessor: Any = None
 _HAS_OTEL = False
 
 try:  # pragma: no cover - optional dependency
-    from opentelemetry import trace as _otel_trace
-    from opentelemetry.sdk.trace import TracerProvider as _OTELTracerProvider
-    from opentelemetry.sdk.trace.export import SimpleSpanProcessor as _SimpleSpanProcessor
+    from opentelemetry import trace
+
+    _otel_trace = trace
+    from opentelemetry.sdk.trace import TracerProvider
+
+    _OTELTracerProvider = TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+
+    _SimpleSpanProcessor = SimpleSpanProcessor
 
     _HAS_OTEL = True
 except ImportError:  # pragma: no cover - optional dependency

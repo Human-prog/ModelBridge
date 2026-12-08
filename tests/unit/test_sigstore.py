@@ -44,6 +44,7 @@ class TestSigstoreClient:
         client = SigstoreClient()
         result = client.sign_artifact(Path("/nonexistent/file.txt"))
         assert result.success is False
+        assert result.error is not None
         assert "not found" in result.error.lower()
 
     @patch("subprocess.run")
@@ -82,6 +83,7 @@ class TestSigstoreClient:
             result = client.sign_artifact(artifact)
 
             assert result.success is False
+            assert result.error is not None
             assert "cosign not found" in result.error
 
     def test_verify_artifact_not_found(self) -> None:
@@ -89,6 +91,7 @@ class TestSigstoreClient:
         client = SigstoreClient()
         result = client.verify_artifact(Path("/nonexistent/file.txt"))
         assert result.verified is False
+        assert result.error is not None
         assert "not found" in result.error.lower()
 
     def test_verify_artifact_missing_inputs(self) -> None:
@@ -100,6 +103,7 @@ class TestSigstoreClient:
 
             result = client.verify_artifact(artifact)
             assert result.verified is False
+            assert result.error is not None
             assert "must provide either bundle" in result.error.lower()
 
     @patch("subprocess.run")

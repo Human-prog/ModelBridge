@@ -333,10 +333,10 @@ class TestMTLSConfig:
 
     def test_to_ssl_context_args_enabled(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
-            tmpdir = Path(tmpdir)
-            ca_cert = tmpdir / "ca.pem"
-            server_cert = tmpdir / "server.pem"
-            server_key = tmpdir / "server-key.pem"
+            tmp_path = Path(tmpdir)
+            ca_cert = tmp_path / "ca.pem"
+            server_cert = tmp_path / "server.pem"
+            server_key = tmp_path / "server-key.pem"
 
             # Create dummy files
             ca_cert.write_text("dummy")
@@ -353,6 +353,3 @@ class TestMTLSConfig:
             assert args["cafile"] == str(ca_cert)
             assert args["certfile"] == str(server_cert)
             assert args["keyfile"] == str(server_key)
-
-
-

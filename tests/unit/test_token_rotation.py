@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import time
+from typing import cast
 
 import pytest
 
+from modelbridge.security.audit import AuditLog
 from modelbridge.security.token_rotation import (
     ReplayProtection,
     SigningConfig,
@@ -95,7 +97,6 @@ class TestTokenManager:
         manager = TokenManager(rotation_interval_seconds=3600, grace_period_seconds=1)
         old_token = manager.get_current_token()
 
-
         manager.force_rotation()
         new_token = manager.get_current_token()
 
@@ -109,7 +110,6 @@ class TestTokenManager:
         """Test cleanup of expired tokens."""
         manager = TokenManager(rotation_interval_seconds=1, grace_period_seconds=1)
         old_token = manager.get_current_token()
-
 
         manager.force_rotation()
 
@@ -280,6 +280,7 @@ class TestRequestSigner:
         is_valid, error = signer.verify_request(method, path, query, headers, body)
 
         assert is_valid is False
+        assert error is not None
         assert "Missing required signing headers" in error
 
     def test_verify_rejects_old_timestamp(self) -> None:
@@ -301,6 +302,7 @@ class TestRequestSigner:
         is_valid, error = signer.verify_request(method, path, query, verify_headers, body)
 
         assert is_valid is False
+        assert error is not None
         assert "Timestamp outside allowed skew" in error
 
     def test_verify_rejects_replay(self) -> None:
@@ -324,6 +326,7 @@ class TestRequestSigner:
         # Second verification with same nonce should fail
         is_valid2, error = signer.verify_request(method, path, query, verify_headers, body)
         assert is_valid2 is False
+        assert error is not None
         assert "Replay detected or nonce expired" in error
 
     def test_custom_signed_headers(self) -> None:
@@ -381,7 +384,7 @@ class TestTokenManagerIntegration:
             def append(self, event: AuditEvent) -> None:
                 events.append(event)
 
-        manager = TokenManager(audit_log=MockAuditLog())
+        manager = TokenManager(audit_log=cast("AuditLog | None", MockAuditLog()))
         # Initial token creation also logs rotation
         initial_rotation_events = [e for e in events if "token-rotate" in e.event_id]
         initial_count = len(initial_rotation_events)
@@ -402,7 +405,7 @@ class TestTokenManagerIntegration:
             def append(self, event: AuditEvent) -> None:
                 events.append(event)
 
-        manager = TokenManager(audit_log=MockAuditLog())
+        manager = TokenManager(audit_log=cast("AuditLog | None", MockAuditLog()))
         token = manager.get_current_token()
         manager.validate_token(token)
 

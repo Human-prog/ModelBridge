@@ -6,6 +6,7 @@ import contextlib
 import ssl
 import tempfile
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -81,7 +82,7 @@ class TestMTLSServer:
     """Integration tests for mTLS-enabled LocalAPIServer."""
 
     @pytest.fixture
-    def tls_store(self) -> TLSCertificateStore:
+    def tls_store(self) -> Iterator[TLSCertificateStore]:
         """Create a temporary TLS certificate store."""
         with tempfile.TemporaryDirectory() as tmpdir:
             yield TLSCertificateStore(Path(tmpdir))
@@ -171,6 +172,7 @@ class TestMTLSServer:
             base_url = f"https://localhost:{port}"
 
             # Create session with client cert
+            assert mtls_config.ca_cert_path is not None
             session = requests.Session()
             adapter = MTLSHTTPAdapter(
                 cert_file=client_cert,
@@ -268,6 +270,7 @@ class TestMTLSServer:
                 port = server.port
                 base_url = f"https://localhost:{port}"
 
+                assert mtls_config.ca_cert_path is not None
                 # Try with client cert from different CA
                 session = requests.Session()
                 adapter = MTLSHTTPAdapter(
@@ -354,6 +357,7 @@ class TestMTLSServer:
             port = server.port
             base_url = f"https://localhost:{port}"
 
+            assert mtls_config.ca_cert_path is not None
             session = requests.Session()
             adapter = MTLSHTTPAdapter(
                 cert_file=client_cert,

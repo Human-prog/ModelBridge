@@ -6,6 +6,7 @@ import json
 import sys
 import time
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -232,10 +233,10 @@ class TestAdapterSandboxProtocol:
     def test_protocol_send_receive(self) -> None:
         messages = []
 
-        def send_fn(msg: dict) -> None:
+        def send_fn(msg: dict[str, Any]) -> None:
             messages.append(msg)
 
-        def recv_fn(timeout: float | None = None) -> dict | None:
+        def recv_fn(timeout: float | None = None) -> dict[str, Any] | None:
             if messages:
                 return messages.pop(0)
             return None
@@ -244,7 +245,7 @@ class TestAdapterSandboxProtocol:
         protocol = AdapterSandboxProtocol(send_fn, recv_fn, allowed_methods={"echo"})
 
         # Register a method
-        def echo(params: dict) -> dict:
+        def echo(params: dict[str, Any]) -> dict[str, Any]:
             return {"echo": params.get("value")}
 
         protocol.register_method("echo", echo)
@@ -257,10 +258,10 @@ class TestAdapterSandboxProtocol:
         assert response.result == {"echo": "hello"}
 
     def test_protocol_method_not_found(self) -> None:
-        def send_fn(msg: dict) -> None:
+        def send_fn(msg: dict[str, Any]) -> None:
             pass
 
-        def recv_fn(timeout: float | None = None) -> dict | None:
+        def recv_fn(timeout: float | None = None) -> dict[str, Any] | None:
             return None
 
         protocol = AdapterSandboxProtocol(send_fn, recv_fn)
@@ -272,10 +273,10 @@ class TestAdapterSandboxProtocol:
         assert response.error_code == AdapterErrorCode.METHOD_NOT_FOUND.value
 
     def test_protocol_invalid_request(self) -> None:
-        def send_fn(msg: dict) -> None:
+        def send_fn(msg: dict[str, Any]) -> None:
             pass
 
-        def recv_fn(timeout: float | None = None) -> dict | None:
+        def recv_fn(timeout: float | None = None) -> dict[str, Any] | None:
             return None
 
         protocol = AdapterSandboxProtocol(send_fn, recv_fn)
@@ -294,10 +295,10 @@ class TestAdapterSandboxProtocol:
         )
 
     def test_protocol_method_not_allowed(self) -> None:
-        def send_fn(msg: dict) -> None:
+        def send_fn(msg: dict[str, Any]) -> None:
             pass
 
-        def recv_fn(timeout: float | None = None) -> dict | None:
+        def recv_fn(timeout: float | None = None) -> dict[str, Any] | None:
             return None
 
         protocol = AdapterSandboxProtocol(send_fn, recv_fn, allowed_methods={"echo"})
@@ -312,17 +313,17 @@ class TestAdapterSandboxProtocol:
         assert "not implemented" in response.error_message
 
     def test_protocol_capability_check(self) -> None:
-        def send_fn(msg: dict) -> None:
+        def send_fn(msg: dict[str, Any]) -> None:
             pass
 
-        def recv_fn(timeout: float | None = None) -> dict | None:
+        def recv_fn(timeout: float | None = None) -> dict[str, Any] | None:
             return None
 
         # Allow the test method
         protocol = AdapterSandboxProtocol(send_fn, recv_fn, allowed_methods={"test"})
         protocol.register_capability(AdapterCapability("test_cap", "Test capability"))
 
-        def test_method(params: dict) -> dict:
+        def test_method(params: dict[str, Any]) -> dict[str, Any]:
             return {"ok": True}
 
         protocol.register_method("test", test_method)
@@ -346,13 +347,13 @@ class TestAdapterClient:
 
     def test_client_call_success(self) -> None:
         """Test successful client call with mocked response."""
-        response_queue: list[dict] = []
+        response_queue: list[dict[str, Any]] = []
 
-        def send_fn(msg: dict) -> None:
+        def send_fn(msg: dict[str, Any]) -> None:
             # Simulate server responding immediately
             response_queue.append({"jsonrpc": "2.0", "id": msg["id"], "result": {"status": "ok"}})
 
-        def recv_fn(timeout: float | None = None) -> dict | None:
+        def recv_fn(timeout: float | None = None) -> dict[str, Any] | None:
             # Return response if available
             if response_queue:
                 return response_queue.pop(0)
@@ -373,10 +374,10 @@ class TestAdapterClient:
     def test_client_call_timeout(self) -> None:
         """Test client call timeout."""
 
-        def send_fn(msg: dict) -> None:
+        def send_fn(msg: dict[str, Any]) -> None:
             pass
 
-        def recv_fn(timeout: float | None = None) -> dict | None:
+        def recv_fn(timeout: float | None = None) -> dict[str, Any] | None:
             time.sleep(0.2)
             return None
 
@@ -392,14 +393,14 @@ class TestAdapterClient:
 
     def test_client_initialize(self) -> None:
         """Test client initialize call."""
-        response_queue: list[dict] = []
+        response_queue: list[dict[str, Any]] = []
 
-        def send_fn(msg: dict) -> None:
+        def send_fn(msg: dict[str, Any]) -> None:
             response_queue.append(
                 {"jsonrpc": "2.0", "id": msg["id"], "result": {"initialized": True}}
             )
 
-        def recv_fn(timeout: float | None = None) -> dict | None:
+        def recv_fn(timeout: float | None = None) -> dict[str, Any] | None:
             if response_queue:
                 return response_queue.pop(0)
             time.sleep(0.01)
@@ -683,9 +684,7 @@ class TestSandboxedAdapterRegistry:
 
             registry.register(config)
 
-        with patch(
-            "modelbridge.providers.sandboxed_adapter.AdapterProcess"
-        ) as mock_adapter_class2:
+        with patch("modelbridge.providers.sandboxed_adapter.AdapterProcess") as mock_adapter_class2:
             mock_adapter2 = MagicMock()
             mock_adapter2.is_running = True
             mock_adapter2.start.return_value = SandboxInfo(
@@ -796,10 +795,10 @@ class TestSandboxedProviderAdapter:
         protocol._capabilities = []
 
         class TestAdapter(SandboxedProviderAdapter):
-            def _do_initialize(self, config: dict) -> dict:
+            def _do_initialize(self, config: dict[str, Any]) -> dict[str, Any]:
                 return {"initialized": True, "config_received": config}
 
-            def _op_test_op(self, input_data: dict) -> dict:
+            def _op_test_op(self, input_data: dict[str, Any]) -> dict[str, Any]:
                 return {"result": input_data.get("value")}
 
         adapter = TestAdapter(protocol)
@@ -824,7 +823,7 @@ class TestSandboxedProviderAdapter:
         protocol._capabilities = []
 
         class TestAdapter(SandboxedProviderAdapter):
-            def _do_initialize(self, config: dict) -> dict:
+            def _do_initialize(self, config: dict[str, Any]) -> dict[str, Any]:
                 return {}
 
         adapter = TestAdapter(protocol)

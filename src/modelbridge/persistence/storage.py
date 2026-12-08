@@ -25,7 +25,7 @@ if sys.platform == "win32":
 
     _HAS_FCNTL = False
 else:
-    import fcntl  # type: ignore[import-not-found]
+    import fcntl
 
     _HAS_FCNTL = True
 

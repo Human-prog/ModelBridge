@@ -182,372 +182,384 @@ class IPCChannel(Protocol):
         ...
 
 
-class WindowsJobObjectBackend:
-    """Windows Job Object implementation for process isolation."""
+if sys.platform == "win32":
 
-    def __init__(self) -> None:
-        self._kernel32 = ctypes.windll.kernel32
-        self._job_handles: dict[int, wintypes.HANDLE] = {}
-        self._setup_constants()
+    class WindowsJobObjectBackend:
+        """Windows Job Object implementation for process isolation."""
 
-    def _setup_constants(self) -> None:
-        # Job Object constants
-        self.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
-        self.JOB_OBJECT_LIMIT_BREAKAWAY_OK = 0x00000800
-        self.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK = 0x00010000
-        self.JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 0x00000008
-        self.JOB_OBJECT_LIMIT_PROCESS_TIME = 0x00000004
-        self.JOB_OBJECT_LIMIT_JOB_TIME = 0x00000002
-        self.JOB_OBJECT_LIMIT_WORKINGSET = 0x00000001
-        self.JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x00000100
-        self.JOB_OBJECT_LIMIT_JOB_MEMORY = 0x00000200
+        def __init__(self) -> None:
+            self._kernel32 = ctypes.windll.kernel32
+            self._job_handles: dict[int, wintypes.HANDLE] = {}
+            self._setup_constants()
 
-        self.JOB_OBJECT_UILIMIT_NONE = 0x00000000
-        self.JOB_OBJECT_UILIMIT_HANDLES = 0x00000001
-        self.JOB_OBJECT_UILIMIT_READCLIPBOARD = 0x00000002
-        self.JOB_OBJECT_UILIMIT_WRITECLIPBOARD = 0x00000004
-        self.JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS = 0x00000008
-        self.JOB_OBJECT_UILIMIT_DISPLAYSETTINGS = 0x00000010
-        self.JOB_OBJECT_UILIMIT_GLOBALATOMS = 0x00000020
-        self.JOB_OBJECT_UILIMIT_DESKTOP = 0x00000040
-        self.JOB_OBJECT_UILIMIT_EXITWINDOWS = 0x00000080
+        def _setup_constants(self) -> None:
+            # Job Object constants
+            self.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
+            self.JOB_OBJECT_LIMIT_BREAKAWAY_OK = 0x00000800
+            self.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK = 0x00010000
+            self.JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 0x00000008
+            self.JOB_OBJECT_LIMIT_PROCESS_TIME = 0x00000004
+            self.JOB_OBJECT_LIMIT_JOB_TIME = 0x00000002
+            self.JOB_OBJECT_LIMIT_WORKINGSET = 0x00000001
+            self.JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x00000100
+            self.JOB_OBJECT_LIMIT_JOB_MEMORY = 0x00000200
 
-        # IO Completion Port for job notifications
-        self.JOB_OBJECT_MSG_END_OF_JOB_TIME = 1
-        self.JOB_OBJECT_MSG_END_OF_PROCESS_TIME = 2
-        self.JOB_OBJECT_MSG_ACTIVE_PROCESS_LIMIT = 3
-        self.JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO = 4
-        self.JOB_OBJECT_MSG_NEW_PROCESS = 6
-        self.JOB_OBJECT_MSG_EXIT_PROCESS = 7
-        self.JOB_OBJECT_MSG_ABNORMAL_EXIT_PROCESS = 8
-        self.JOB_OBJECT_MSG_PROCESS_MEMORY_LIMIT = 9
-        self.JOB_OBJECT_MSG_JOB_MEMORY_LIMIT = 10
+            self.JOB_OBJECT_UILIMIT_NONE = 0x00000000
+            self.JOB_OBJECT_UILIMIT_HANDLES = 0x00000001
+            self.JOB_OBJECT_UILIMIT_READCLIPBOARD = 0x00000002
+            self.JOB_OBJECT_UILIMIT_WRITECLIPBOARD = 0x00000004
+            self.JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS = 0x00000008
+            self.JOB_OBJECT_UILIMIT_DISPLAYSETTINGS = 0x00000010
+            self.JOB_OBJECT_UILIMIT_GLOBALATOMS = 0x00000020
+            self.JOB_OBJECT_UILIMIT_DESKTOP = 0x00000040
+            self.JOB_OBJECT_UILIMIT_EXITWINDOWS = 0x00000080
 
-        # Process creation flags
-        self.CREATE_SUSPENDED = 0x00000004
-        self.CREATE_BREAKAWAY_FROM_JOB = 0x01000000
-        self.CREATE_NO_WINDOW = 0x08000000
-        self.EXTENDED_STARTUPINFO_PRESENT = 0x00080000
+            # IO Completion Port for job notifications
+            self.JOB_OBJECT_MSG_END_OF_JOB_TIME = 1
+            self.JOB_OBJECT_MSG_END_OF_PROCESS_TIME = 2
+            self.JOB_OBJECT_MSG_ACTIVE_PROCESS_LIMIT = 3
+            self.JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO = 4
+            self.JOB_OBJECT_MSG_NEW_PROCESS = 6
+            self.JOB_OBJECT_MSG_EXIT_PROCESS = 7
+            self.JOB_OBJECT_MSG_ABNORMAL_EXIT_PROCESS = 8
+            self.JOB_OBJECT_MSG_PROCESS_MEMORY_LIMIT = 9
+            self.JOB_OBJECT_MSG_JOB_MEMORY_LIMIT = 10
 
-        # Access rights
-        self.JOB_OBJECT_ASSIGN_PROCESS = 0x0001
-        self.JOB_OBJECT_SET_ATTRIBUTES = 0x0002
-        self.JOB_OBJECT_QUERY = 0x0004
-        self.JOB_OBJECT_TERMINATE = 0x0008
-        self.JOB_OBJECT_SET_SECURITY_ATTRIBUTES = 0x0010
-        self.JOB_OBJECT_ALL_ACCESS = 0x001F
+            # Process creation flags
+            self.CREATE_SUSPENDED = 0x00000004
+            self.CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+            self.CREATE_NO_WINDOW = 0x08000000
+            self.EXTENDED_STARTUPINFO_PRESENT = 0x00080000
 
-        # Structures
-        class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
-            _fields_ = [  # noqa: RUF012
-                ("PerProcessUserTimeLimit", wintypes.LARGE_INTEGER),
-                ("PerJobUserTimeLimit", wintypes.LARGE_INTEGER),
-                ("LimitFlags", wintypes.DWORD),
-                ("MinimumWorkingSetSize", ctypes.c_size_t),
-                ("MaximumWorkingSetSize", ctypes.c_size_t),
-                ("ActiveProcessLimit", wintypes.DWORD),
-                ("Affinity", ctypes.c_size_t),
-                ("PriorityClass", wintypes.DWORD),
-                ("SchedulingClass", wintypes.DWORD),
-            ]
+            # Access rights
+            self.JOB_OBJECT_ASSIGN_PROCESS = 0x0001
+            self.JOB_OBJECT_SET_ATTRIBUTES = 0x0002
+            self.JOB_OBJECT_QUERY = 0x0004
+            self.JOB_OBJECT_TERMINATE = 0x0008
+            self.JOB_OBJECT_SET_SECURITY_ATTRIBUTES = 0x0010
+            self.JOB_OBJECT_ALL_ACCESS = 0x001F
 
-        class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
-            _fields_ = [  # noqa: RUF012
-                ("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION),
-                ("IoInfo", ctypes.c_ulonglong * 4),  # IO_COUNTERS
-                ("ProcessMemoryLimit", ctypes.c_size_t),
-                ("JobMemoryLimit", ctypes.c_size_t),
-                ("PeakProcessMemoryUsed", ctypes.c_size_t),
-                ("PeakJobMemoryUsed", ctypes.c_size_t),
-            ]
+            # Structures
+            class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+                _fields_ = [  # noqa: RUF012
+                    ("PerProcessUserTimeLimit", wintypes.LARGE_INTEGER),
+                    ("PerJobUserTimeLimit", wintypes.LARGE_INTEGER),
+                    ("LimitFlags", wintypes.DWORD),
+                    ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t),
+                    ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t),
+                    ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD),
+                ]
 
-        class JOBOBJECT_BASIC_UI_RESTRICTIONS(ctypes.Structure):
-            _fields_ = [("UIRestrictionsClass", wintypes.DWORD)]  # noqa: RUF012
+            class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+                _fields_ = [  # noqa: RUF012
+                    ("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION),
+                    ("IoInfo", ctypes.c_ulonglong * 4),  # IO_COUNTERS
+                    ("ProcessMemoryLimit", ctypes.c_size_t),
+                    ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                    ("PeakJobMemoryUsed", ctypes.c_size_t),
+                ]
 
-        class SECURITY_ATTRIBUTES(ctypes.Structure):
-            _fields_ = [  # noqa: RUF012
-                ("nLength", wintypes.DWORD),
-                ("lpSecurityDescriptor", wintypes.LPVOID),
-                ("bInheritHandle", wintypes.BOOL),
-            ]
+            class JOBOBJECT_BASIC_UI_RESTRICTIONS(ctypes.Structure):
+                _fields_ = [("UIRestrictionsClass", wintypes.DWORD)]  # noqa: RUF012
 
-        class STARTUPINFO(ctypes.Structure):
-            _fields_ = [  # noqa: RUF012
-                ("cb", ctypes.c_uint),
-                ("lpReserved", ctypes.c_wchar_p),
-                ("lpDesktop", ctypes.c_wchar_p),
-                ("lpTitle", ctypes.c_wchar_p),
-                ("dwX", ctypes.c_uint),
-                ("dwY", ctypes.c_uint),
-                ("dwXSize", ctypes.c_uint),
-                ("dwYSize", ctypes.c_uint),
-                ("dwXCountChars", ctypes.c_uint),
-                ("dwYCountChars", ctypes.c_uint),
-                ("dwFillAttribute", ctypes.c_uint),
-                ("dwFlags", ctypes.c_uint),
-                ("wShowWindow", ctypes.c_ushort),
-                ("cbReserved2", ctypes.c_ushort),
-                ("lpReserved2", ctypes.POINTER(ctypes.c_byte)),
-                ("hStdInput", ctypes.c_void_p),
-                ("hStdOutput", ctypes.c_void_p),
-                ("hStdError", ctypes.c_void_p),
-            ]
+            class SECURITY_ATTRIBUTES(ctypes.Structure):
+                _fields_ = [  # noqa: RUF012
+                    ("nLength", wintypes.DWORD),
+                    ("lpSecurityDescriptor", wintypes.LPVOID),
+                    ("bInheritHandle", wintypes.BOOL),
+                ]
 
-        class STARTUPINFOEXW(ctypes.Structure):
-            _fields_ = [  # noqa: RUF012
-                ("StartupInfo", STARTUPINFO),
-                ("lpAttributeList", wintypes.LPVOID),
-            ]
+            class STARTUPINFO(ctypes.Structure):
+                _fields_ = [  # noqa: RUF012
+                    ("cb", ctypes.c_uint),
+                    ("lpReserved", ctypes.c_wchar_p),
+                    ("lpDesktop", ctypes.c_wchar_p),
+                    ("lpTitle", ctypes.c_wchar_p),
+                    ("dwX", ctypes.c_uint),
+                    ("dwY", ctypes.c_uint),
+                    ("dwXSize", ctypes.c_uint),
+                    ("dwYSize", ctypes.c_uint),
+                    ("dwXCountChars", ctypes.c_uint),
+                    ("dwYCountChars", ctypes.c_uint),
+                    ("dwFillAttribute", ctypes.c_uint),
+                    ("dwFlags", ctypes.c_uint),
+                    ("wShowWindow", ctypes.c_ushort),
+                    ("cbReserved2", ctypes.c_ushort),
+                    ("lpReserved2", ctypes.POINTER(ctypes.c_byte)),
+                    ("hStdInput", ctypes.c_void_p),
+                    ("hStdOutput", ctypes.c_void_p),
+                    ("hStdError", ctypes.c_void_p),
+                ]
 
-        class PROCESS_INFORMATION(ctypes.Structure):
-            _fields_ = [  # noqa: RUF012
-                ("hProcess", wintypes.HANDLE),
-                ("hThread", wintypes.HANDLE),
-                ("dwProcessId", wintypes.DWORD),
-                ("dwThreadId", wintypes.DWORD),
-            ]
+            class STARTUPINFOEXW(ctypes.Structure):
+                _fields_ = [  # noqa: RUF012
+                    ("StartupInfo", STARTUPINFO),
+                    ("lpAttributeList", wintypes.LPVOID),
+                ]
 
-        self.JOBOBJECT_BASIC_LIMIT_INFORMATION = JOBOBJECT_BASIC_LIMIT_INFORMATION
-        self.JOBOBJECT_EXTENDED_LIMIT_INFORMATION = JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-        self.JOBOBJECT_BASIC_UI_RESTRICTIONS = JOBOBJECT_BASIC_UI_RESTRICTIONS
-        self.SECURITY_ATTRIBUTES = SECURITY_ATTRIBUTES
-        self.STARTUPINFOEXW = STARTUPINFOEXW
-        self.STARTUPINFO = STARTUPINFO
-        self.PROCESS_INFORMATION = PROCESS_INFORMATION
+            class PROCESS_INFORMATION(ctypes.Structure):
+                _fields_ = [  # noqa: RUF012
+                    ("hProcess", wintypes.HANDLE),
+                    ("hThread", wintypes.HANDLE),
+                    ("dwProcessId", wintypes.DWORD),
+                    ("dwThreadId", wintypes.DWORD),
+                ]
 
-    def create_job_object(self, name: str | None = None) -> wintypes.HANDLE:
-        """Create a new Job Object."""
-        sa = self.SECURITY_ATTRIBUTES()
-        sa.nLength = ctypes.sizeof(self.SECURITY_ATTRIBUTES)
-        sa.lpSecurityDescriptor = None
-        sa.bInheritHandle = False
+            self.JOBOBJECT_BASIC_LIMIT_INFORMATION = JOBOBJECT_BASIC_LIMIT_INFORMATION
+            self.JOBOBJECT_EXTENDED_LIMIT_INFORMATION = JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+            self.JOBOBJECT_BASIC_UI_RESTRICTIONS = JOBOBJECT_BASIC_UI_RESTRICTIONS
+            self.SECURITY_ATTRIBUTES = SECURITY_ATTRIBUTES
+            self.STARTUPINFOEXW = STARTUPINFOEXW
+            self.STARTUPINFO = STARTUPINFO
+            self.PROCESS_INFORMATION = PROCESS_INFORMATION
 
-        name_ptr = ctypes.c_wchar_p(name) if name else None
-        handle: wintypes.HANDLE = self._kernel32.CreateJobObjectW(ctypes.byref(sa), name_ptr)
-        if not handle:
-            raise SandboxLaunchError(f"CreateJobObject failed: {ctypes.GetLastError()}")
-        return handle
+        def create_job_object(self, name: str | None = None) -> wintypes.HANDLE:
+            """Create a new Job Object."""
+            sa = self.SECURITY_ATTRIBUTES()
+            sa.nLength = ctypes.sizeof(self.SECURITY_ATTRIBUTES)
+            sa.lpSecurityDescriptor = None
+            sa.bInheritHandle = False
 
-    def configure_job_limits(
-        self, job_handle: wintypes.HANDLE, limits: dict[ResourceLimit, int]
-    ) -> None:
-        """Configure resource limits on a Job Object."""
-        info = self.JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
-        info.BasicLimitInformation.LimitFlags = (
-            self.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | self.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK
-        )
+            name_ptr = ctypes.c_wchar_p(name) if name else None
+            handle: wintypes.HANDLE = self._kernel32.CreateJobObjectW(ctypes.byref(sa), name_ptr)
+            if not handle:
+                raise SandboxLaunchError(f"CreateJobObject failed: {ctypes.GetLastError()}")
+            return handle
 
-        if ResourceLimit.CPU_TIME_MS in limits:
-            cpu_ms = limits[ResourceLimit.CPU_TIME_MS]
-            info.BasicLimitInformation.PerProcessUserTimeLimit = wintypes.LARGE_INTEGER(
-                cpu_ms * 10000
-            )  # 100ns units
-            info.BasicLimitInformation.LimitFlags |= self.JOB_OBJECT_LIMIT_PROCESS_TIME
-
-        if ResourceLimit.MEMORY_MB in limits:
-            mem_bytes = limits[ResourceLimit.MEMORY_MB] * 1024 * 1024
-            info.ProcessMemoryLimit = mem_bytes
-            info.JobMemoryLimit = mem_bytes
-            info.BasicLimitInformation.LimitFlags |= (
-                self.JOB_OBJECT_LIMIT_PROCESS_MEMORY | self.JOB_OBJECT_LIMIT_JOB_MEMORY
+        def configure_job_limits(
+            self, job_handle: wintypes.HANDLE, limits: dict[ResourceLimit, int]
+        ) -> None:
+            """Configure resource limits on a Job Object."""
+            info = self.JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+            info.BasicLimitInformation.LimitFlags = (
+                self.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | self.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK
             )
 
-        if ResourceLimit.PROCESS_COUNT in limits:
-            info.BasicLimitInformation.ActiveProcessLimit = limits[ResourceLimit.PROCESS_COUNT]
-            info.BasicLimitInformation.LimitFlags |= self.JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+            if ResourceLimit.CPU_TIME_MS in limits:
+                cpu_ms = limits[ResourceLimit.CPU_TIME_MS]
+                info.BasicLimitInformation.PerProcessUserTimeLimit = wintypes.LARGE_INTEGER(
+                    cpu_ms * 10000
+                )  # 100ns units
+                info.BasicLimitInformation.LimitFlags |= self.JOB_OBJECT_LIMIT_PROCESS_TIME
 
-        # UI restrictions - prevent sandbox from interacting with desktop
-        ui_info = self.JOBOBJECT_BASIC_UI_RESTRICTIONS()
-        ui_info.UIRestrictionsClass = (
-            self.JOB_OBJECT_UILIMIT_HANDLES
-            | self.JOB_OBJECT_UILIMIT_READCLIPBOARD
-            | self.JOB_OBJECT_UILIMIT_WRITECLIPBOARD
-            | self.JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS
-            | self.JOB_OBJECT_UILIMIT_DISPLAYSETTINGS
-            | self.JOB_OBJECT_UILIMIT_GLOBALATOMS
-            | self.JOB_OBJECT_UILIMIT_DESKTOP
-            | self.JOB_OBJECT_UILIMIT_EXITWINDOWS
-        )
+            if ResourceLimit.MEMORY_MB in limits:
+                mem_bytes = limits[ResourceLimit.MEMORY_MB] * 1024 * 1024
+                info.ProcessMemoryLimit = mem_bytes
+                info.JobMemoryLimit = mem_bytes
+                info.BasicLimitInformation.LimitFlags |= (
+                    self.JOB_OBJECT_LIMIT_PROCESS_MEMORY | self.JOB_OBJECT_LIMIT_JOB_MEMORY
+                )
 
-        result = self._kernel32.SetInformationJobObject(
-            job_handle,
-            9,  # JobObjectExtendedLimitInformation
-            ctypes.byref(info),
-            ctypes.sizeof(info),
-        )
-        if not result:
-            raise SandboxLaunchError(
-                f"SetInformationJobObject (limits) failed: {ctypes.GetLastError()}"
+            if ResourceLimit.PROCESS_COUNT in limits:
+                info.BasicLimitInformation.ActiveProcessLimit = limits[ResourceLimit.PROCESS_COUNT]
+                info.BasicLimitInformation.LimitFlags |= self.JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+
+            # UI restrictions - prevent sandbox from interacting with desktop
+            ui_info = self.JOBOBJECT_BASIC_UI_RESTRICTIONS()
+            ui_info.UIRestrictionsClass = (
+                self.JOB_OBJECT_UILIMIT_HANDLES
+                | self.JOB_OBJECT_UILIMIT_READCLIPBOARD
+                | self.JOB_OBJECT_UILIMIT_WRITECLIPBOARD
+                | self.JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS
+                | self.JOB_OBJECT_UILIMIT_DISPLAYSETTINGS
+                | self.JOB_OBJECT_UILIMIT_GLOBALATOMS
+                | self.JOB_OBJECT_UILIMIT_DESKTOP
+                | self.JOB_OBJECT_UILIMIT_EXITWINDOWS
             )
 
-        result = self._kernel32.SetInformationJobObject(
-            job_handle,
-            4,  # JobObjectBasicUIRestrictions
-            ctypes.byref(ui_info),
-            ctypes.sizeof(ui_info),
-        )
-        if not result:
-            raise SandboxLaunchError(
-                f"SetInformationJobObject (UI) failed: {ctypes.GetLastError()}"
+            result = self._kernel32.SetInformationJobObject(
+                job_handle,
+                9,  # JobObjectExtendedLimitInformation
+                ctypes.byref(info),
+                ctypes.sizeof(info),
             )
+            if not result:
+                raise SandboxLaunchError(
+                    f"SetInformationJobObject (limits) failed: {ctypes.GetLastError()}"
+                )
 
-    def assign_process_to_job(
-        self, job_handle: wintypes.HANDLE, process_handle: wintypes.HANDLE
-    ) -> None:
-        """Assign a process to a Job Object."""
-        result = self._kernel32.AssignProcessToJobObject(job_handle, process_handle)
-        if not result:
-            error = ctypes.GetLastError()
-            # ERROR_ACCESS_DENIED (5) can happen if process already in a job
-            # and not created with CREATE_BREAKAWAY_FROM_JOB
-            if error != 5:
-                raise SandboxLaunchError(f"AssignProcessToJobObject failed: {error}")
-
-    def launch(
-        self, policy: SandboxPolicy, entrypoint: list[str], env: dict[str, str]
-    ) -> SandboxInfo:
-        """Launch a sandboxed process using Job Objects."""
-        sandbox_id = str(uuid.uuid4())[:8]
-        job_name = f"ModelBridgeSandbox_{sandbox_id}"
-
-        job_handle = self.create_job_object(job_name)
-        self._job_handles[os.getpid()] = job_handle  # Track for cleanup
-
-        try:
-            self.configure_job_limits(job_handle, policy.resource_limits)
-
-            # Build environment block
-            env_block = self._build_env_block({**os.environ, **policy.environment, **env})
-
-            # Prepare command line
-            cmd_line = self._build_command_line(entrypoint)
-
-            # Startup info
-            startup_info = self.STARTUPINFO()
-            startup_info.cb = ctypes.sizeof(self.STARTUPINFO)
-            startup_info.dwFlags = 0x00000100  # STARTF_USESHOWWINDOW
-            startup_info.wShowWindow = 0  # SW_HIDE
-
-            process_info = self.PROCESS_INFORMATION()
-
-            # Create process suspended, then assign to job
-            creation_flags = (
-                self.CREATE_SUSPENDED
-                | self.CREATE_NO_WINDOW
-                | self.CREATE_BREAKAWAY_FROM_JOB
-                | self.EXTENDED_STARTUPINFO_PRESENT
+            result = self._kernel32.SetInformationJobObject(
+                job_handle,
+                4,  # JobObjectBasicUIRestrictions
+                ctypes.byref(ui_info),
+                ctypes.sizeof(ui_info),
             )
+            if not result:
+                raise SandboxLaunchError(
+                    f"SetInformationJobObject (UI) failed: {ctypes.GetLastError()}"
+                )
 
-            cwd = policy.working_directory or os.getcwd()
-            cwd_w = ctypes.c_wchar_p(cwd)
-
-            result = self._kernel32.CreateProcessW(
-                None,  # lpApplicationName
-                cmd_line,  # lpCommandLine
-                None,  # lpProcessAttributes
-                None,  # lpThreadAttributes
-                False,  # bInheritHandles
-                creation_flags,
-                env_block,  # lpEnvironment
-                cwd_w,  # lpCurrentDirectory
-                ctypes.byref(startup_info),
-                ctypes.byref(process_info),
-            )
-
+        def assign_process_to_job(
+            self, job_handle: wintypes.HANDLE, process_handle: wintypes.HANDLE
+        ) -> None:
+            """Assign a process to a Job Object."""
+            result = self._kernel32.AssignProcessToJobObject(job_handle, process_handle)
             if not result:
                 error = ctypes.GetLastError()
+                # ERROR_ACCESS_DENIED (5) can happen if process already in a job
+                # and not created with CREATE_BREAKAWAY_FROM_JOB
+                if error != 5:
+                    raise SandboxLaunchError(f"AssignProcessToJobObject failed: {error}")
+
+        def launch(
+            self, policy: SandboxPolicy, entrypoint: list[str], env: dict[str, str]
+        ) -> SandboxInfo:
+            """Launch a sandboxed process using Job Objects."""
+            sandbox_id = str(uuid.uuid4())[:8]
+            job_name = f"ModelBridgeSandbox_{sandbox_id}"
+
+            job_handle = self.create_job_object(job_name)
+            self._job_handles[os.getpid()] = job_handle  # Track for cleanup
+
+            try:
+                self.configure_job_limits(job_handle, policy.resource_limits)
+
+                # Build environment block
+                env_block = self._build_env_block({**os.environ, **policy.environment, **env})
+
+                # Prepare command line
+                cmd_line = self._build_command_line(entrypoint)
+
+                # Startup info
+                startup_info = self.STARTUPINFO()
+                startup_info.cb = ctypes.sizeof(self.STARTUPINFO)
+                startup_info.dwFlags = 0x00000100  # STARTF_USESHOWWINDOW
+                startup_info.wShowWindow = 0  # SW_HIDE
+
+                process_info = self.PROCESS_INFORMATION()
+
+                # Create process suspended, then assign to job
+                creation_flags = (
+                    self.CREATE_SUSPENDED
+                    | self.CREATE_NO_WINDOW
+                    | self.CREATE_BREAKAWAY_FROM_JOB
+                    | self.EXTENDED_STARTUPINFO_PRESENT
+                )
+
+                cwd = policy.working_directory or os.getcwd()
+                cwd_w = ctypes.c_wchar_p(cwd)
+
+                result = self._kernel32.CreateProcessW(
+                    None,  # lpApplicationName
+                    cmd_line,  # lpCommandLine
+                    None,  # lpProcessAttributes
+                    None,  # lpThreadAttributes
+                    False,  # bInheritHandles
+                    creation_flags,
+                    env_block,  # lpEnvironment
+                    cwd_w,  # lpCurrentDirectory
+                    ctypes.byref(startup_info),
+                    ctypes.byref(process_info),
+                )
+
+                if not result:
+                    error = ctypes.GetLastError()
+                    self._kernel32.CloseHandle(job_handle)
+                    raise SandboxLaunchError(f"CreateProcess failed: {error}")
+
+                # Assign to job object
+                self.assign_process_to_job(job_handle, process_info.hProcess)
+
+                # Resume thread
+                self._kernel32.ResumeThread(process_info.hThread)
+
+                # Close thread handle (we don't need it)
+                self._kernel32.CloseHandle(process_info.hThread)
+
+                # Create named pipe for IPC
+                pipe_name = f"\\\\.\\pipe\\ModelBridgeSandbox_{sandbox_id}"
+
+                return SandboxInfo(
+                    sandbox_id=sandbox_id,
+                    component_id=policy.component_id,
+                    pid=process_info.dwProcessId,
+                    started_at=time.time(),
+                    policy=policy,
+                    status=SandboxStatus.STARTING,
+                    pipe_name=pipe_name,
+                )
+
+            except Exception:
                 self._kernel32.CloseHandle(job_handle)
-                raise SandboxLaunchError(f"CreateProcess failed: {error}")
+                raise
 
-            # Assign to job object
-            self.assign_process_to_job(job_handle, process_info.hProcess)
+        def _build_env_block(self, env: dict[str, str]) -> ctypes.c_wchar_p:
+            """Build environment block for CreateProcess."""
+            # Windows expects null-separated KEY=VALUE strings, terminated by double-null
+            parts = []
+            for k, v in env.items():
+                parts.append(f"{k}={v}")
+            env_string = "\0".join(parts) + "\0\0"
+            return ctypes.c_wchar_p(env_string)
 
-            # Resume thread
-            self._kernel32.ResumeThread(process_info.hThread)
+        def _build_command_line(self, entrypoint: list[str]) -> ctypes.c_wchar_p:
+            """Build command line string for CreateProcess."""
+            # Quote arguments that contain spaces
+            quoted = []
+            for arg in entrypoint:
+                if " " in arg or "\t" in arg:
+                    quoted.append(f'"{arg}"')
+                else:
+                    quoted.append(arg)
+            return ctypes.c_wchar_p(" ".join(quoted))
 
-            # Close thread handle (we don't need it)
-            self._kernel32.CloseHandle(process_info.hThread)
+        def terminate(self, sandbox_info: SandboxInfo, force: bool = False) -> bool:
+            """Terminate sandboxed process by terminating the job object."""
+            job_handle = self._job_handles.get(os.getpid())
+            if not job_handle:
+                return False
 
-            # Create named pipe for IPC
-            pipe_name = f"\\\\.\\pipe\\ModelBridgeSandbox_{sandbox_id}"
-
-            return SandboxInfo(
-                sandbox_id=sandbox_id,
-                component_id=policy.component_id,
-                pid=process_info.dwProcessId,
-                started_at=time.time(),
-                policy=policy,
-                status=SandboxStatus.STARTING,
-                pipe_name=pipe_name,
-            )
-
-        except Exception:
-            self._kernel32.CloseHandle(job_handle)
-            raise
-
-    def _build_env_block(self, env: dict[str, str]) -> ctypes.c_wchar_p:
-        """Build environment block for CreateProcess."""
-        # Windows expects null-separated KEY=VALUE strings, terminated by double-null
-        parts = []
-        for k, v in env.items():
-            parts.append(f"{k}={v}")
-        env_string = "\0".join(parts) + "\0\0"
-        return ctypes.c_wchar_p(env_string)
-
-    def _build_command_line(self, entrypoint: list[str]) -> ctypes.c_wchar_p:
-        """Build command line string for CreateProcess."""
-        # Quote arguments that contain spaces
-        quoted = []
-        for arg in entrypoint:
-            if " " in arg or "\t" in arg:
-                quoted.append(f'"{arg}"')
+            if force:
+                result = self._kernel32.TerminateJobObject(job_handle, 1)
             else:
-                quoted.append(arg)
-        return ctypes.c_wchar_p(" ".join(quoted))
+                # For graceful shutdown, we'd send a signal via IPC
+                # For now, use force
+                result = self._kernel32.TerminateJobObject(job_handle, 1)
 
-    def terminate(self, sandbox_info: SandboxInfo, force: bool = False) -> bool:
-        """Terminate sandboxed process by terminating the job object."""
-        job_handle = self._job_handles.get(os.getpid())
-        if not job_handle:
-            return False
+            self._kernel32.CloseHandle(job_handle)
+            self._job_handles.pop(os.getpid(), None)
+            return bool(result != 0)
 
-        if force:
-            result = self._kernel32.TerminateJobObject(job_handle, 1)
-        else:
-            # For graceful shutdown, we'd send a signal via IPC
-            # For now, use force
-            result = self._kernel32.TerminateJobObject(job_handle, 1)
+        def get_status(self, sandbox_info: SandboxInfo) -> SandboxStatus:
+            """Check if sandboxed process is still running."""
+            # Open process with SYNCHRONIZE access
+            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+            SYNCHRONIZE = 0x00100000
+            handle = self._kernel32.OpenProcess(
+                SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, False, sandbox_info.pid
+            )
+            if not handle:
+                return SandboxStatus.STOPPED
 
-        self._kernel32.CloseHandle(job_handle)
-        self._job_handles.pop(os.getpid(), None)
-        return bool(result != 0)
+            WAIT_TIMEOUT = 0x00000102
+            result = self._kernel32.WaitForSingleObject(handle, 0)
+            self._kernel32.CloseHandle(handle)
 
-    def get_status(self, sandbox_info: SandboxInfo) -> SandboxStatus:
-        """Check if sandboxed process is still running."""
-        # Open process with SYNCHRONIZE access
-        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-        SYNCHRONIZE = 0x00100000
-        handle = self._kernel32.OpenProcess(
-            SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, False, sandbox_info.pid
-        )
-        if not handle:
+            if result == WAIT_TIMEOUT:
+                return SandboxStatus.RUNNING
             return SandboxStatus.STOPPED
 
-        WAIT_TIMEOUT = 0x00000102
-        result = self._kernel32.WaitForSingleObject(handle, 0)
-        self._kernel32.CloseHandle(handle)
+        def apply_resource_limits(
+            self, sandbox_info: SandboxInfo, limits: dict[ResourceLimit, int]
+        ) -> None:
+            """Apply additional resource limits to running sandbox."""
+            job_handle = self._job_handles.get(os.getpid())
+            if job_handle:
+                self.configure_job_limits(job_handle, limits)
 
-        if result == WAIT_TIMEOUT:
-            return SandboxStatus.RUNNING
-        return SandboxStatus.STOPPED
 
-    def apply_resource_limits(
-        self, sandbox_info: SandboxInfo, limits: dict[ResourceLimit, int]
-    ) -> None:
-        """Apply additional resource limits to running sandbox."""
-        job_handle = self._job_handles.get(os.getpid())
-        if job_handle:
-            self.configure_job_limits(job_handle, limits)
+if sys.platform == "win32":
+
+    def _platform_default_backend() -> SandboxBackend:
+        return WindowsJobObjectBackend()
+else:
+
+    def _platform_default_backend() -> SandboxBackend:
+        return LinuxNamespaceBackend()
 
 
 class LinuxNamespaceBackend:
@@ -817,10 +829,7 @@ class SandboxManager:
     def _create_default_backend(self, test_mode: bool) -> SandboxBackend:
         if test_mode:
             return InProcessTestBackend()
-        platform = sys.platform
-        if platform == "win32":
-            return WindowsJobObjectBackend()
-        return LinuxNamespaceBackend()
+        return _platform_default_backend()
 
     def launch_sandbox(
         self,

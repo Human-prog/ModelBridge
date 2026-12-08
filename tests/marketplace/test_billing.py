@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import importlib
 import json
-import pytest
 import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 import modelbridge.plugins.marketplace.api as api_module
@@ -109,7 +109,9 @@ def test_create_subscription_trialing(tmp_path: Path, monkeypatch: pytest.Monkey
     assert abs(delta.total_seconds() - 14 * 86400) < 2 * 3600
 
 
-def test_create_subscription_unknown_customer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_create_subscription_unknown_customer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client = _client(tmp_path, monkeypatch)
     response = _post(
         client,
@@ -250,7 +252,9 @@ def test_receipt_requires_paid_invoice(tmp_path: Path, monkeypatch: pytest.Monke
 # --------------------------------------------------------------------------- #
 
 
-def test_entitlement_active_subscription_entitled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_entitlement_active_subscription_entitled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client = _client(tmp_path, monkeypatch)
     customer = _post(client, "/api/marketplace/customers", {"email": "mallory@example.com"}).json()
     sub = _post(
@@ -275,7 +279,9 @@ def test_entitlement_no_subscription(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert body["reason"] == "no_active_entitlement"
 
 
-def test_entitlement_plan_does_not_cover_plugin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_entitlement_plan_does_not_cover_plugin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client = _client(tmp_path, monkeypatch)
     customer = _post(client, "/api/marketplace/customers", {"email": "olga@example.com"}).json()
     _post(
@@ -286,7 +292,9 @@ def test_entitlement_plan_does_not_cover_plugin(tmp_path: Path, monkeypatch: pyt
     assert response.json()["entitled"] is False
 
 
-def test_entitlement_expired_trial_is_past_due(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_entitlement_expired_trial_is_past_due(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client = _client(tmp_path, monkeypatch)
     customer = _post(client, "/api/marketplace/customers", {"email": "pat@example.com"}).json()
     sub = _post(

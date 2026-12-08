@@ -20,14 +20,15 @@ import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from modelbridge.api.server import LocalAPIServer
 from modelbridge.capability import BuiltinCapability
-from modelbridge.contracts.connector_v1 import Scope
 from modelbridge.contracts.operation_v1 import OperationOutcome, OperationPhase
 from modelbridge.integrations.registry import IntegrationDescriptor, IntegrationRegistry
+from modelbridge.permissions import Scope
 
 ECHO_CAPABILITY = "echo.v1"
 CREDENTIAL_CAPABILITY = "credentials.read.v1"
@@ -54,7 +55,9 @@ def running_server(isolated_home: Path) -> Iterator[LocalAPIServer]:
         server.stop()
 
 
-def _post_json(server: LocalAPIServer, path: str, payload: dict) -> tuple[int, dict]:
+def _post_json(
+    server: LocalAPIServer, path: str, payload: dict[str, Any]
+) -> tuple[int, dict[str, Any]]:
     url = f"http://127.0.0.1:{server.port}{path}"
     data = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
@@ -96,8 +99,8 @@ class _Scenario:
         capability: str,
         project_id: str | None = None,
         agent_id: str | None = None,
-        input_data: dict | None = None,
-    ) -> tuple[int, dict]:
+        input_data: dict[str, Any] | None = None,
+    ) -> tuple[int, dict[str, Any]]:
         return _post_json(
             self.server,
             "/api/capabilities/execute",
@@ -169,9 +172,9 @@ def _build_scenario(server: LocalAPIServer) -> _Scenario:
     )
     # Register a handler for the sealed capability (will be guarded by
     # the disabled-integration check before reaching the handler).
-    sealed_calls: list[dict] = []
+    sealed_calls: list[dict[str, Any]] = []
 
-    def sealed_handler(input_data: dict) -> dict:
+    def sealed_handler(input_data: dict[str, Any]) -> dict[str, Any]:
         sealed_calls.append(input_data)
         return {"sealed": True}
 

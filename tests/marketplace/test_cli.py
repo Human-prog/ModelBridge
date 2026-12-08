@@ -38,7 +38,7 @@ def test_revoke_license_reports_success(runner: CliRunner, monkeypatch: pytest.M
     def fake_urlopen(req: Request, timeout: float = 5.0) -> _FakeResponse:
         assert req.method == "POST"
         assert req.header_items()  # Content-Type header set
-        captured["body"] = json.loads(req.data.decode()) if req.data else {}
+        captured["body"] = json.loads(req.data.decode()) if isinstance(req.data, (bytes, bytearray)) and req.data else {}
         return _FakeResponse({"revoked": True})
 
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)

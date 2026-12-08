@@ -5,7 +5,9 @@ Run with: python3 -m pytest tests/marketplace/ -q
 
 import importlib
 import types
+from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 import modelbridge.plugins.marketplace.api as api_module
@@ -20,14 +22,14 @@ def _reload_with_secret(secret: str = "test-marketplace-secret-min-32-bytes!!") 
     importlib.reload(api_module)
 
 
-def _fresh_client(tmp_path, monkeypatch) -> TestClient:
+def _fresh_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     _reload_with_secret()
     monkeypatch.setattr(api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json")
     monkeypatch.setattr(api_module, "PENDING_PURCHASES_PATH", tmp_path / "pending.json")
     return TestClient(api_module.app)
 
 
-def test_health_endpoint(tmp_path, monkeypatch):
+def test_health_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _fresh_client(tmp_path, monkeypatch)
     resp = client.get("/health")
     assert resp.status_code == 200
@@ -36,7 +38,7 @@ def test_health_endpoint(tmp_path, monkeypatch):
     assert body["jwt_configured"] is True
 
 
-def test_list_plugins(tmp_path, monkeypatch):
+def test_list_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _fresh_client(tmp_path, monkeypatch)
     resp = client.get("/api/marketplace/plugins")
     assert resp.status_code == 200
@@ -44,7 +46,7 @@ def test_list_plugins(tmp_path, monkeypatch):
     assert {"premium-filters", "admin-dashboard", "plumbing-basic", "plumbing-pro"} <= names
 
 
-def test_purchase_free_plugin_issues_license(tmp_path, monkeypatch):
+def test_purchase_free_plugin_issues_license(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _fresh_client(tmp_path, monkeypatch)
     resp = client.post(
         "/api/marketplace/purchase",
@@ -65,7 +67,7 @@ def test_purchase_free_plugin_issues_license(tmp_path, monkeypatch):
     assert verify["user_id"] == "alice@example.com"
 
 
-def test_create_checkout_session_creates_pending_purchase(tmp_path, monkeypatch):
+def test_create_checkout_session_creates_pending_purchase(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _reload_with_secret()
     monkeypatch.setattr(api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json")
     monkeypatch.setattr(api_module, "PENDING_PURCHASES_PATH", tmp_path / "pending.json")
@@ -116,7 +118,7 @@ def test_create_checkout_session_creates_pending_purchase(tmp_path, monkeypatch)
     assert pending["cs_test_123"]["status"] == "pending"
 
 
-def test_webhook_invalid_signature_returns_400(tmp_path, monkeypatch):
+def test_webhook_invalid_signature_returns_400(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _reload_with_secret()
     monkeypatch.setattr(api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json")
     monkeypatch.setattr(api_module, "PENDING_PURCHASES_PATH", tmp_path / "pending.json")
@@ -142,7 +144,7 @@ def test_webhook_invalid_signature_returns_400(tmp_path, monkeypatch):
     assert resp.status_code == 400, resp.text
 
 
-def test_webhook_completed_delivers_license(tmp_path, monkeypatch):
+def test_webhook_completed_delivers_license(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _reload_with_secret()
     monkeypatch.setattr(api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json")
     monkeypatch.setattr(api_module, "PENDING_PURCHASES_PATH", tmp_path / "pending.json")
@@ -208,7 +210,7 @@ def test_webhook_completed_delivers_license(tmp_path, monkeypatch):
     assert resp2.json()["status"] == "already_fulfilled"
 
 
-def test_webhook_ignores_non_completed_event(tmp_path, monkeypatch):
+def test_webhook_ignores_non_completed_event(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _reload_with_secret()
     monkeypatch.setattr(api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json")
     monkeypatch.setattr(api_module, "PENDING_PURCHASES_PATH", tmp_path / "pending.json")
@@ -230,7 +232,7 @@ def test_webhook_ignores_non_completed_event(tmp_path, monkeypatch):
     assert resp.json()["status"] == "ignored"
 
 
-def test_verify_license_invalid_and_expired(tmp_path, monkeypatch):
+def test_verify_license_invalid_and_expired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _reload_with_secret()
     monkeypatch.setattr(api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json")
 
@@ -252,7 +254,7 @@ def test_verify_license_invalid_and_expired(tmp_path, monkeypatch):
     assert expired["error"] == "expired"
 
 
-def test_verify_license_revoked_and_plugin_mismatch(tmp_path, monkeypatch):
+def test_verify_license_revoked_and_plugin_mismatch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _reload_with_secret()
     monkeypatch.setattr(api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json")
 
@@ -276,7 +278,7 @@ def test_verify_license_revoked_and_plugin_mismatch(tmp_path, monkeypatch):
     assert api_module.revoke_license("not.a.license") is False
 
 
-def test_license_revoke_endpoint(tmp_path, monkeypatch):
+def test_license_revoke_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _fresh_client(tmp_path, monkeypatch)
     resp = client.post(
         "/api/marketplace/purchase",
@@ -295,14 +297,14 @@ def test_license_revoke_endpoint(tmp_path, monkeypatch):
     assert verify.json()["valid"] is False
 
 
-def test_download_free_plugin_public(tmp_path, monkeypatch):
+def test_download_free_plugin_public(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _fresh_client(tmp_path, monkeypatch)
     resp = client.get("/api/marketplace/plugins/premium-filters/download")
     assert resp.status_code == 200
     assert resp.json()["license_required"] is False
 
 
-def test_download_subscription_requires_license(tmp_path, monkeypatch):
+def test_download_subscription_requires_license(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _fresh_client(tmp_path, monkeypatch)
     # No authorization header -> 401
     resp = client.get("/api/marketplace/plugins/plumbing-pro/download")
@@ -325,7 +327,7 @@ def test_download_subscription_requires_license(tmp_path, monkeypatch):
     assert body["user_id"] == "g@example.com"
 
 
-def test_download_wrong_plugin_license_rejected(tmp_path, monkeypatch):
+def test_download_wrong_plugin_license_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _fresh_client(tmp_path, monkeypatch)
     # Wrong plugin license -> 403
     purchase = client.post(
@@ -340,7 +342,7 @@ def test_download_wrong_plugin_license_rejected(tmp_path, monkeypatch):
     assert resp.status_code == 403, resp.text
 
 
-def test_jwt_not_configured_returns_error(tmp_path, monkeypatch):
+def test_jwt_not_configured_returns_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.delenv("MODELBRIDGE_MARKETPLACE_SECRET", raising=False)
     importlib.reload(api_module)
