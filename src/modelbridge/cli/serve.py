@@ -6,6 +6,7 @@ import contextlib
 import os
 import signal
 import time
+from pathlib import Path
 from typing import Any
 
 import typer
@@ -15,10 +16,14 @@ from modelbridge.cli.shared import (
     API_DEFAULT_PORT,
     DASHBOARD_HOST,
     DASHBOARD_PORT,
+    _cleanup_stale_pid_file,
     _fail,
     _install_signal_handlers,
+    _is_modelbridge_process,
+    _is_stale_pid_file,
     _process_alive,
-    _remove_pid_file,
+    _read_pid_file,
+    _remove_pid_file_if_owned,
     _reset_shutdown_event,
     _run_until_stopped,
     _signal_by_name,
@@ -27,6 +32,7 @@ from modelbridge.cli.shared import (
     app,
     console,
 )
+from modelbridge.security.tls import MTLSConfig
 
 
 @app.command()
@@ -69,7 +75,7 @@ def dashboard(
     _stop_handlers.append(dashboard.stop)
     console.print(f"Dashboard: http://{host}:{dashboard.port} (api on {host}:{api_port})")
     _run_until_stopped("Dashboard")
-    _remove_pid_file()
+    _remove_pid_file_if_owned()
     dashboard.stop()
 
 
@@ -117,17 +123,164 @@ def serve(
         envvar="MODELBRIDGE_API_TOKEN",
         help="Bearer token required for non-loopback API access.",
     ),
+    production_mode: bool = typer.Option(
+        True,
+        "--production-mode/--no-production-mode",
+        envvar="MODELBRIDGE_PRODUCTION_MODE",
+        help="Production mode (default): requires OS-native credential vault. Use --no-production-mode for local dev.",
+    ),
+    allow_insecure_fallback: bool = typer.Option(
+        False,
+        "--allow-insecure-fallback",
+        help="Allow in-memory credential fallback (development only; implies --no-production-mode).",
+    ),
+    audit_retention_days: int = typer.Option(
+        90,
+        "--audit-retention-days",
+        envvar="MODELBRIDGE_AUDIT_RETENTION_DAYS",
+        min=1,
+        max=3650,
+        help="Audit log retention period in days (default: 90).",
+    ),
+    # Token rotation settings (Week 2: #2)
+    token_rotation_interval_seconds: int = typer.Option(
+        86400,
+        "--token-rotation-interval",
+        envvar="MODELBRIDGE_TOKEN_ROTATION_INTERVAL",
+        min=3600,
+        max=2592000,
+        help="Token rotation interval in seconds (default: 86400 = 24h).",
+    ),
+    token_grace_period_seconds: int = typer.Option(
+        3600,
+        "--token-grace-period",
+        envvar="MODELBRIDGE_TOKEN_GRACE_PERIOD",
+        min=60,
+        max=86400,
+        help="Grace period for rotated tokens in seconds (default: 3600 = 1h).",
+    ),
+    # Request signing settings (Week 2: #4)
+    require_request_signing: bool = typer.Option(
+        False,
+        "--require-request-signing/--no-request-signing",
+        envvar="MODELBRIDGE_REQUIRE_REQUEST_SIGNING",
+        help="Require HMAC request signing for remote API access (default: disabled).",
+    ),
+    signing_secret: str | None = typer.Option(
+        None,
+        "--signing-secret",
+        envvar="MODELBRIDGE_SIGNING_SECRET",
+        help="Secret key for HMAC request signing (default: uses current token).",
+    ),
+    # mTLS settings (Week 3: #3)
+    mtls: bool = typer.Option(
+        False,
+        "--mtls/--no-mtls",
+        envvar="MODELBRIDGE_MTLS",
+        help="Enable mutual TLS authentication (default: disabled).",
+    ),
+    mtls_require_client_cert: bool = typer.Option(
+        True,
+        "--mtls-require-client-cert/--mtls-no-require-client-cert",
+        envvar="MODELBRIDGE_MTLS_REQUIRE_CLIENT_CERT",
+        help="Require client certificate for mTLS (default: required).",
+    ),
+    mtls_auto_generate: bool = typer.Option(
+        True,
+        "--mtls-auto-generate/--mtls-no-auto-generate",
+        envvar="MODELBRIDGE_MTLS_AUTO_GENERATE",
+        help="Automatically generate CA and server certificates (default: enabled).",
+    ),
+    mtls_cert_store: Path | None = typer.Option(
+        None,
+        "--mtls-cert-store",
+        envvar="MODELBRIDGE_MTLS_CERT_STORE",
+        help="Directory to store TLS certificates (default: ~/.modelbridge/tls).",
+    ),
+    mtls_ca_cert: Path | None = typer.Option(
+        None,
+        "--mtls-ca-cert",
+        envvar="MODELBRIDGE_MTLS_CA_CERT",
+        help="Path to CA certificate for mTLS (required if not auto-generating).",
+    ),
+    mtls_server_cert: Path | None = typer.Option(
+        None,
+        "--mtls-server-cert",
+        envvar="MODELBRIDGE_MTLS_SERVER_CERT",
+        help="Path to server certificate for mTLS (required if not auto-generating).",
+    ),
+    mtls_server_key: Path | None = typer.Option(
+        None,
+        "--mtls-server-key",
+        envvar="MODELBRIDGE_MTLS_SERVER_KEY",
+        help="Path to server private key for mTLS (required if not auto-generating).",
+    ),
+    # TOTP 2FA settings
+    totp: bool = typer.Option(
+        False,
+        "--totp/--no-totp",
+        envvar="MODELBRIDGE_TOTP",
+        help="Enable TOTP 2FA for remote API access (default: disabled).",
+    ),
+    totp_secret: list[str] = typer.Option(
+        [],
+        "--totp-secret",
+        envvar="MODELBRIDGE_TOTP_SECRET",
+        help="TOTP secret (base32) for a principal. Format: 'principal_id=base32_secret'. Can be specified multiple times.",
+    ),
 ) -> None:
     """Serve the local API (and dashboard) until interrupted."""
     from modelbridge.cli import LocalAPIServer, LocalDashboard
+
+    # Build mTLS configuration
+    mtls_config = MTLSConfig(
+        enabled=mtls,
+        require_client_cert=mtls_require_client_cert,
+        ca_cert_path=mtls_ca_cert,
+        server_cert_path=mtls_server_cert,
+        server_key_path=mtls_server_key,
+        cert_store_path=mtls_cert_store,
+        auto_generate=mtls_auto_generate,
+        host=host,
+    )
+
+    # Parse TOTP secrets: list of 'principal_id=base32_secret'
+    totp_secrets: dict[str, str] = {}
+    for entry in totp_secret:
+        if "=" not in entry:
+            _fail(f"invalid --totp-secret format: {entry!r} (expected 'principal_id=base32_secret')")
+        principal_id, secret = entry.split("=", 1)
+        if not principal_id or not secret:
+            _fail(f"invalid --totp-secret: empty principal_id or secret in {entry!r}")
+        totp_secrets[principal_id] = secret
 
     api_kwargs: dict[str, Any] = {
         "host": host,
         "port": port,
         "allow_remote": allow_remote,
+        "production_mode": production_mode and not allow_insecure_fallback,
+        "audit_retention_days": audit_retention_days,
+        "token_rotation_interval_seconds": token_rotation_interval_seconds,
+        "token_grace_period_seconds": token_grace_period_seconds,
+        "require_request_signing": require_request_signing,
+        "signing_secret": signing_secret,
+        "mtls_config": mtls_config,
+        "totp_enabled": totp,
+        "totp_secrets": totp_secrets,
     }
     if api_token is not None:
         api_kwargs["auth_token"] = api_token
+
+    # Detect an existing valid ModelBridge instance; refuse to start a duplicate.
+    if _is_stale_pid_file():
+        _cleanup_stale_pid_file()
+    pid = _read_pid_file()
+    if pid is not None and _process_alive(pid) and _is_modelbridge_process(pid):
+        _fail(
+            f"a ModelBridge instance is already running (PID {pid}); "
+            "refusing to start a duplicate"
+        )
+
     api = LocalAPIServer(**api_kwargs)
     dashboard: LocalDashboard | None = None
     api_started = False
@@ -157,7 +310,7 @@ def serve(
         if dashboard is not None:
             console.print(f"Dashboard: http://{DASHBOARD_HOST}:{dashboard.port}")
         _run_until_stopped("Server")
-        _remove_pid_file()
+        _remove_pid_file_if_owned()
     finally:
         if dashboard is not None:
             dashboard.stop()
@@ -191,6 +344,16 @@ def kill(
     except (ValueError, OSError) as exc:
         _fail(f"cannot read server PID file: {exc}")
 
+    # Verify the process is actually a ModelBridge instance before acting.
+    # A PID file alone does not prove a process is ModelBridge.
+    if not _is_modelbridge_process(pid):
+        if _process_alive(pid):
+            _fail(
+                f"PID {pid} is running but is not a ModelBridge process; "
+                "refusing to signal an unrelated process"
+            )
+        _fail(f"no ModelBridge process with PID {pid}; PID file may be stale")
+
     try:
         sig_num = getattr(signal, "SIGKILL", None) if force else None
         if sig_num is None:
@@ -221,7 +384,9 @@ def kill(
     # Wait for the process to go down, then reap any orphaned PID file.
     # Only remove it once the process is confirmed dead so a graceful
     # shutdown still in progress isn't orphaned.
-    for _ in range(50):  # up to ~5 seconds
+    # On Windows, graceful shutdown via SIGINT can take several seconds,
+    # so we wait up to ~30 seconds before giving up on PID file cleanup.
+    for _ in range(300):  # up to ~30 seconds
         if not _process_alive(pid):
             break
         time.sleep(0.1)

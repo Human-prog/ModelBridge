@@ -65,6 +65,16 @@ class AppPaths:
         """Model discovery registry (Phase 4)."""
         return self.config_dir / "models.json"
 
+    @property
+    def storage_dir(self) -> Path:
+        """Directory for JSON-backed durable state records (Milestone 2).
+
+        Persistent application records (projects, agents, workflows,
+        executions, checkpoints, audits) live here as separate JSON
+        collections, never in temporary directories.
+        """
+        return self.data_dir / "storage"
+
 
 def resolve_paths(env: Mapping[str, str] | None = None) -> AppPaths:
     """Resolve application directories, honouring explicit environment overrides."""

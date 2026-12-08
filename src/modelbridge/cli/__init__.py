@@ -684,6 +684,8 @@ import modelbridge.cli.profile as profile  # noqa: E402
 import modelbridge.cli.providers as providers  # noqa: E402
 import modelbridge.cli.serve as serve  # noqa: E402
 import modelbridge.cli.switch as switch  # noqa: E402
+import modelbridge.cli.totp as totp  # noqa: E402
+from modelbridge.plugins.marketplace.cli import marketplace_app  # noqa: E402
 
 providers_app: typer.Typer = providers.providers_app  # type: ignore[has-type]
 platforms_app: typer.Typer = platforms.platforms_app  # type: ignore[has-type]
@@ -691,6 +693,7 @@ models_app: typer.Typer = models.models_app  # type: ignore[has-type]
 compatibility_app: typer.Typer = compatibility.compatibility_app  # type: ignore[has-type]
 profile_app: typer.Typer = profile.profile_app  # type: ignore[has-type]
 credential_app: typer.Typer = credentials.credential_app  # type: ignore[has-type]
+totp_app: typer.Typer = totp.totp_app  # type: ignore[has-type]
 
 # Register sub-apps on the main typer app.
 app.add_typer(providers_app, name="providers")
@@ -698,4 +701,6 @@ app.add_typer(platforms_app, name="platforms")
 app.add_typer(models_app, name="models")
 app.add_typer(compatibility_app, name="compatibility")
 app.add_typer(profile_app, name="profile")
-app.add_typer(credential_app, name="credential")
+app.add_typer(credential_app, name="credentials")
+app.add_typer(totp_app, name="totp")
+app.add_typer(marketplace_app, name="marketplace")

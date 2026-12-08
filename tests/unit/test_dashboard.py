@@ -214,3 +214,64 @@ class TestHTTPSurface:
         dashboard.stop()
         with pytest.raises(urllib.error.URLError):
             urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5)
+
+
+class TestDashboardNavigation:
+    """Milestone 1: the five dangling nav routes must all resolve to
+    real, content-bearing pages — never blank pages or fake claims."""
+
+    def test_all_five_dangling_routes_have_route_meta_entries(self) -> None:
+        """capabilities, system-health, credentials, audit-logs, api each
+        carry a title + description in ROUTE_META (embedded in the page)."""
+        html = LocalDashboard().get_dashboard_html()
+        # JS object keys with hyphens are quoted; others are not.
+        expected = {
+            "capabilities": "Capabilities",
+            "system-health": "System Health",
+            "credentials": "Credentials",
+            "audit-logs": "Audit Logs",
+            "api": "Local API",
+        }
+        for key, expected_title in expected.items():
+            # Match either `capabilities: ['Capabilities',` or `'capabilities': ['Capabilities',`.
+            assert re.search(
+                rf"'?{re.escape(key)}'?: \['{re.escape(expected_title)}'", html
+            ), f"ROUTE_META missing or wrong title for route: {key}"
+
+    def test_all_five_dangling_routes_have_html_sections(self) -> None:
+        """Each route key must appear as a dedicated <section id="route-...">."""
+        html = LocalDashboard().get_dashboard_html()
+        for key in ("capabilities", "system-health", "credentials", "audit-logs", "api"):
+            assert f'id="route-{key}"' in html, f"missing HTML section for route: {key}"
+
+    def test_dangling_routes_have_command_palette_entries(self) -> None:
+        """Each route must be reachable from the command palette."""
+        html = LocalDashboard().get_dashboard_html()
+        for key, label in (
+            ("capabilities", "Capabilities"),
+            ("credentials", "Credentials"),
+            ("audit-logs", "Audit Logs"),
+            ("api", "Local API"),
+        ):
+            assert f"'{key}'" in html, f"COMMANDS entry missing for route: {key}"
+            assert label in html, f"COMMANDS label missing for route: {key}"
+
+    def test_show_route_uses_dedicated_sections_not_aliases(self) -> None:
+        """api, credentials, audit-logs now have dedicated sections —
+        they must not fall through to the old alias pages."""
+        html = LocalDashboard().get_dashboard_html()
+        # viewKey simplification: no alias mapping for these keys.
+        assert "case 'api': viewKey = 'settings'" not in html
+        assert "case 'credentials': viewKey = 'settings'" not in html
+        assert "case 'audit-logs': viewKey = 'settings'" not in html
+        # Direct key mapping remains.
+        assert "const viewKey = plannedRoutes.includes(key) ? 'planned' : key;" in html
+
+    def test_system_health_section_id_matches_route_key(self) -> None:
+        """The system-health section id must match its route key exactly."""
+        html = LocalDashboard().get_dashboard_html()
+        assert 'id="route-system-health"' in html
+        # The old mismatched id must no longer appear.
+        assert 'id="route-health"' not in html
+
+

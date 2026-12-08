@@ -8,6 +8,7 @@ replaced with a ``KeyboardInterrupt`` so the command returns and its cleanup
 
 from __future__ import annotations
 
+import os
 import threading
 from typing import Any
 
@@ -60,10 +61,12 @@ def _install_servers(
 
 def test_serve_starts_both_servers_and_stops_them_in_reverse_order(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
 ) -> None:
     calls: list[tuple[str, str, dict[str, Any]]] = []
     _install_servers(monkeypatch, calls)
     _patch_waiter(monkeypatch)
+    _set_config_dir(monkeypatch, tmp_path)
 
     result = runner.invoke(app, ["serve"])
 
@@ -81,10 +84,12 @@ def test_serve_starts_both_servers_and_stops_them_in_reverse_order(
 
 def test_serve_no_dashboard_skips_the_dashboard(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
 ) -> None:
     calls: list[tuple[str, str, dict[str, Any]]] = []
     _install_servers(monkeypatch, calls)
     _patch_waiter(monkeypatch)
+    _set_config_dir(monkeypatch, tmp_path)
 
     result = runner.invoke(app, ["serve", "--no-dashboard"])
 
@@ -95,10 +100,12 @@ def test_serve_no_dashboard_skips_the_dashboard(
 
 def test_serve_keeps_dashboard_loopback_when_api_is_remote(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
 ) -> None:
     calls: list[tuple[str, str, dict[str, Any]]] = []
     _install_servers(monkeypatch, calls)
     _patch_waiter(monkeypatch)
+    _set_config_dir(monkeypatch, tmp_path)
 
     result = runner.invoke(
         app,
@@ -119,7 +126,17 @@ def test_serve_keeps_dashboard_loopback_when_api_is_remote(
     dashboard_init = next(
         kwargs for name, action, kwargs in calls if name == "dashboard" and action == "init"
     )
-    assert api_init == {"host": "0.0.0.0", "port": 9000, "allow_remote": True}  # noqa: S104
+    assert api_init == {
+        "host": "0.0.0.0",  # noqa: S104
+        "port": 9000,
+        "allow_remote": True,
+        "production_mode": True,
+        "audit_retention_days": 90,
+        "token_rotation_interval_seconds": 86400,
+        "token_grace_period_seconds": 3600,
+        "require_request_signing": False,
+        "signing_secret": None,
+    }
     assert dashboard_init["host"] == DASHBOARD_HOST
     assert dashboard_init["port"] == 9001
     assert "allow_remote" not in dashboard_init
@@ -135,6 +152,7 @@ def test_dashboard_command_does_not_offer_remote_bind_option() -> None:
 
 def test_serve_start_failure_is_reported_without_stopping_unstarted_servers(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
 ) -> None:
     calls: list[tuple[str, str, dict[str, Any]]] = []
 
@@ -151,6 +169,7 @@ def test_serve_start_failure_is_reported_without_stopping_unstarted_servers(
 
     monkeypatch.setattr("modelbridge.cli.LocalAPIServer", FailingAPI)
     _patch_waiter(monkeypatch)
+    _set_config_dir(monkeypatch, tmp_path)
 
     result = runner.invoke(app, ["serve"])
 
@@ -158,3 +177,120 @@ def test_serve_start_failure_is_reported_without_stopping_unstarted_servers(
     assert "cannot start the local server" in plain(result.output)
     assert "address already in use" in plain(result.output)
     assert all(action != "stop" for _name, action, _kwargs in calls)
+
+
+# --- PID lifecycle tests (Milestone 1) ---
+
+def _set_config_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    monkeypatch.setenv("MODELBRIDGE_CONFIG_DIR", str(tmp_path))
+
+
+def test_serve_refuses_duplicate_startup_when_valid_instance_exists(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    """A live ModelBridge PID in the pid file must block a duplicate serve."""
+    calls: list[tuple[str, str, dict[str, Any]]] = []
+    _install_servers(monkeypatch, calls)
+    _patch_waiter(monkeypatch)
+    _set_config_dir(monkeypatch, tmp_path)
+
+    # Write a pid file pointing to this test process (alive).
+    pid_path = tmp_path / "server.pid"
+    pid_path.write_text(str(os.getpid()), encoding="utf-8")
+
+    # Simulate a valid ModelBridge instance owning the pid file.
+    monkeypatch.setattr(
+        "modelbridge.cli.shared._is_modelbridge_process", lambda pid: True
+    )
+    monkeypatch.setattr(
+        "modelbridge.cli.serve._is_modelbridge_process", lambda pid: True
+    )
+
+    result = runner.invoke(app, ["serve"])
+    assert result.exit_code == 1
+    output = plain(result.output)
+    assert "already running" in output
+    assert "refusing to start a duplicate" in output
+    # No servers were started.
+    assert not any(action == "start" for _name, action, _kwargs in calls)
+    # The pid file is untouched (not ours to remove).
+    assert pid_path.exists()
+
+
+def test_serve_cleans_stale_pid_file_and_starts(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    """A stale pid file (dead process) is removed before startup proceeds."""
+    calls: list[tuple[str, str, dict[str, Any]]] = []
+    _install_servers(monkeypatch, calls)
+    _patch_waiter(monkeypatch)
+    _set_config_dir(monkeypatch, tmp_path)
+
+    # Write a pid file pointing to a definitely-dead PID.
+    pid_path = tmp_path / "server.pid"
+    pid_path.write_text("999999", encoding="utf-8")
+
+    result = runner.invoke(app, ["serve"])
+    assert result.exit_code == 0, result.output
+    # Stale pid file was cleaned up; server started normally.
+    assert not pid_path.exists()
+    assert any(action == "start" for _name, action, _kwargs in calls)
+
+
+def test_remove_pid_file_if_owned_only_removes_own_pid(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    """_remove_pid_file_if_owned must not delete a pid file owned by another process."""
+    from modelbridge.cli.shared import _remove_pid_file_if_owned, resolve_paths
+
+    monkeypatch.setenv("MODELBRIDGE_CONFIG_DIR", str(tmp_path))
+    pid_path = tmp_path / "server.pid"
+    # A pid file written by a different PID.
+    pid_path.write_text("12345", encoding="utf-8")
+
+    _remove_pid_file_if_owned()
+    # File must still exist — we don't own it.
+    assert pid_path.exists()
+
+
+def test_remove_pid_file_if_owned_removes_own_pid(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    """_remove_pid_file_if_owned removes the pid file when it matches this process."""
+    from modelbridge.cli.shared import _remove_pid_file_if_owned
+
+    monkeypatch.setenv("MODELBRIDGE_CONFIG_DIR", str(tmp_path))
+    pid_path = tmp_path / "server.pid"
+    pid_path.write_text(str(os.getpid()), encoding="utf-8")
+
+    _remove_pid_file_if_owned()
+    assert not pid_path.exists()
+
+
+def test_kill_refuses_unrelated_process(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    """The kill command must not signal a process that is not ModelBridge."""
+    from modelbridge.cli.shared import resolve_paths
+
+    monkeypatch.setenv("MODELBRIDGE_CONFIG_DIR", str(tmp_path))
+    pid_path = tmp_path / "server.pid"
+    # Point at this test process but make is_modelbridge_process return False.
+    pid_path.write_text(str(os.getpid()), encoding="utf-8")
+
+    monkeypatch.setattr(
+        "modelbridge.cli.serve._is_modelbridge_process", lambda pid: False
+    )
+
+    result = runner.invoke(app, ["kill"])
+    assert result.exit_code == 1
+    output = plain(result.output)
+    assert "not a ModelBridge process" in output
+    assert "refusing to signal an unrelated process" in output
+    # The pid file must still exist — we did not remove it.
+    assert pid_path.exists()

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import os
 import signal
+import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -36,10 +38,15 @@ __all__ = [
     "API_DEFAULT_PORT",
     "DASHBOARD_HOST",
     "DASHBOARD_PORT",
+    "_cleanup_stale_pid_file",
     "_fail",
     "_install_signal_handlers",
+    "_is_modelbridge_process",
+    "_is_stale_pid_file",
     "_process_alive",
+    "_read_pid_file",
     "_remove_pid_file",
+    "_remove_pid_file_if_owned",
     "_reset_shutdown_event",
     "_run_until_stopped",
     "_signal_by_name",
@@ -114,15 +121,49 @@ def _run_until_stopped(label: str) -> None:
 
 
 def _signal_by_name(name: str) -> int:
-    """Convert a signal name (e.g. 'SIGTERM') to its signal number."""
+    """Convert a signal name (e.g. 'SIGTERM') to its signal number.
+
+    On Windows, SIGTERM does not exist; TERM is mapped to SIGINT (Ctrl+C)
+    which is the Windows equivalent for graceful termination.
+    """
     try:
         return cast(int, getattr(signal, name.upper()))
-    except AttributeError as exc:
-        raise ValueError(f"unknown signal {name!r}") from exc
+    except AttributeError:
+        if sys.platform == "win32" and name.upper() == "TERM":
+            return cast(int, signal.SIGINT)
+        raise ValueError(f"unknown signal {name!r}") from None
 
 
 def _process_alive(pid: int) -> bool:
-    """Check if a process with the given PID is alive."""
+    """Check if a process with the given PID is alive.
+
+    On Windows, os.kill(pid, 0) is unreliable for detecting processes
+    that are mid-termination (it can report True after CTRL+C has been
+    sent but before the process has fully exited). Use OpenProcess +
+    GetExitCodeProcess instead, which correctly reports STILL_ACTIVE
+    only while the process is actually running.
+    """
+    if sys.platform == "win32":
+        kernel32 = ctypes.windll.kernel32
+        PROCESS_QUERY_INFORMATION = 0x0400
+        STILL_ACTIVE = 259
+        h = kernel32.OpenProcess(PROCESS_QUERY_INFORMATION, False, pid)
+        if h == 0:
+            err = kernel32.GetLastError()
+            # ERROR_INVALID_PARAMETER: PID does not exist at all
+            if err == 87:
+                return False
+            # ERROR_ACCESS_DENIED: process exists but we can't open it
+            if err == 5:
+                return True
+            return False
+        try:
+            exit_code = ctypes.c_ulong()
+            if kernel32.GetExitCodeProcess(h, ctypes.byref(exit_code)) == 0:
+                return True  # cannot query; assume alive
+            return exit_code.value == STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(h)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -133,3 +174,80 @@ def _process_alive(pid: int) -> bool:
     except OSError:
         return False
     return True
+
+
+def _is_modelbridge_process(pid: int) -> bool:
+    """Return True if the process with the given PID is a ModelBridge instance.
+
+    A PID file alone does not prove a process is ModelBridge; we verify by
+    inspecting the process command line when psutil is available. Without
+    psutil we cannot inspect the command line, so we err on the side of
+    treating any live process as potentially ModelBridge to avoid starting a
+    duplicate server on the same ports.
+    """
+    try:
+        import psutil
+    except ImportError:
+        return _process_alive(pid)
+    try:
+        proc = psutil.Process(pid)
+        cmdline = proc.cmdline()
+        return any("modelbridge" in arg.lower() for arg in cmdline)
+    except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+        return False
+
+
+def _read_pid_file() -> int | None:
+    """Read the PID from the pid file, returning None if missing or invalid."""
+    try:
+        pid_path = resolve_paths().pid_path
+        if not pid_path.exists():
+            return None
+        content = pid_path.read_text(encoding="utf-8").strip()
+        if not content:
+            return None
+        return int(content)
+    except (ValueError, OSError):
+        return None
+
+
+def _is_stale_pid_file() -> bool:
+    """Return True if the pid file exists but references a dead or non-ModelBridge process."""
+    pid = _read_pid_file()
+    if pid is None:
+        return False
+    if not _process_alive(pid):
+        return True
+    if not _is_modelbridge_process(pid):
+        return True
+    return False
+
+
+def _cleanup_stale_pid_file() -> None:
+    """Remove a stale pid file left by a crashed previous run."""
+    try:
+        pid_path = resolve_paths().pid_path
+        if pid_path.exists():
+            pid_path.unlink()
+            console.print(f"[dim]Removed stale PID file: {pid_path}[/dim]")
+    except OSError:
+        pass
+
+
+def _remove_pid_file_if_owned() -> None:
+    """Remove the pid file only if the current process owns it.
+
+    The PID file is removed only when the PID recorded in the file matches
+    the current process's PID, ensuring we never delete a file written by a
+    different (possibly unrelated) process.
+    """
+    try:
+        pid_path = resolve_paths().pid_path
+        if not pid_path.exists():
+            return
+        pid = _read_pid_file()
+        if pid is not None and pid == os.getpid():
+            pid_path.unlink()
+            console.print(f"[dim]Removed PID file owned by this process: {pid_path}[/dim]")
+    except OSError:
+        pass

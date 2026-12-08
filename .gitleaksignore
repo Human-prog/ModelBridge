@@ -8,3 +8,9 @@
 0051101ba28d6c38924dfd7c5764aaa7b15974e6:FIX_READONLY.md:curl-auth-header:55
 c7a251a424dd5e1d8d3f2157be7031cdda00df9a:SECURITY_SANDBOX.md:curl-auth-header:51
 c7a251a424dd5e1d8d3f2157be7031cdda00df9a:SECURITY_SANDBOX.md:curl-auth-header:89
+
+# API key history: real key previously committed in commit feba97d,
+# now replaced with placeholder in current working tree.
+# Key was rotated with provider; current file contains placeholder only.
+# gitleaks --log-opts="--all" may still find the historical key;
+# this is documented, not an active secret.

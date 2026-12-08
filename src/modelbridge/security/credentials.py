@@ -70,7 +70,7 @@ class CredentialManager:
         store: CredentialStore | None = None,
         *,
         audit_log: AuditLog | None = None,
-        production_mode: bool = False,
+        production_mode: bool = True,
     ) -> None:
         """Initialize the credential manager.
 
@@ -79,8 +79,9 @@ class CredentialManager:
                 SecureCore instance when ``None``.
             audit_log: Append-only audit log for credential operations.
                 Required; every store/get/rotate/delete/revoke is recorded here.
-            production_mode: When True, refuse to operate with an in-memory
-                fallback store; production requires an OS-native vault.
+            production_mode: When True (default), refuse to operate with an
+                in-memory fallback store; production requires an OS-native vault.
+                Set ``production_mode=False`` only for local development.
         """
         if audit_log is None:
             raise ValueError("audit_log is required for credential auditing")
@@ -93,7 +94,8 @@ class CredentialManager:
         if production_mode and isinstance(self._store, FallbackCredentialStore):
             raise VaultUnavailableError(
                 "Production mode requires an OS-native credential vault; "
-                "in-memory fallback is not permitted in production"
+                "in-memory fallback is not permitted in production. "
+                "Set production_mode=False or use --allow-insecure-fallback for local development."
             )
 
     # -- store --------------------------------------------------------------

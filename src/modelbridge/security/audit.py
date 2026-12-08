@@ -20,7 +20,7 @@ import contextlib
 import json
 import os
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -108,13 +108,19 @@ class AuditEvent(BaseModel):
 class AuditLog:
     """Write-side and read-side access to the JSON Lines audit log."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, retention_days: int = 90) -> None:
         self._path = path
+        self._retention_days = retention_days
 
     @property
     def path(self) -> Path:
         """Location of the audit file (created on first append)."""
         return self._path
+
+    @property
+    def retention_days(self) -> int:
+        """Retention period in days (default 90)."""
+        return self._retention_days
 
     def append(self, event: AuditEvent) -> AuditEvent:
         """Redact, serialize and append *event*; returns the redacted record.
@@ -174,3 +180,47 @@ class AuditLog:
             except ValidationError as exc:
                 problems.append(f"line {number}: {exc.error_count()} validation error(s)")
         return events, tuple(problems)
+
+    def cleanup_old_events(self) -> int:
+        """Remove audit events older than the retention period.
+
+        Returns:
+            Number of events removed.
+        """
+        if not self._path.is_file():
+            return 0
+
+        cutoff = datetime.now(UTC) - timedelta(days=self._retention_days)
+        events: list[AuditEvent] = []
+        removed = 0
+
+        for line in self._path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            try:
+                event = AuditEvent.model_validate_json(line)
+                if event.timestamp >= cutoff:
+                    events.append(event)
+                else:
+                    removed += 1
+            except ValidationError:
+                # Keep unreadable lines (they might be recoverable)
+                events.append(line)  # type: ignore[list-item]
+
+        if removed == 0:
+            return 0
+
+        # Write back only retained events
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        with self._path.open("w", encoding="utf-8", newline="\n") as handle:
+            for event in events:
+                if isinstance(event, AuditEvent):
+                    payload = json.dumps(event.model_dump(mode="json"), ensure_ascii=False, separators=(",", ":"))
+                else:
+                    # Preserve invalid lines as-is
+                    payload = event
+                handle.write(payload + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+
+        return removed

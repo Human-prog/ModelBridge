@@ -13,10 +13,14 @@ All request paths are audited (metadata only) and obey routing policy.
 
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
+import dataclasses
 import hashlib
 import json
 import logging
 import os
+import ssl
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -48,6 +52,8 @@ from modelbridge.persistence.services import (
 from modelbridge.persistence.storage import StorageEngine
 from modelbridge.capability import BuiltinCapability, CapabilityCatalog
 from modelbridge.auth import Principal
+from modelbridge.auth.oidc import OIDCClient, OIDCConfig, OIDCError
+from modelbridge.auth.webauthn import WebAuthnManager, WebAuthnConfig, WebAuthnError, principal_from_webauthn_user
 from modelbridge.contracts.operation_v1 import (
     OperationOutcome,
     OperationPhase,
@@ -63,6 +69,19 @@ from modelbridge.integrations.registry import IntegrationDescriptor, Integration
 from modelbridge.integration.health import HealthService
 from modelbridge.integration.execution_adapter import IntegrationExecutionAdapter
 from modelbridge.security.credentials import CredentialManager, CredentialNotManagedError
+from modelbridge.security.token_rotation import (
+    RequestSigner,
+    SigningConfig,
+    TokenManager,
+    create_request_signer,
+    create_token_manager,
+)
+from modelbridge.security.tls import (
+    MTLSConfig,
+    create_certificate_authority,
+    create_server_credentials,
+    TLSCertificateStore,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -71,8 +90,8 @@ DEFAULT_PORT = 8765
 """Default loopback host and port for the local API server."""
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
-_MAX_REQUEST_BYTES = 1024 * 1024
-"""Bounded request body: a local control API never needs multi-megabyte JSON."""
+_MAX_REQUEST_BYTES = 256 * 1024
+"""Bounded request body: a local control API never needs multi-megabyte JSON. 256 KiB cap limits exposure."""
 
 # Estimated per-1K-token USD planning rates for common providers.
 # Actual provider pricing may differ; these are planning estimates only.
@@ -176,6 +195,69 @@ class MetricTracker:
             }
 
 
+class TokenBucketRateLimiter:
+    """Thread-safe token bucket rate limiter per principal.
+
+    Allows up to `max_requests` requests per `window_seconds` per principal.
+    Loopback (local) principal gets a higher default limit.
+    """
+
+    def __init__(
+        self,
+        max_requests: int = 60,
+        window_seconds: float = 60.0,
+        local_max_requests: int = 300,
+    ) -> None:
+        self.max_requests = max_requests
+        self.window_seconds = window_seconds
+        self.local_max_requests = local_max_requests
+        self._buckets: dict[str, tuple[float, int]] = {}  # principal -> (window_start, tokens_used)
+        self._lock = threading.Lock()
+
+    def _get_limit(self, principal: Principal) -> int:
+        if principal.source == "loopback":
+            return self.local_max_requests
+        return self.max_requests
+
+    def check_and_consume(self, principal: Principal) -> tuple[bool, int, float]:
+        """Check if request is allowed and consume a token.
+
+        Returns:
+            (allowed, remaining_tokens, retry_after_seconds)
+        """
+        now = time.monotonic()
+        key = principal.id
+        limit = self._get_limit(principal)
+
+        with self._lock:
+            window_start, used = self._buckets.get(key, (now, 0))
+
+            # Reset window if expired
+            if now - window_start >= self.window_seconds:
+                window_start = now
+                used = 0
+
+            if used >= limit:
+                retry_after = self.window_seconds - (now - window_start)
+                return False, 0, max(0.0, retry_after)
+
+            used += 1
+            self._buckets[key] = (window_start, used)
+            return True, limit - used, 0.0
+
+    def get_remaining(self, principal: Principal) -> int:
+        """Get remaining tokens for a principal without consuming."""
+        now = time.monotonic()
+        key = principal.id
+        limit = self._get_limit(principal)
+
+        with self._lock:
+            window_start, used = self._buckets.get(key, (now, 0))
+            if now - window_start >= self.window_seconds:
+                return limit
+            return max(0, limit - used)
+
+
 class ModelListResponse(BaseModel):
     """OpenAI-compatible /v1/models response."""
 
@@ -253,6 +335,25 @@ class LocalAPIServer:
         audit_path: Path | None = None,
         allow_remote: bool = False,
         auth_token: str | None = None,
+        production_mode: bool = True,
+        audit_retention_days: int = 90,
+        # Token rotation settings
+        token_rotation_interval_seconds: int = 86400,  # 24 hours
+        token_grace_period_seconds: int = 3600,  # 1 hour
+        # Request signing settings
+        require_request_signing: bool = False,
+        signing_secret: str | None = None,
+        # mTLS settings (Week 3: #3)
+        mtls_config: MTLSConfig | None = None,
+        # TOTP 2FA settings
+        totp_enabled: bool = False,
+        totp_secrets: dict[str, str] | None = None,  # principal_id -> base32 secret
+        # OIDC settings
+        oidc_enabled: bool = False,
+        oidc_config: OIDCConfig | None = None,
+        # WebAuthn settings
+        webauthn_enabled: bool = False,
+        webauthn_config: WebAuthnConfig | None = None,
     ) -> None:
         self.host = host
         self.port = port
@@ -261,6 +362,8 @@ class LocalAPIServer:
             auth_token if auth_token is not None else os.environ.get("MODELBRIDGE_API_TOKEN")
         )
         self.auth_token = configured_token.strip() if configured_token else None
+        self.production_mode = production_mode
+        self.audit_retention_days = audit_retention_days
         self.providers: Any = providers or create_provider_registry()
         self.platforms: Any = platforms or create_platform_registry()
         paths = resolve_paths()
@@ -270,6 +373,11 @@ class LocalAPIServer:
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self._is_running = False
+        # mTLS configuration
+        self._mtls_config = mtls_config or MTLSConfig()
+        # TOTP 2FA configuration
+        self._totp_enabled = totp_enabled
+        self._totp_secrets: dict[str, str] = totp_secrets or {}
         # In-memory registries for v1.0.0 features
         self._agents: dict[str, Any] = {}
         self._workflows: dict[str, Any] = {}
@@ -287,10 +395,45 @@ class LocalAPIServer:
         self._services: Services | None = None
         self._capability_gateway: CapabilityExecutionService | None = None
         # Milestone 4 integration components
-        self._audit_log: AuditLog = AuditLog(path=self.audit_path)
+        self._audit_log: AuditLog = AuditLog(path=self.audit_path, retention_days=audit_retention_days)
         self._credential_manager: CredentialManager = CredentialManager(
             audit_log=self._audit_log,
+            production_mode=production_mode,
         )
+        # Token rotation manager (Week 2: #2)
+        self._token_manager: TokenManager = create_token_manager(
+            audit_log=self._audit_log,
+            rotation_interval_seconds=token_rotation_interval_seconds,
+            grace_period_seconds=token_grace_period_seconds,
+        )
+        # Request signer (Week 2: #4)
+        self._require_request_signing = require_request_signing
+        self._request_signer: RequestSigner | None = None
+        if require_request_signing:
+            if isinstance(signing_secret, bytes):
+                signing_key = signing_secret
+            elif isinstance(signing_secret, str):
+                signing_key = signing_secret.encode("utf-8")
+            else:
+                signing_key = self._token_manager.get_current_token()
+            self._request_signer = create_request_signer(signing_key)
+        self._rate_limiter: TokenBucketRateLimiter = TokenBucketRateLimiter(
+            max_requests=60,
+            window_seconds=60.0,
+            local_max_requests=300,
+        )
+        # Async executor for OIDC operations
+        self._async_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="oidc-async")
+        # OIDC client (OpenID Connect)
+        self._oidc_enabled = oidc_enabled
+        self._oidc_client: OIDCClient | None = None
+        if oidc_enabled and oidc_config is not None:
+            self._oidc_client = OIDCClient(oidc_config)
+        # WebAuthn manager (FIDO2/Passkeys)
+        self._webauthn_enabled = webauthn_enabled
+        self._webauthn_manager: WebAuthnManager | None = None
+        if webauthn_enabled and webauthn_config is not None:
+            self._webauthn_manager = WebAuthnManager(webauthn_config)
         self._connector_registry: ConnectorRegistry = ConnectorRegistry()
         self._integration_registry: IntegrationRegistry = IntegrationRegistry()
         self._health_service: HealthService = HealthService(
@@ -400,7 +543,7 @@ class LocalAPIServer:
                 "MODELBRIDGE_API_TOKEN or auth_token"
             )
 
-    def authenticate(self, headers: Any) -> Principal | None:
+    def authenticate(self, headers: Any) -> tuple[Principal | None, str | None]:
         """Resolve a request-scoped principal from validated credentials.
 
         Derives identity exclusively from validated authentication material.
@@ -409,18 +552,83 @@ class LocalAPIServer:
         a valid bearer token; the principal identifier is a salted hash of the
         token -- the raw token is never stored on the principal or logged.
 
-        Returns ``None`` for invalid or missing credentials (fail-closed).
+        When mTLS is enabled, client certificate authentication is used instead
+        of bearer tokens. The client certificate subject CN is used as the
+        principal identifier.
+
+        When TOTP 2FA is enabled, remote requests must also provide a valid
+        TOTP code via the ``X-TOTP`` header. The principal's ``totp_verified``
+        flag indicates whether the second factor was validated.
+
+        Supports token rotation: multiple valid tokens are accepted during
+        the grace period to enable zero-downtime rotation.
+
+        Returns ``(None, error_message)`` for invalid or missing credentials.
+        Returns ``(principal, None)`` on success.
         """
+        # Loopback requests resolve to local principal
         if self.host in _LOOPBACK_HOSTS:
-            return Principal(id="local", source="loopback")
+            return Principal(id="local", source="loopback"), None
+
+        mtls = self._mtls_config
+        # mTLS client certificate authentication
+        if mtls.enabled and mtls.require_client_cert:
+            client_cert = headers.get("X-Client-Cert")
+            if client_cert:
+                # Extract subject CN from the certificate info
+                # Format: "subject=/CN=client-id; issuer=/CN=ModelBridge Root CA"
+                subject_cn = None
+                for part in client_cert.split(";"):
+                    part = part.strip()
+                    if part.startswith("subject="):
+                        # Extract CN from subject
+                        if "CN=" in part:
+                            subject_cn = part.split("CN=")[1].split(",")[0].split("/")[0]
+                            break
+                if subject_cn:
+                    return Principal(id=f"mtls:{subject_cn}", source="mtls"), None
+
+        # Fall back to bearer token authentication
         if self.auth_token is None:
-            return None
+            return None, "Authentication required for remote API access"
         authorization = str(headers.get("Authorization", ""))
         scheme, _, token = authorization.partition(" ")
-        if scheme.lower() != "bearer" or not token or token != self.auth_token:
-            return None
-        token_id = hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
-        return Principal(id=f"token:{token_id}", source="remote")
+        if scheme.lower() != "bearer" or not token:
+            return None, "Authentication required for remote API access"
+
+        # Use TokenManager for rotation-aware validation
+        is_valid, token_hash = self._token_manager.validate_token_string(token)
+        if not is_valid:
+            return None, "Invalid or expired bearer token"
+
+        # Token valid - return principal with token hash identifier
+        principal_id = f"token:{token_hash}"
+        principal = Principal(id=principal_id, source="remote")
+
+        # TOTP 2FA validation
+        if self._totp_enabled:
+            # Check if this principal has a configured TOTP secret
+            totp_secret_b32 = self._totp_secrets.get(principal_id)
+            if totp_secret_b32 is None:
+                # No secret configured for this principal - require TOTP setup
+                return None, "TOTP required: no secret configured for this token"
+
+            totp_code = str(headers.get("X-TOTP", "")).strip()
+            if not totp_code:
+                # Missing TOTP code
+                return None, "TOTP required: missing X-TOTP header"
+
+            from modelbridge.auth.totp import create_totp_state
+
+            totp_state = create_totp_state(totp_secret_b32)
+            if not totp_state.verify(totp_code):
+                # Invalid TOTP code
+                return None, "TOTP required: invalid TOTP code"
+
+            # TOTP verified - return principal with totp_verified=True
+            return Principal(id=principal_id, source="remote", totp_verified=True), None
+
+        return principal, None
 
     def authorize(self, headers: Any) -> bool:
         """Authenticate remote bindings; loopback remains token-free.
@@ -429,7 +637,8 @@ class LocalAPIServer:
         callers that need the resolved principal should call
         :meth:`authenticate` directly.
         """
-        return self.authenticate(headers) is not None
+        principal, error = self.authenticate(headers)
+        return principal is not None and error is None
 
     def _bounded_provider_models(self, provider: Any) -> list[Any]:
         """Bound provider discovery at two seconds to keep API requests responsive."""
@@ -891,6 +1100,9 @@ class LocalAPIServer:
         Loopback-only by default.  Binding a non-loopback host requires
         ``allow_remote=True`` and a configured bearer token. Loopback requests
         remain unauthenticated.
+
+        When mTLS is enabled, the server will require client certificate
+        authentication for all connections.
         """
         if self._is_running:
             LOGGER.warning("Local API server is already running")
@@ -898,6 +1110,11 @@ class LocalAPIServer:
 
         self._require_loopback_or_opt_in()
         server = _APIServer((self.host, self.port), _APIRequestHandler, self)
+
+        # Configure mTLS if enabled
+        if self._mtls_config.enabled:
+            self._setup_mtls(server)
+
         self._server = server
         self.port = int(server.server_address[1])
         self._thread = threading.Thread(
@@ -907,12 +1124,66 @@ class LocalAPIServer:
         )
         self._thread.start()
         self._is_running = True
+
+        # Clean up old audit log entries on startup (production mode only)
+        if self.production_mode:
+            try:
+                removed = self._audit_log.cleanup_old_events()
+                if removed:
+                    LOGGER.info("Audit log cleanup: removed %d events older than %d days", removed, self.audit_retention_days)
+            except Exception as exc:  # pragma: no cover - defensive
+                LOGGER.warning("Audit log cleanup failed: %s", exc)
+
+        protocol = "https" if self._mtls_config.enabled else "http"
         LOGGER.info(
-            "Serving local API on http://%s:%s (loopback-only=%s)",
+            "Serving local API on %s://%s:%s (loopback-only=%s, mtls=%s)",
+            protocol,
             self.host,
             self.port,
             self.host in _LOOPBACK_HOSTS,
+            self._mtls_config.enabled,
         )
+
+    def _setup_mtls(self, server: _APIServer) -> None:
+        """Configure the server socket for mTLS."""
+        mtls = self._mtls_config
+
+        # If auto-generate is enabled, create/generate certificates
+        if mtls.auto_generate:
+            store = TLSCertificateStore(mtls.cert_store_path)
+            ca = create_certificate_authority(store)
+            create_server_credentials(ca, store, self.host)
+
+            # Use generated paths
+            mtls.ca_cert_path = mtls.ca_cert_path or (mtls.cert_store_path / "ca" / "ca.pem")
+            mtls.server_cert_path = mtls.server_cert_path or (mtls.cert_store_path / "server" / "server.pem")
+            mtls.server_key_path = mtls.server_key_path or (mtls.cert_store_path / "server" / "server-key.pem")
+
+        # Validate required files exist
+        if not mtls.ca_cert_path or not mtls.ca_cert_path.exists():
+            raise ValueError(f"CA certificate not found: {mtls.ca_cert_path}")
+        if not mtls.server_cert_path or not mtls.server_cert_path.exists():
+            raise ValueError(f"Server certificate not found: {mtls.server_cert_path}")
+        if not mtls.server_key_path or not mtls.server_key_path.exists():
+            raise ValueError(f"Server private key not found: {mtls.server_key_path}")
+
+        # Create SSL context
+        context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        context.load_cert_chain(certfile=str(mtls.server_cert_path), keyfile=str(mtls.server_key_path))
+        context.load_verify_locations(cafile=str(mtls.ca_cert_path))
+
+        if mtls.require_client_cert:
+            context.verify_mode = ssl.CERT_REQUIRED
+        else:
+            context.verify_mode = ssl.CERT_OPTIONAL
+
+        # Modern TLS settings
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.maximum_version = ssl.TLSVersion.TLSv1_3
+        context.set_ciphers("ECDHE+AESGCM:ECDHE+CHACHA20:DHE+AESGCM:DHE+CHACHA20")
+
+        # Wrap the server socket
+        server.socket = context.wrap_socket(server.socket, server_side=True)
 
     def stop(self) -> None:
         """Stop serving and close the socket."""
@@ -935,16 +1206,234 @@ class LocalAPIServer:
         Returns:
             A dict with server status information.
         """
+        mtls = self._mtls_config
         return {
             "host": self.host,
             "port": self.port,
             "is_running": self.is_running,
             "loopback_only": self.host in _LOOPBACK_HOSTS,
             "auth_required": self.host not in _LOOPBACK_HOSTS,
-            "auth_mode": "bearer" if self.host not in _LOOPBACK_HOSTS else "loopback",
+            "auth_mode": "mtls" if mtls.enabled else ("bearer" if self.host not in _LOOPBACK_HOSTS else "loopback"),
+            "mtls_enabled": mtls.enabled,
+            "mtls_require_client_cert": mtls.require_client_cert,
+            "mtls_auto_generate": mtls.auto_generate,
             "providers": list(self.providers.keys()),
             "schema_version": 1,
         }
+
+    def _run_async(self, coro):
+        """Run an async coroutine in the thread pool executor."""
+        future = self._async_executor.submit(asyncio.run, coro)
+        return future.result()
+
+    # --- OIDC Authentication Endpoints ---
+
+    def oidc_authorize(self, redirect_uri: str | None = None) -> dict[str, Any]:
+        """Start OIDC authorization flow."""
+        if not self._oidc_enabled or self._oidc_client is None:
+            raise ValueError("OIDC is not enabled")
+        # OIDCClient.start_authorization requires redirect_uri
+        if redirect_uri is None:
+            redirect_uri = f"http://{self.host}:{self.port}/auth/oidc/callback"
+        auth_url, state = self._oidc_client.start_authorization(redirect_uri=redirect_uri)
+        return {
+            "authorization_url": auth_url,
+            "state": state.state,  # PKCEState has state field
+        }
+
+    def oidc_callback(
+        self, code: str, state: str
+    ) -> dict[str, Any]:
+        """Handle OIDC callback and exchange code for tokens."""
+        if not self._oidc_enabled or self._oidc_client is None:
+            raise ValueError("OIDC is not enabled")
+        token_response, id_token = self._run_async(self._oidc_client.exchange_code(code=code, state=state))
+        return {
+            "access_token": token_response.access_token,
+            "refresh_token": token_response.refresh_token,
+            "id_token": id_token.model_dump() if hasattr(id_token, 'model_dump') else str(id_token),
+            "expires_in": token_response.expires_in,
+            "token_type": token_response.token_type,
+        }
+
+    def oidc_token(self, code: str, state: str) -> dict[str, Any]:
+        """Exchange authorization code for tokens (backend endpoint)."""
+        return self.oidc_callback(code=code, state=state)
+
+    def oidc_userinfo(self, access_token: str) -> dict[str, Any]:
+        """Get user info from OIDC provider."""
+        if not self._oidc_enabled or self._oidc_client is None:
+            raise ValueError("OIDC is not enabled")
+        return self._run_async(self._oidc_client.get_userinfo(access_token=access_token))
+
+    def oidc_providers(self) -> list[str]:
+        """List configured OIDC providers (single provider supported)."""
+        if not self._oidc_enabled or self._oidc_client is None:
+            return []
+        return ["default"]  # Single provider
+
+    def oidc_jwks(self) -> dict[str, Any]:
+        """Get OIDC JWKS (JSON Web Key Set) for token verification."""
+        if not self._oidc_enabled or self._oidc_client is None:
+            raise ValueError("OIDC is not enabled")
+        # Return the JWKS from the provider's config
+        try:
+            jwks = self._oidc_client.config.get_jwks()
+        except Exception:
+            # If provider's JWKS is unavailable, return empty key set
+            jwks = {"keys": []}
+        if not jwks:
+            return {"keys": []}
+        return jwks
+
+    def oidc_well_known(self) -> dict[str, Any]:
+        """Get OIDC well-known configuration (OpenID Connect Discovery)."""
+        if not self._oidc_enabled or self._oidc_client is None:
+            raise ValueError("OIDC is not enabled")
+        config = self._oidc_client.config
+        return {
+            "issuer": config.issuer,
+            "authorization_endpoint": config.authorization_endpoint,
+            "token_endpoint": config.token_endpoint,
+            "jwks_uri": f"http://{self.host}:{self.port}/auth/oidc/jwks",
+            "userinfo_endpoint": config.userinfo_endpoint,
+            "end_session_endpoint": config.end_session_endpoint,
+            "scopes_supported": ["openid", "email", "profile"],
+            "response_types_supported": ["code"],
+            "grant_types_supported": ["authorization_code", "refresh_token"],
+            "subject_types_supported": ["public"],
+            "id_token_signing_alg_values_supported": ["RS256"],
+            "token_endpoint_auth_methods_supported": ["client_secret_post", "client_secret_basic"],
+            "claims_supported": [
+                "sub", "iss", "aud", "exp", "iat", "auth_time", "nonce",
+                "email", "email_verified", "name", "preferred_username", "picture"
+            ],
+        }
+
+    # --- WebAuthn/FIDO2 Authentication Endpoints ---
+
+    def webauthn_register_begin(
+        self, username: str, display_name: str | None = None
+    ) -> dict[str, Any]:
+        """Begin WebAuthn credential registration."""
+        if not self._webauthn_enabled or self._webauthn_manager is None:
+            raise ValueError("WebAuthn is not enabled")
+        options, state = self._webauthn_manager.start_registration(username, display_name or username)
+        # Convert options to dict for JSON serialization
+        options_dict = dataclasses.asdict(options) if dataclasses.is_dataclass(options) else options.__dict__
+        state_dict = {
+            "challenge": state.challenge,
+            "user_id": state.user_id,
+            "username": state.username,
+        }
+        return {
+            "options": options_dict,
+            "state": state_dict,
+        }
+
+    def webauthn_register_complete(
+        self,
+        username: str,
+        credential: dict[str, Any],
+        state: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Complete WebAuthn credential registration."""
+        if not self._webauthn_enabled or self._webauthn_manager is None:
+            raise ValueError("WebAuthn is not enabled")
+        from webauthn.helpers.structs import RegistrationCredential
+        cred = RegistrationCredential(**credential)
+        credential_obj = self._webauthn_manager.complete_registration(state["challenge"], cred)
+        return {
+            "credential_id": credential_obj.credential_id,
+            "nickname": credential_obj.nickname,
+        }
+
+    def webauthn_authenticate_begin(self, username: str) -> dict[str, Any]:
+        """Begin WebAuthn authentication."""
+        if not self._webauthn_enabled or self._webauthn_manager is None:
+            raise ValueError("WebAuthn is not enabled")
+        options, state = self._webauthn_manager.start_authentication(username=username)
+        options_dict = dataclasses.asdict(options) if dataclasses.is_dataclass(options) else options.__dict__
+        state_dict = {
+            "challenge": state.challenge,
+            "user_id": state.user_id,
+            "allowed_credential_ids": state.allowed_credential_ids,
+        }
+        return {
+            "options": options_dict,
+            "state": state_dict,
+        }
+
+    def webauthn_authenticate_complete(
+        self,
+        username: str,
+        credential: dict[str, Any],
+        state: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Complete WebAuthn authentication."""
+        if not self._webauthn_enabled or self._webauthn_manager is None:
+            raise ValueError("WebAuthn is not enabled")
+        from webauthn.helpers.structs import AuthenticationCredential
+        cred = AuthenticationCredential(**credential)
+        user, verified_credential = self._webauthn_manager.complete_authentication(state["challenge"], cred)
+        principal = principal_from_webauthn_user(user, verified_credential)
+        return {
+            "principal": {
+                "id": principal.id,
+                "source": principal.source,
+                "metadata": principal.metadata,
+            },
+            "credential_id": verified_credential.credential_id,
+        }
+
+    def webauthn_credentials(self, username: str) -> list[dict[str, Any]]:
+        """List WebAuthn credentials for a user."""
+        if not self._webauthn_enabled or self._webauthn_manager is None:
+            raise ValueError("WebAuthn is not enabled")
+        user = self._webauthn_manager.get_user_by_username(username)
+        if user is None:
+            return []
+        creds = self._webauthn_manager.list_credentials(user.user_id)
+        result = []
+        for cred in creds:
+            # Handle timestamps that could be float (Unix timestamp) or datetime
+            if isinstance(cred.created_at, (int, float)):
+                created = datetime.fromtimestamp(cred.created_at).isoformat()
+            elif hasattr(cred.created_at, 'isoformat'):
+                created = cred.created_at.isoformat()
+            else:
+                created = str(cred.created_at)
+            
+            last_used = None
+            if cred.last_used_at is not None:
+                if isinstance(cred.last_used_at, (int, float)):
+                    last_used = datetime.fromtimestamp(cred.last_used_at).isoformat()
+                elif hasattr(cred.last_used_at, 'isoformat'):
+                    last_used = cred.last_used_at.isoformat()
+                else:
+                    last_used = str(cred.last_used_at)
+            
+            result.append({
+                "credential_id": cred.credential_id,
+                "nickname": cred.nickname,
+                "created_at": created,
+                "last_used": last_used,
+                "sign_count": cred.sign_count,
+                "aaguid": cred.aaguid,
+                "backup_eligible": cred.backup_eligible,
+                "backup_state": cred.backup_state,
+            })
+        return result
+
+    def webauthn_delete_credential(self, username: str, credential_id: str) -> dict[str, Any]:
+        """Delete a WebAuthn credential."""
+        if not self._webauthn_enabled or self._webauthn_manager is None:
+            raise ValueError("WebAuthn is not enabled")
+        user = self._webauthn_manager.get_user_by_username(username)
+        if user is None:
+            raise ValueError("User not found")
+        self._webauthn_manager.remove_credential(user.user_id, credential_id)
+        return {"deleted": True, "credential_id": credential_id}
 
     # --- v1.0.0 feature endpoints ---
 
@@ -1383,8 +1872,105 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         self._principal: Principal | None = None
         super().__init__(request, client_address, server)
 
+    def _get_client_cert_header(self) -> str | None:
+        """Extract client certificate info from SSL socket for mTLS authentication.
+
+        Returns a string representation of the client certificate suitable for
+        the authenticate method to parse, or None if no certificate is present.
+        """
+        # Check if we have an SSL socket with a peer certificate
+        if hasattr(self.request, "getpeercert"):
+            try:
+                cert = self.request.getpeercert()
+                if cert:
+                    # Format as a string similar to what OpenSSL returns
+                    # subject=((('commonName', 'client-id'),),)
+                    subject_parts = []
+                    for component in cert.get("subject", []):
+                        for key, value in component:
+                            subject_parts.append(f"{key}={value}")
+                    subject_str = "/".join(subject_parts)
+
+                    issuer_parts = []
+                    for component in cert.get("issuer", []):
+                        for key, value in component:
+                            issuer_parts.append(f"{key}={value}")
+                    issuer_str = "/".join(issuer_parts)
+
+                    return f"subject={subject_str}; issuer={issuer_str}"
+            except Exception:
+                pass
+        return None
+
     def log_message(self, format: str, *args: object) -> None:
         LOGGER.debug("api %s - %s", self.address_string(), format % args)
+
+    def _check_rate_limit(self, principal: Principal) -> bool:
+        """Check rate limit for the principal. Returns True if allowed, False if limited."""
+        allowed, remaining, retry_after = self.server.api._rate_limiter.check_and_consume(principal)
+        if not allowed:
+            self._send_json(
+                HTTPStatus.TOO_MANY_REQUESTS,
+                {
+                    "error": "Rate limit exceeded",
+                    "retry_after_seconds": round(retry_after, 1),
+                },
+                headers={"Retry-After": str(int(retry_after) + 1)},
+            )
+            return False
+        return True
+
+    def _verify_request_signature(self, body: bytes) -> tuple[bool, str | None]:
+        """Verify request signature if signing is required.
+
+        Returns (is_valid, error_message).
+        """
+        api = self.server.api
+        if not api._require_request_signing or api._request_signer is None:
+            return True, None
+
+        # Only verify for remote (non-loopback) requests
+        if api.host in _LOOPBACK_HOSTS:
+            return True, None
+
+        # Convert headers to dict
+        headers = dict(self.headers)
+
+        # Get request details
+        method = self.command
+        parsed = urlsplit(self.path)
+        path = parsed.path
+        query = parsed.query
+
+        is_valid, error = api._request_signer.verify_request(
+            method=method,
+            path=path,
+            query=query,
+            headers=headers,
+            body=body,
+        )
+        return is_valid, error
+
+    def _read_body(self) -> bytes:
+        """Read request body with size limit. Caches result for reuse."""
+        if hasattr(self, "_cached_body"):
+            return self._cached_body
+
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0 or length > _MAX_REQUEST_BYTES:
+            self._cached_body = b""
+            return self._cached_body
+        self._cached_body = self.rfile.read(length)
+        return self._cached_body
+
+    def _get_auth_headers(self) -> dict[str, str]:
+        """Get headers for authentication, including client certificate if available."""
+        headers = dict(self.headers)
+        if self.server.api._mtls_config.enabled:
+            client_cert = self._get_client_cert_header()
+            if client_cert:
+                headers["X-Client-Cert"] = client_cert
+        return headers
 
     def do_OPTIONS(self) -> None:
         self.send_response(HTTPStatus.NO_CONTENT)
@@ -1395,12 +1981,16 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         path = urlsplit(self.path).path
         api = self.server.api
-        if not api.authorize(self.headers):
+        principal, error = api.authenticate(self._get_auth_headers())
+        if principal is None:
             self._send_json(
                 HTTPStatus.UNAUTHORIZED,
-                {"error": "Bearer authentication required for remote API access"},
+                {"error": error or "Authentication required for remote API access"},
             )
             return
+        if not self._check_rate_limit(principal):
+            return
+        self._principal = principal
         if path.startswith("/api/projects/"):
             project_id = path[len("/api/projects/"):]
             api._record_request("/api/projects/<id>")
@@ -1418,12 +2008,110 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
         api = self.server.api
-        principal = api.authenticate(self.headers)
+
+        # Read body (empty for GET but needed for signature verification)
+        body = self._read_body()
+
+        # Verify request signature if required
+        is_valid, error = self._verify_request_signature(body)
+        if not is_valid:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": f"Invalid request signature: {error}"})
+            return
+
+        # --- Public endpoints (no authentication required) ---
+        if path in ("/health", "/healthz"):
+            api._record_request("/health")
+            self._send_json(HTTPStatus.OK, {"status": "ok"})
+            return
+        # --- OIDC Authentication Endpoints (public) ---
+        if path == "/auth/oidc/authorize":
+            query = dict(
+                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
+            )
+            from urllib.parse import unquote
+            redirect_uri = unquote(query.get("redirect_uri", "")) or None
+            try:
+                result = api.oidc_authorize(redirect_uri=redirect_uri)
+                self._send_json(HTTPStatus.OK, result)
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        if path == "/auth/oidc/providers":
+            try:
+                result = api.oidc_providers()
+                self._send_json(HTTPStatus.OK, {"providers": result})
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        # --- WebAuthn/FIDO2 Authentication Endpoints (public) ---
+        if path == "/auth/webauthn/register/begin":
+            query = dict(
+                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
+            )
+            from urllib.parse import unquote
+            username = unquote(query.get("username", ""))
+            display_name = unquote(query.get("display_name", "")) or None
+            if not username:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
+            else:
+                try:
+                    result = api.webauthn_register_begin(username, display_name)
+                    self._send_json(HTTPStatus.OK, result)
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        if path == "/auth/webauthn/authenticate/begin":
+            query = dict(
+                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
+            )
+            from urllib.parse import unquote
+            username = unquote(query.get("username", ""))
+            if not username:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
+            else:
+                try:
+                    result = api.webauthn_authenticate_begin(username)
+                    self._send_json(HTTPStatus.OK, result)
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        if path == "/auth/webauthn/credentials":
+            query = dict(
+                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
+            )
+            from urllib.parse import unquote
+            username = unquote(query.get("username", ""))
+            if not username:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
+            else:
+                try:
+                    result = api.webauthn_credentials(username)
+                    self._send_json(HTTPStatus.OK, {"credentials": result})
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        if path == "/":
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "name": "ModelBridge local API",
+                    "status": "/api/status",
+                    "models": "/v1/models",
+                    "chat_completions": "/v1/chat/completions",
+                },
+            )
+            return
+
+        # --- Protected endpoints (authentication required) ---
+        auth_headers = self._get_auth_headers()
+        principal, error = api.authenticate(auth_headers)
         if principal is None:
             self._send_json(
                 HTTPStatus.UNAUTHORIZED,
-                {"error": "Bearer authentication required for remote API access"},
+                {"error": error or "Authentication required for remote API access"},
             )
+            return
+        if not self._check_rate_limit(principal):
             return
         self._principal = principal
         if path.startswith("/api/projects/"):
@@ -1546,6 +2234,80 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         elif path in ("/health", "/healthz"):
             api._record_request("/health")
             self._send_json(HTTPStatus.OK, {"status": "ok"})
+        # --- OIDC Authentication Endpoints (public) ---
+        elif path == "/auth/oidc/authorize":
+            query = dict(
+                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
+            )
+            from urllib.parse import unquote
+            redirect_uri = unquote(query.get("redirect_uri", "")) or None
+            try:
+                result = api.oidc_authorize(redirect_uri=redirect_uri)
+                self._send_json(HTTPStatus.OK, result)
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        elif path == "/auth/oidc/providers":
+            try:
+                result = api.oidc_providers()
+                self._send_json(HTTPStatus.OK, {"providers": result})
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        elif path == "/auth/oidc/jwks":
+            try:
+                result = api.oidc_jwks()
+                self._send_json(HTTPStatus.OK, result)
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        elif path == "/auth/oidc/.well-known/openid-configuration":
+            try:
+                result = api.oidc_well_known()
+                self._send_json(HTTPStatus.OK, result)
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        # --- WebAuthn/FIDO2 Authentication Endpoints (public) ---
+        elif path == "/auth/webauthn/register/begin":
+            query = dict(
+                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
+            )
+            from urllib.parse import unquote
+            username = unquote(query.get("username", ""))
+            display_name = unquote(query.get("display_name", "")) or None
+            if not username:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
+            else:
+                try:
+                    result = api.webauthn_register_begin(username, display_name)
+                    self._send_json(HTTPStatus.OK, result)
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        elif path == "/auth/webauthn/authenticate/begin":
+            query = dict(
+                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
+            )
+            from urllib.parse import unquote
+            username = unquote(query.get("username", ""))
+            if not username:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
+            else:
+                try:
+                    result = api.webauthn_authenticate_begin(username)
+                    self._send_json(HTTPStatus.OK, result)
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        elif path == "/auth/webauthn/credentials":
+            query = dict(
+                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
+            )
+            from urllib.parse import unquote
+            username = unquote(query.get("username", ""))
+            if not username:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
+            else:
+                try:
+                    result = api.webauthn_credentials(username)
+                    self._send_json(HTTPStatus.OK, {"credentials": result})
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         elif path == "/":
             self._send_json(
                 HTTPStatus.OK,
@@ -1562,12 +2324,95 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
         api = self.server.api
-        principal = api.authenticate(self.headers)
+
+        # Read body for signature verification and request processing
+        body = self._read_body()
+
+        # Verify request signature if required
+        is_valid, error = self._verify_request_signature(body)
+        if not is_valid:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": f"Invalid request signature: {error}"})
+            return
+
+        # --- OIDC Authentication Endpoints (public) ---
+        if path == "/auth/oidc/callback":
+            try:
+                payload = json.loads(self._cached_body)
+                code = payload.get("code")
+                state = payload.get("state")
+                if not code or not state:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "code and state required"})
+                    return
+                result = api.oidc_callback(code=code, state=state)
+                self._send_json(HTTPStatus.OK, result)
+            except (json.JSONDecodeError, ValueError, OIDCError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        # --- WebAuthn/FIDO2 Authentication Endpoints (public) ---
+        if path == "/auth/webauthn/register/complete":
+            try:
+                payload = json.loads(self._cached_body)
+                username = payload.get("username")
+                credential = payload.get("credential")
+                state = payload.get("state")
+                if not username or not credential or not state:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username, credential, and state required"})
+                    return
+                result = api.webauthn_register_complete(username, credential, state)
+                self._send_json(HTTPStatus.OK, result)
+            except (json.JSONDecodeError, ValueError, WebAuthnError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        if path == "/auth/webauthn/authenticate/complete":
+            try:
+                payload = json.loads(self._cached_body)
+                username = payload.get("username")
+                credential = payload.get("credential")
+                state = payload.get("state")
+                if not username or not credential or not state:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username, credential, and state required"})
+                    return
+                result = api.webauthn_authenticate_complete(username, credential, state)
+                self._send_json(HTTPStatus.OK, result)
+            except (json.JSONDecodeError, ValueError, WebAuthnError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        if path == "/auth/webauthn/credentials/delete":
+            try:
+                payload = json.loads(self._cached_body)
+                username = payload.get("username")
+                credential_id = payload.get("credential_id")
+                if not username or not credential_id:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username and credential_id required"})
+                    return
+                result = api.webauthn_delete_credential(username, credential_id)
+                self._send_json(HTTPStatus.OK, result)
+            except (json.JSONDecodeError, ValueError, WebAuthnError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        if path == "/auth/oidc/token":
+            try:
+                payload = json.loads(self._cached_body)
+                code = payload.get("code")
+                state = payload.get("state")
+                if not code or not state:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "code and state required"})
+                    return
+                result = api.oidc_token(code=code, state=state)
+                self._send_json(HTTPStatus.OK, result)
+            except (json.JSONDecodeError, ValueError, OIDCError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+
+        auth_headers = self._get_auth_headers()
+        principal, error = api.authenticate(auth_headers)
         if principal is None:
             self._send_json(
                 HTTPStatus.UNAUTHORIZED,
-                {"error": "Bearer authentication required for remote API access"},
+                {"error": error or "Authentication required for remote API access"},
             )
+            return
+        if not self._check_rate_limit(principal):
             return
         self._principal = principal
         if path == "/api/add-key":
@@ -1597,7 +2442,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
             try:
-                payload = json.loads(self.rfile.read(length))
+                payload = json.loads(self._cached_body)
             except (json.JSONDecodeError, ValueError):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
                 return
@@ -1629,7 +2474,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
             try:
-                json.loads(self.rfile.read(length))
+                json.loads(self._cached_body)
             except (json.JSONDecodeError, ValueError):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
                 return
@@ -1673,7 +2518,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
             try:
-                payload = json.loads(self.rfile.read(length))
+                payload = json.loads(self._cached_body)
             except (json.JSONDecodeError, ValueError):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
                 return
@@ -1697,7 +2542,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             )
             return
         try:
-            payload = json.loads(self.rfile.read(length))
+            payload = json.loads(self._cached_body)
             switch_request = (
                 SwitchRequest.model_validate(payload) if path == "/api/switch/approve" else None
             )
@@ -1813,25 +2658,37 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.OK, chat_response.model_dump(mode="json"))
 
     def _send_cors_headers(self) -> None:
-        """Allow the dashboard origin (same host, different port) only."""
+        """Allow same-origin requests for loopback; for remote, require explicit allowed origins."""
+        api = self.server.api
         origin = self.headers.get("Origin")
         if not origin:
             return
         parsed = urlsplit(origin)
         host_header = self.headers.get("Host", "")
         request_host = host_header.rsplit(":", 1)[0].strip("[]")
-        if parsed.scheme in ("http", "https") and parsed.hostname == request_host:
-            self.send_header("Access-Control-Allow-Origin", origin)
-            self.send_header("Vary", "Origin")
-            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 
-    def _send_json(self, status: HTTPStatus, payload: Any) -> None:
+        # Loopback: allow same-host origins (dashboard on different port)
+        if api.host in _LOOPBACK_HOSTS or api.host == "0.0.0.0":
+            if parsed.scheme in ("http", "https") and parsed.hostname == request_host:
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
+                self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            return
+
+        # Remote (non-loopback): require explicit allowed origins
+        # For now, deny all unless a future --allowed-origins flag is added
+        # This is a security hardening measure
+
+    def _send_json(self, status: HTTPStatus, payload: Any, *, headers: dict[str, str] | None = None) -> None:
         body = json.dumps(payload, default=str).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if headers:
+            for k, v in headers.items():
+                self.send_header(k, v)
         self._send_cors_headers()
         self.end_headers()
         self.wfile.write(body)

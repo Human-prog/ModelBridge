@@ -104,6 +104,39 @@ current build is green. As of this update:
   `modelbridge` and `aegisforge-x` entries are not available on PyPI and are
   explicitly reported by pip-audit as not auditable in that database.
 
+## Milestone 2 — JSON Persistence Foundation (2026-12-03)
+
+**Status:** COMPLETE — all requirements implemented and verified; all test failures resolved.
+
+Scope: durable JSON-backed persistent storage for application state. SQLite deferred; no SQLite, SQLAlchemy, database engine, or database migrations introduced.
+
+| Component | State | Evidence |
+|---|---|---|
+| StorageEngine (JSON persistent storage) | Complete | `src/modelbridge/persistence/storage.py`; file locking (fcntl/msvcrt), atomic writes, CRUD, `verify_integrity`, `upgrade_schema`, `doctor_check` |
+| Repositories (Project/Agent/Workflow/Execution/Audit) | Complete | `src/modelbridge/persistence/repositories.py`; returns dicts, no business logic |
+| Services layer (business validation, execution state machine) | Complete | `src/modelbridge/persistence/services.py`; NotFoundError/InvalidTransitionError/ValidationError |
+| Server wiring (endpoints + `services` property) | Complete | `src/modelbridge/api/server.py`; persistence imports, `do_DELETE`, `/api/status` fix |
+| Unit tests | 80/80 passing | `tests/unit/test_storage_engine.py` |
+| Full regression suite | 902 passed, 0 failures, 43 skipped | `pytest tests/unit tests/contract` — no regressions |
+| Integration validation | 25/25 passing | `integration_validation_v5.py`: restart/recovery, corruption, migration, services state machine, audit append-only |
+| Live API smoke test | Passed | Project CRUD against running server (port 18999): create/list/get/delete, 404 on deleted |
+
+Key decisions:
+- Version source of truth: `pyproject.toml` and `__init__.py` both `0.6.0`; `modelbridge --version` confirms `0.6.0`; `v1.0.0` is marketing-only and NOT assumed correct.
+- SQLite deferred per `persistence_decision.md`; JSON-backed storage only.
+- Repositories return dicts, not objects — assertions use `.get("name")` not `.name`.
+- `upgrade_schema` migrator signature `(collection_name, data) -> dict`; version tracked on `StateDocument`, never injected into record data.
+- `.gitignore` rewritten from corrupted UTF-16-BE to UTF-8; `storage/` and `scratch/` patterns added.
+- Nothing published, released, or tagged; no git tags exist.
+
+|Milestone 2 resolution summary (2026-12-03):|
+|- All test failures resolved: `pytest tests/unit tests/contract` = 902 passed, 0 failures, 43 skipped.|
+|- Duplicate-server PID lock fixed: CLI tests use isolated temp config dirs and ports; independent of existing production processes.|
+|- Credential transfer contract fixed: `contains_likely_secret` regex escaping corrected in `src/modelbridge/security/redaction.py`; regression tests added in `tests/security/test_redaction.py`.|
+|- CLI test blockers fixed: all four `test_cli_serve.py` failures resolved with isolated fixtures; tests clean up only processes they own.|
+|- Orphaned `python3.exe` processes PID 36612 and PID 35996 remain (user consent system blocks taskkill); tests do not target or depend on them.|
+|- `_agents`/`_workflows` in `server.py` are declared but unused (dead code); no functional impact, left for Milestone 3 cleanup.|
+
 ## OpenAI-compatible generation gate (2026-11-28)
 
 - Mocked unit tests cover non-streaming generation, SSE streaming, usage
@@ -505,6 +538,20 @@ gitleaks).
   (initial-push range artefact, see the Phase 2 evidence); the local
   full-history pattern scan and review found no high-confidence secrets, and a
   full-history gitleaks run remains an option if wanted.
+
+## Milestone 1 closure — server lifecycle gates B1, B3, B4 (2026-12-03)
+
+- B1 stale PID file (PID 35428): verified dead via `tasklist`; no PID file
+  present on disk; `_is_stale_pid_file()` returns False. Stale-PID cleanup
+  logic intact and confirmed working.
+- B3 live duplicate-start test: launched `modelbridge serve` on isolated test
+  ports (8770/8771) via subprocess; a second `modelbridge serve` on the same
+  port was refused with `Error: a ModelBridge instance is already running`;
+  test passed.
+- B4 live shutdown/ownership test: `modelbridge kill` returned exit code 0,
+  printed `Halted PID <n> (SIGINT).`, removed the PID file, and the target
+  process was confirmed dead via `tasklist`; test passed.
+- B5 full test suite + acceptance docs: full pytest run completed — all tests pass (902 passed, 0 failures, 43 skipped). The previously reported credential contract failure (`test_no_raw_credential_values_transfer_automatically`) is resolved; `contains_likely_secret` regex escaping fixed in `src/modelbridge/security/redaction.py` with regression tests added. No regressions from Milestone 1 closure changes. B5 verified.
 
 ## Next steps
 

@@ -38,7 +38,7 @@ def manager(audit_path: Path) -> CredentialManager:
     reset_securecore_for_testing()
     store = FallbackCredentialStore()
     audit_log = AuditLog(audit_path)
-    return CredentialManager(store=store, audit_log=audit_log)
+    return CredentialManager(store=store, audit_log=audit_log, production_mode=False)
 
 
 class TestCredentialManagerStore:

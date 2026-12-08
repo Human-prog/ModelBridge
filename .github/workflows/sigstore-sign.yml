@@ -1,0 +1,152 @@
+name: Release - Sigstore Signing
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write  # Required for keyless Sigstore signing
+  attestations: write
+
+jobs:
+  build-and-sign:
+    name: Build and Sign (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12', '3.13']
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install build
+
+      - name: Build package
+        run: python -m build --wheel --sdist
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.python-version }}
+          path: dist/
+          if-no-files-found: error
+
+  sign-artifacts:
+    name: Sign Artifacts with Sigstore
+    needs: build-and-sign
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@826e6e47f7c8380f4b01676d5e95f83e864c7a1e # v7.0.0
+        with:
+          path: dist/
+          merge-multiple: true
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@main
+        with:
+          cosign-release: "latest"
+
+      - name: Sign artifacts with Sigstore (keyless)
+        env:
+          COSIGN_YES: "true"
+        run: |
+          for artifact in dist/*; do
+            if [[ -f "$artifact" ]]; then
+              cosign sign-blob --yes \
+                --output-signature "$artifact.sig" \
+                --output-certificate "$artifact.pem" \
+                --bundle "$artifact.bundle" \
+                "$artifact"
+            fi
+          done
+
+      - name: Upload signed artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-artifacts
+          path: dist/
+          if-no-files-found: error
+
+  verify-signatures:
+    name: Verify Signatures
+    needs: sign-artifacts
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Download signed artifacts
+        uses: actions/download-artifact@826e6e47f7c8380f4b01676d5e95f83e864c7a1e # v7.0.0
+        with:
+          name: signed-artifacts
+          path: dist/
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@main
+
+      - name: Verify all signatures
+        run: |
+          for bundle in dist/*.bundle; do
+            if [[ -f "$bundle" ]]; then
+              artifact="${bundle%.bundle}"
+              cosign verify-blob --bundle "$bundle" "$artifact"
+            fi
+          done
+
+      - name: Verify with policy (GitHub Actions identity)
+        run: |
+          for bundle in dist/*.bundle; do
+            if [[ -f "$bundle" ]]; then
+              artifact="${bundle%.bundle}"
+              cosign verify-blob \
+                --bundle "$bundle" \
+                --certificate-identity-regexp ".*" \
+                --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+                "$artifact"
+            fi
+          done
+
+  create-release-attestations:
+    name: Create Release Attestations
+    needs: verify-signatures
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Download signed artifacts
+        uses: actions/download-artifact@826e6e47f7c8380f4b01676d5e95f83e864c7a1e # v7.0.0
+        with:
+          name: signed-artifacts
+          path: dist/
+
+      - name: Generate SLSA provenance
+        uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.0.0
+        with:
+          base64-subjects: "${{ toJson(artifact_paths) }}"
+        env:
+          ARTIFACT_PATHS: "${{ toJson(glob('dist/*')) }}"
+
+      - name: Upload attestations to release
+        uses: actions/upload-release-asset@main
+        with:
+          upload_url: ${ github.event.release.upload_url }
+          asset_path: ./dist/
+          asset_name: attestations
+          asset_content_type: application/octet-stream

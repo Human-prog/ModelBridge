@@ -40,6 +40,7 @@ class OperationType(StrEnum):
     CONFIGURATION_VALIDATE = "configuration_validate"
     CONNECTION_VERIFY = "connection_verify"
     CONFIGURATION_ROLLBACK = "configuration_rollback"
+    CAPABILITY_EXECUTE = "capability_execute"
 
 
 class OperationPhase(StrEnum):

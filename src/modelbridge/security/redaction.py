@@ -24,7 +24,7 @@ _SENSITIVE_QUERY_KEYS = frozenset(
 )
 
 _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    # "Authorization: Bearer <token>" and standalone bearer tokens.
+    # "Authorization: Bearer ***" and standalone bearer tokens.
     (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}"), f"Bearer {REDACTED}"),
     # Credential shapes that are unambiguous enough to redact on sight.
     (re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b"), f"sk-{REDACTED}"),
@@ -37,7 +37,7 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (
         re.compile(
             r"(?i)\b(api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password|passwd)"
-            r"\s*[:=]\s*['\"]?([^\s'\",;]{6,})"
+            r"\s*['\"]?\s*[:=]\s*['\"]?([^\s'\",;]{3,})"
         ),
         rf"\1={REDACTED}",
     ),

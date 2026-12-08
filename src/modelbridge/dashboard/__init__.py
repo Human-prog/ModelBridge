@@ -217,10 +217,11 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     --card-hover: #1d2b3f;
     --border: #253449;
     --border-hover: #3a4a5d;
+    --surface-hover: #162237;
     --text: #F1F5F9;
     --text-muted: #94A3B8;
-    --accent: #60A5FA;
-    --accent-hover: #93C5FD;
+    --accent: #0E7C4B;
+    --accent-hover: #10B981;
     --success: #34D399;
     --warning: #FBBF24;
     --danger: #F87171;
@@ -229,25 +230,25 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
-         background: radial-gradient(circle at 76% -10%, rgba(44,126,176,.13), transparent 34%),
-                     radial-gradient(circle at 10% 20%, rgba(38,74,122,.08), transparent 28%), var(--bg);
+         background: radial-gradient(circle at 76% -10%, rgba(14,124,75,.10), transparent 34%),
+                     radial-gradient(circle at 10% 20%, rgba(14,124,75,.06), transparent 28%), var(--bg);
          color: var(--text); line-height: 1.5; }
   body { min-height: 100vh; }
-  header { max-width:none; margin-left:220px; padding:14px 28px 16px; border-bottom:1px solid #172536; background:#080d15; }
+  header { max-width:none; margin-left:220px; padding:14px 28px 16px; border-bottom:1px solid var(--border); background:var(--surface); }
   .brand-row { display:flex; align-items:center; justify-content:space-between; gap:20px; }
   .brand-mark { display:inline-flex; align-items:center; gap:10px; color:var(--text); font-weight:750; letter-spacing:-.02em; }
-  .brand-dot { width:10px; height:10px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 5px rgba(105,167,255,.13); }
+  .brand-dot { width:10px; height:10px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 5px rgba(14,124,75,.13); }
   header h1 { font-size: 23px; font-weight: 750; letter-spacing: -0.03em; margin-top:13px; }
   header p { color: var(--text-muted); font-size: 12px; margin-top: 3px; max-width: 62ch; }
   .top-actions { display:flex; align-items:center; gap:10px; }
-  .command-bar { margin-top:14px; width:min(440px,100%); display:flex; align-items:center; gap:9px; background:#0d1724; border:1px solid #21334a; border-radius:7px; padding:9px 12px; color:#8496ac; font-size:12px; }
+  .command-bar { margin-top:14px; width:min(440px,100%); display:flex; align-items:center; gap:9px; background:var(--surface); border:1px solid var(--border); border-radius:7px; padding:9px 12px; color:var(--text-muted); font-size:12px; }
   button.command-bar { margin-top:0; text-align:left; cursor:text; }
-  .command-bar kbd { margin-left:auto; color:#7d8da1; background:#111e2d; border:1px solid #2a3b50; border-radius:4px; padding:2px 6px; font-size:10px; }
-  .top-nav { position:fixed; z-index:3; inset:0 auto 0 0; width:220px; padding:18px 12px 74px; display:flex; flex-direction:column; gap:2px; overflow:auto; background:#0b111b; border-right:1px solid #172536; }
+  .command-bar kbd { margin-left:auto; color:var(--text-muted); background:var(--card); border:1px solid var(--border); border-radius:4px; padding:2px 6px; font-size:10px; }
+  .top-nav { position:fixed; z-index:3; inset:0 auto 0 0; width:220px; padding:18px 12px 74px; display:flex; flex-direction:column; gap:2px; overflow:auto; background:var(--surface); border-right:1px solid var(--border); }
   .top-nav::before { content:'MODELBRIDGE'; color:#eef6ff; font-size:14px; font-weight:800; letter-spacing:-.03em; padding:4px 11px 24px; }
   .top-nav::after { content:'Local workspace  ·  v0.6'; position:absolute; bottom:18px; left:14px; color:#71839b; font-size:10px; }
   .top-nav a { color:#8191a8; text-decoration:none; font-size:12px; font-weight:650; padding:9px 11px; border-radius:6px; white-space:nowrap; }
-  .top-nav a:hover, .top-nav a:focus-visible { color:#eaf4ff; background:#132338; outline:none; }
+  .top-nav a:hover, .top-nav a:focus-visible { color:var(--text); background:var(--surface-hover); outline:none; }
   .status-indicator { display: inline-block; width: 8px; height: 8px;
                       border-radius: 50%; margin-right: 8px; vertical-align: middle; flex-shrink: 0; }
   .status-ok { background: var(--success); box-shadow: 0 0 0 4px rgba(74, 222, 128, 0.2); }
@@ -260,8 +261,8 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
                     padding: 2px 8px; border-radius: 10px; }
   .container { max-width: none; margin-left:220px; padding: 26px 28px 56px; }
   .overview { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-bottom:24px; }
-  .metric { position:relative; overflow:hidden; background:linear-gradient(145deg,#0d1926,#0a121d); border:1px solid #203248; border-radius:10px; padding:22px 18px; min-height:112px; transition:transform .22s cubic-bezier(.16,1,.3,1), border-color .22s, box-shadow .22s; }
-  .metric::after { content:''; position:absolute; width:120px; height:120px; right:-45px; top:-55px; border-radius:50%; border:1px solid rgba(114,169,200,.12); box-shadow:0 0 0 16px rgba(114,169,200,.025), 0 0 0 32px rgba(114,169,200,.018); pointer-events:none; }
+  .metric { position:relative; overflow:hidden; background:var(--card); border:1px solid var(--border); border-radius:10px; padding:22px 18px; min-height:112px; transition:transform .22s cubic-bezier(.16,1,.3,1), border-color .22s, box-shadow .22s; }
+  .metric::after { content:''; position:absolute; width:120px; height:120px; right:-45px; top:-55px; border-radius:50%; border:1px solid rgba(14,124,75,.10); box-shadow:0 0 0 16px rgba(14,124,75,.025), 0 0 0 32px rgba(14,124,75,.018); pointer-events:none; }
   .metric:hover { transform:translateY(-2px); border-color:#36536d; box-shadow:0 14px 30px -18px rgba(0,0,0,.8); }
   .metric-label { color:var(--text-muted); font-size:11px; text-transform:uppercase; letter-spacing:.08em; font-weight:700; }
   .metric-value { margin-top:8px; font-size:30px; font-weight:760; letter-spacing:-.04em; }
@@ -269,7 +270,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 14px; margin-bottom: 18px; }
   .grid > .card { grid-column: span 4; }
   .grid > .card:nth-child(6), .grid > .card:nth-child(7), .grid > .card:nth-child(8) { grid-column: span 6; }
-  .card { background: linear-gradient(145deg, rgba(16,28,42,.96), rgba(10,19,30,.96)); border: 1px solid var(--border); border-radius: 12px;
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
           padding: 18px; transition: border-color 0.2s, box-shadow 0.2s, transform .2s cubic-bezier(.16,1,.3,1); }
   .card:hover { border-color: var(--border-hover); box-shadow: 0 16px 34px -20px rgba(0,0,0,.8); transform:translateY(-1px); }
   .card h2 { font-size: 15px; font-weight: 720; margin-bottom: 9px; color: var(--text); letter-spacing: -0.02em; }
@@ -309,8 +310,8 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
                   appearance: none; transition: border-color 0.16s, background 0.16s, box-shadow 0.16s, transform 0.16s; }
   select { background-image: linear-gradient(45deg, transparent 50%, #9aa7b4 50%), linear-gradient(135deg, #9aa7b4 50%, transparent 50%);
            background-position: calc(100% - 17px) 52%, calc(100% - 12px) 52%; background-size: 5px 5px, 5px 5px; background-repeat:no-repeat; }
-  select:hover, input:hover { border-color: var(--border-hover); background-color: #1b2733; }
-  select:focus, input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px rgba(114, 169, 200, 0.13); background-color: #1b2733; }
+  select:hover, input:hover { border-color: var(--border-hover); background-color: var(--muted-bg); }
+  select:focus, input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px rgba(14, 124, 75, 0.13); background-color: var(--muted-bg); }
   select option { background: var(--card); color: var(--text); }
   select[multiple], select[size] { height: auto; }
   .result-panel { background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px;
@@ -345,8 +346,8 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   .top-nav a { display:flex; align-items:center; gap:8px; }
   .top-nav .nav-group a[href="#overview"]::before, .top-nav .nav-group a[href="#models"]::before, .top-nav .nav-group a[href="#providers"]::before, .top-nav .nav-group a[href="#platforms"]::before { content:'◼'; color:#60738b; font-size:8px; }
   .top-nav::before, .top-nav::after { display:none; content:none; }
-  .top-nav a[href="#overview"]:target, .top-nav a.active { background:#10253a; color:#edf7ff; box-shadow:inset 2px 0 var(--accent); }
-  .workspace-footer { position:absolute; bottom:0; left:0; right:0; display:flex; align-items:center; gap:9px; padding:15px 14px; border-top:1px solid #172536; color:#d6e2f0; font-size:11px; }
+  .top-nav a[href="#overview"]:target, .top-nav a.active { background:var(--surface-hover); color:var(--text); box-shadow:inset 2px 0 var(--accent); }
+  .workspace-footer { position:absolute; bottom:0; left:0; right:0; display:flex; align-items:center; gap:9px; padding:15px 14px; border-top:1px solid var(--border); color:var(--text-muted); font-size:11px; }
   .workspace-footer small { display:block; color:#6d7e94; font-size:10px; margin-top:3px; }
   .workspace-avatar, .top-avatar { display:grid; place-items:center; flex:none; width:27px; height:27px; border-radius:7px; color:#8edcff; background:#103247; font-size:9px; font-weight:800; }
   .topbar { position:relative; z-index:2; }
@@ -407,11 +408,12 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   .overlay { position:fixed; inset:0; z-index:50; display:grid; place-items:start center; padding-top:12vh; background:rgba(2,6,12,.72); backdrop-filter:blur(4px); }.overlay[hidden] { display:none; }.palette { width:min(600px,calc(100vw - 32px)); overflow:hidden; background:#101a27; border:1px solid #2a4058; border-radius:12px; box-shadow:0 22px 70px rgba(0,0,0,.55); }.palette input { border:0; border-bottom:1px solid #24384d; border-radius:0; background:#0e1723; padding:15px 17px; font-size:14px; }.palette-list { max-height:380px; overflow:auto; padding:7px; }.palette-item { width:100%; display:flex; align-items:center; justify-content:space-between; gap:14px; border:0; border-radius:7px; background:transparent; color:#dce9f7; text-align:left; padding:11px 12px; cursor:pointer; }.palette-item:hover,.palette-item:focus { background:#17304a; outline:none; }.palette-item small { color:#7f91a8; }.notification-center { position:absolute; right:55px; top:38px; width:280px; display:none; padding:14px; background:#101a27; border:1px solid #2a4058; border-radius:10px; box-shadow:0 20px 50px rgba(0,0,0,.5); }.notification-center.open { display:block; }.notification-center h3 { font-size:12px; margin-bottom:10px; }.notification-row { padding:9px 0; border-top:1px solid #1d2c3d; color:#b4c4d6; font-size:11px; }.notification-row small { display:block; color:#6e829a; margin-top:3px; }
   code { color:#b8d2ff; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11px; }
   :focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
-  ::selection { background:rgba(105,167,255,.28); color:var(--text); }
+  ::selection { background:rgba(14,124,75,.28); color:var(--text); }
   body[data-density="compact"] .card { padding:14px; } body[data-density="compact"] .metric { padding:17px 15px; min-height:96px; }
   body[data-theme="ink"] { --bg:#080b11; --surface:#0d141d; --card:#111923; --border:#273646; }
   body[data-theme="midnight"] { --bg:#07111b; --surface:#0b1724; --card:#0e1c2a; --border:#223b51; }
-  .toast { position:fixed; right:22px; bottom:22px; z-index:80; max-width:320px; padding:11px 14px; border:1px solid #35546b; border-radius:10px; background:#102233; color:#dcecf6; box-shadow:0 18px 42px rgba(0,0,0,.45); animation:toast-in .25s cubic-bezier(.16,1,.3,1); font-size:12px; }
+  body[data-theme="light"] { --bg:#F8FAFC; --surface:#FFFFFF; --surface-hover:#F1F5F9; --card:#FFFFFF; --border:#E2E8F0; --border-hover:#CBD5E1; --text:#0F172A; --text-muted:#64748B; --accent:#0E7C4B; --accent-hover:#059669; --success:#10B981; --warning:#FBBF24; --danger:#F87171; --muted-bg:#F1F5F9; --code-bg:#0F172A; }
+  .toast { position:fixed; right:22px; bottom:22px; z-index:80; max-width:320px; padding:11px 14px; border:1px solid var(--border); border-radius:10px; background:var(--surface); color:var(--text); box-shadow:0 18px 42px rgba(0,0,0,.45); animation:toast-in .25s cubic-bezier(.16,1,.3,1); font-size:12px; }
   @keyframes toast-in { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:.001ms !important; animation-iteration-count:1 !important; scroll-behavior:auto !important; transition-duration:.001ms !important; } .card:hover,.metric:hover { transform:none; } }
   @media (max-width: 900px) { .overview { grid-template-columns:repeat(2,1fr); } .dashboard-grid,.lower-grid { grid-template-columns:1fr; } .security-grid { grid-template-columns:repeat(2,1fr); } .grid > .card, .grid > .card:nth-child(6), .grid > .card:nth-child(7), .grid > .card:nth-child(8) { grid-column:span 6; } }
@@ -482,7 +484,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   <section id="route-connections" class="route-view" hidden><div class="section-heading"><div><h2>Connections</h2><p>Preview a safe configuration change before anything is written.</p></div></div><div class="card action-card"><h2>Switch preview / approve</h2><p class="muted">Preview uses the existing transaction engine. Nothing is written until approval.</p><div class="field-row"><label class="switch-field">Provider<select id="switch-provider"><option value="">Select provider</option></select></label><label class="switch-field">Model<select id="switch-model"><option value="">Select model</option></select></label><label class="switch-field">Platform<select id="switch-platform"><option value="">Select platform</option></select></label></div><div class="action-row"><button class="btn" onclick="previewSwitch()">Preview change</button><button class="btn btn-secondary" id="switch-approve" onclick="approveSwitch()" disabled>Approve change</button><button class="btn btn-secondary" onclick="loadSwitchCard()">Reload</button></div><div id="switch-result"></div></div><div class="card"><h2>Runtime</h2><div id="resources-content"><p class="muted">Loading runtime information...</p></div></div></section>
 
   <section id="route-activity" class="route-view" hidden><div class="section-heading"><div><h2>Activity</h2><p>Operational metadata without prompts or completions.</p></div></div><div class="dashboard-grid"><div class="card"><h2>Audit events</h2><div id="activity-audit"><p class="muted">Loading audit events...</p></div></div><div class="card"><h2>Local API</h2><div id="api-content"><p class="muted">Loading API information...</p></div></div></div></section>
-  <section id="route-health" class="route-view" hidden><div class="dashboard-grid"><div class="card"><h2>System health</h2><p class="muted">Live status from the local API process.</p><div id="health-status"><p class="muted">Loading status...</p></div></div><div class="card"><h2>Runtime diagnostics</h2><p class="muted">Content-free runtime and registry state.</p><div id="health-runtime"><p class="muted">Loading diagnostics...</p></div></div></div></section>
+  <section id="route-system-health" class="route-view" hidden><div class="dashboard-grid"><div class="card"><h2>System health</h2><p class="muted">Live status from the local API process.</p><div id="health-status"><p class="muted">Loading status...</p></div></div><div class="card"><h2>Runtime diagnostics</h2><p class="muted">Content-free runtime and registry state.</p><div id="health-runtime"><p class="muted">Loading diagnostics...</p></div></div></div></section>
   <section id="route-analytics" class="route-view" hidden><div class="section-heading"><div><h2>Analytics</h2><p>Usage and planning estimates from the local observability layer.</p></div></div><div class="card table-card"><div id="analytics-content"><p class="muted">Loading metrics...</p></div></div><div class="card table-card"><h2>Estimated cost</h2><div id="cost-content"><p class="muted">Loading cost breakdown...</p></div></div></section>
   <section id="route-settings" class="route-view" hidden>
     <div class="section-heading"><div><h2>Settings</h2><p>Personalize your local workspace and manage API access.</p></div></div>
@@ -493,11 +495,11 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     </nav>
     <div id="settings-general" class="settings-panel">
       <div class="dashboard-grid">
-        <div class="card"><h2>Workspace</h2><p class="muted">Local-first workspace preferences.</p><label class="switch-field" style="margin-top:14px">Theme<select id="theme-setting"><option>Dark — Ink</option><option>Dark — Midnight</option></select></label><label class="switch-field" style="margin-top:12px">Density<select id="density-setting"><option>Comfortable</option><option>Compact</option></select></label></div>
+        <div class="card"><h2>Workspace</h2><p class="muted">Local-first workspace preferences.</p><label class="switch-field" style="margin-top:14px">Theme<select id="theme-setting"><option>Dark — Ink</option><option>Dark — Midnight</option><option>Light</option></select></label><label class="switch-field" style="margin-top:12px">Density<select id="density-setting"><option>Comfortable</option><option>Compact</option></select></label></div>
         <div class="card"><h2>Refresh</h2><p class="muted">Choose how often live status is checked.</p><label class="switch-field" style="margin-top:14px">Auto-refresh<select id="refresh-setting"><option>Every 30 seconds</option><option>Every 60 seconds</option><option>Never</option></select></label></div>
       </div>
     </div>
-    <div id="settings-api-panel" class="settings-panel" hidden><div class="dashboard-grid"><div class="card"><h2>API access</h2><form class="api-auth-form" onsubmit="connectApi(event)"><label for="api-token-input">API bearer token</label><input id="api-token-input" class="api-token-input" type="password" autocomplete="off" spellcheck="false"><div class="action-row"><button class="btn" type="submit">Connect</button><button class="btn btn-secondary" type="button" onclick="clearApiToken()">Clear token</button></div><p id="api-auth-status" class="muted" aria-live="polite">Enter a token only when the API requires bearer authentication. It stays in this page's memory and clears when the page reloads.</p></form><div id="settings-api-info"><p class="muted">Loading API information...</p></div></div><div class="card"><h2>Connection posture</h2><div id="settings-posture"><p class="muted">Loading posture...</p></div></div></div></div>
+    <div id="settings-api-panel" class="settings-panel" hidden><div class="dashboard-grid"><div class="card"><h2>API access</h2><form class="api-auth-form" onsubmit="connectApi(event)"><label for="api-token-input">API bearer token</label><input id="api-token-input" class="api-token-input" type="password" autocomplete="off" spellcheck="false"><label for="api-totp-input" style="margin-top:12px">TOTP code (2FA)</label><input id="api-totp-input" class="api-token-input" type="text" autocomplete="one-time-code" spellcheck="false" placeholder="6-digit code from authenticator app" maxlength="6"><div class="action-row"><button class="btn" type="submit">Connect</button><button class="btn btn-secondary" type="button" onclick="clearApiToken()">Clear token</button></div><p id="api-auth-status" class="muted" aria-live="polite">Enter a token only when the API requires bearer authentication. It stays in this page's memory and clears when the page reloads.</p></form><div id="settings-api-info"><p class="muted">Loading API information...</p></div></div><div class="card"><h2>Connection posture</h2><div id="settings-posture"><p class="muted">Loading posture...</p></div></div></div></div>
     <div id="settings-credentials" class="settings-panel" hidden><div class="dashboard-grid"><div class="card"><h2>Credential management</h2><p class="muted">Provider credentials are not accepted or displayed in this dashboard. Store them in the OS-native vault with <code>modelbridge credential store</code>, then reference them from a connection profile.</p></div><div class="card"><h2>Security</h2><p class="muted">The dashboard has no separate authentication and is intentionally loopback-only. The API bearer token authenticates API requests only; it does not enable remote dashboard access.</p></div></div></div>
   </section>
   <section id="route-agents" class="route-view" hidden><div class="section-heading"><div><h2>Agents</h2><p>Registered AI agents and their capabilities.</p></div><button class="btn" onclick="loadAgents()">Refresh</button></div><div class="card table-card"><div id="agents-content"><p class="muted">Loading agents...</p></div></div></section>
@@ -512,13 +514,19 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   <section id="route-transformations" class="route-view" hidden><div class="section-heading"><div><h2>Transformation History</h2><p>Context transformation records.</p></div><button class="btn" onclick="loadTransformations()">Refresh</button></div><div class="card table-card"><div id="transformations-content"><p class="muted">Loading transformations...</p></div></div></section>
 
   <section id="route-security" class="route-view" hidden><div class="security-grid"><div class="security-card"><span class="security-icon">◉</span><div><h2>Network</h2><p>Exposure and network configuration</p></div><strong id="security-network">Checking</strong></div><div class="security-card"><span class="security-icon">◆</span><div><h2>Credentials</h2><p>Provider credential state</p></div><strong id="security-credentials">Checking</strong></div><div class="security-card"><span class="security-icon">◌</span><div><h2>Permissions</h2><p>Authorization boundary</p></div><strong id="security-permissions">Review</strong></div><div class="security-card"><span class="security-icon">≡</span><div><h2>Audit logs</h2><p>Content-free security events</p></div><strong id="security-audit">Checking</strong></div></div><div class="card security-detail"><div class="card-heading"><div><h2>Security center</h2><p>Verified posture from the existing local API and diagnostics.</p></div><span class="data-chip">NO SECRETS EXPOSED</span></div><div id="security-content"><p class="muted">Loading diagnostics...</p></div></div></section>
+  <section id="route-capabilities" class="route-view" hidden><div class="section-heading"><div><h2>Agent Capabilities</h2><p>Capabilities exposed by locally running agents.</p></div></div><button class="btn" onclick="loadAgents()">Refresh</button><div class="card table-card"><div id="capabilities-content"><p class="muted">Loading agent capabilities...</p></div></div></section>
+  <section id="route-credentials" class="route-view" hidden><div class="section-heading"><div><h2>Credentials</h2><p>Provider credential state and management.</p></div></div><div class="card"><h2>Credential surface</h2><p class="muted">Provider credentials are held in the local credential store and are never written to disk in plain text.</p><div id="credentials-content"><p class="muted">Loading credential state...</p></div></div></section>
+  <section id="route-audit-logs" class="route-view" hidden><div class="section-heading"><div><h2>Audit Logs</h2><p>Content-free security events from the local API process.</p></div></div><div class="card"><h2>Audit events</h2><div id="audit-logs-content"><p class="muted">Loading audit events...</p></div></div></section>
+  <section id="route-api" class="route-view" hidden><div class="section-heading"><div><h2>Local API</h2><p>Local API endpoint status and configuration.</p></div></div><div class="card"><h2>API status</h2><div id="api-info-content"><p class="muted">Loading API information...</p></div></div></section>
 </main>
 
 <script>
   const API_HOST = window.location.hostname || '127.0.0.1';
   const API_BASE = `http://${API_HOST}:__API_PORT__`;
   let apiBearerToken = '';
+  let apiTotpCode = '';
   let apiAuthenticationRequired = false;
+  let apiTotpRequired = false;
   const HTML_ESCAPES = {
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   };
@@ -528,9 +536,13 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   }
 
   function apiRequestHeaders(headers = {}) {
-    return apiBearerToken
+    const h = apiBearerToken
       ? { ...headers, Authorization: `Bearer ${apiBearerToken}` }
       : headers;
+    if (apiTotpCode) {
+      h['X-TOTP'] = apiTotpCode;
+    }
+    return h;
   }
 
   function setApiAuthStatus(message) {
@@ -556,7 +568,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     document.body.dataset.density = density;
     const themeField = document.getElementById('theme-setting');
     const densityField = document.getElementById('density-setting');
-    if (themeField) themeField.value = theme === 'ink' ? 'Dark — Ink' : 'Dark — Midnight';
+    if (themeField) themeField.value = theme === 'ink' ? 'Dark — Ink' : theme === 'light' ? 'Light' : 'Dark — Midnight';
     if (densityField) densityField.value = density === 'compact' ? 'Compact' : 'Comfortable';
   }
 
@@ -571,7 +583,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     const theme = document.getElementById('theme-setting');
     const density = document.getElementById('density-setting');
     const refresh = document.getElementById('refresh-setting');
-    if (theme) theme.addEventListener('change', () => savePreference('theme', theme.value.includes('Ink') ? 'ink' : 'midnight'));
+    if (theme) theme.addEventListener('change', () => savePreference('theme', theme.value.includes('Ink') ? 'ink' : theme.value === 'Light' ? 'light' : 'midnight'));
     if (density) density.addEventListener('change', () => savePreference('density', density.value === 'Compact' ? 'compact' : 'comfortable'));
     if (refresh) {
       const saved = localStorage.getItem('modelbridge-refresh') || '30';
@@ -597,22 +609,30 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     const field = document.getElementById('api-token-input');
     const token = field.value.trim();
     field.value = '';
+    const totpField = document.getElementById('api-totp-input');
+    const totpCode = totpField ? totpField.value.trim() : '';
     if (!token) {
       setApiAuthStatus('Enter a bearer token, or clear the token to use unauthenticated loopback access.');
       field.focus();
       return;
     }
     apiBearerToken = token;
+    apiTotpCode = totpCode;
     apiAuthenticationRequired = false;
+    apiTotpRequired = false;
     setApiAuthStatus('Checking API access. The token remains only in this page memory.');
     refreshAll();
   }
 
   function clearApiToken() {
     apiBearerToken = '';
+    apiTotpCode = '';
     apiAuthenticationRequired = false;
+    apiTotpRequired = false;
     const field = document.getElementById('api-token-input');
+    const totpField = document.getElementById('api-totp-input');
     if (field) field.value = '';
+    if (totpField) totpField.value = '';
     setApiAuthStatus('Token cleared from this page.');
     refreshAll();
   }
@@ -624,15 +644,30 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
         cache: 'no-store',
       });
       if (response.status === 401) {
-        apiAuthenticationRequired = true;
-        setApiAuthStatus(
-          apiBearerToken
-            ? 'The API rejected this bearer token. Check it and reconnect.'
-            : 'This API requires a bearer token. Enter it in Settings > API access.',
-        );
+        const text = await response.text();
+        let message;
+        try {
+          const data = JSON.parse(text);
+          message = data.detail || text;
+        } catch {
+          message = text;
+        }
+        // Check if TOTP is required
+        if (message.toLowerCase().includes('totp') || message.toLowerCase().includes('2fa')) {
+          apiTotpRequired = true;
+          setApiAuthStatus('This API requires a TOTP code. Enter it in Settings > API access.');
+        } else {
+          apiAuthenticationRequired = true;
+          setApiAuthStatus(
+            apiBearerToken
+              ? 'The API rejected this bearer token. Check it and reconnect.'
+              : 'This API requires a bearer token. Enter it in Settings > API access.',
+          );
+        }
       }
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       apiAuthenticationRequired = false;
+      apiTotpRequired = false;
       if (apiBearerToken) setApiAuthStatus('API request succeeded. The token remains only in this page memory.');
       return await response.json();
     } catch (error) {
@@ -887,7 +922,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
       <p><strong>Registered platforms:</strong> ${esc(stats.platforms ?? 0)}</p>
       <p class="muted">Content-free diagnostics; prompts and completions are never exported.</p>
     `;
-    ['resources-content', 'health-runtime'].forEach((id) => {
+    ['resources-content', 'health-runtime', 'audit-logs-content'].forEach((id) => {
       const target = document.getElementById(id);
       if (target) target.innerHTML = runtimeMarkup;
     });
@@ -933,7 +968,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
          approval, backs up and rolls back exactly like the command line.</p>
       <p class="muted">When the API requires bearer authentication, the token above is added to API requests only. It is not saved and clears when this page reloads. The dashboard itself remains loopback-only.</p>
     `;
-    ['api-content', 'settings-api-info'].forEach((id) => {
+    ['api-content', 'settings-api-info', 'api-info-content'].forEach((id) => {
       const target = document.getElementById(id);
       if (target) target.innerHTML = content;
     });
@@ -1179,6 +1214,8 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     ['Connections', 'connections', 'Preview a configuration switch'], ['Activity', 'activity', 'View operational activity'],
     ['Analytics', 'analytics', 'View usage and cost estimates'], ['System Health', 'system-health', 'View runtime diagnostics'],
     ['Security', 'security', 'Review verified security posture'], ['Settings', 'settings', 'Manage local dashboard settings'],
+    ['Capabilities', 'capabilities', 'View agent capabilities'], ['Credentials', 'credentials', 'Manage provider credentials'],
+    ['Audit Logs', 'audit-logs', 'View content-free audit events'], ['Local API', 'api', 'View local API status'],
   ];
 
   function renderCommandPalette(query = '') {
@@ -1275,7 +1312,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   function showRoute(route) {
     const key = ROUTE_META[route] ? route : 'overview';
     const plannedRoutes = [];
-    const viewKey = plannedRoutes.includes(key) ? 'planned' : (['api', 'credentials'].includes(key) ? 'settings' : (key === 'audit-logs' ? 'activity' : key));
+    const viewKey = plannedRoutes.includes(key) ? 'planned' : key;
     document.querySelectorAll('.route-view').forEach((view) => { view.hidden = view.id !== `route-${viewKey}`; });
     document.querySelectorAll('.top-nav a').forEach((link) => link.classList.toggle('active', link.getAttribute('href') === `#${key}`));
     const menu = document.getElementById('user-menu');
@@ -1301,7 +1338,10 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     if (key === 'analytics') { loadAnalytics(); loadCostEstimation(); }
     if (key === 'security') loadResources();
     if (key === 'system-health') { refreshStatus(); loadResources(); }
-    if (key === 'settings' || key === 'api' || key === 'credentials') { loadApiCard(); if (key === 'credentials') showSettingsTab('credentials'); }
+    if (key === 'capabilities') loadAgents();
+    if (key === 'credentials') { loadApiCard(); showSettingsTab('credentials'); }
+    if (key === 'api') loadApiCard();
+    if (key === 'settings') loadApiCard();
     if (key === 'audit-logs') loadResources();
     if (window.location.hash !== `#${key}`) history.replaceState(null, '', `#${key}`);
   }

@@ -49,6 +49,10 @@ __all__ = [
     "compute_checksum",
     "create_profile_sync",
     "doctor_check",
+    "read_json",
+    "read_state_document",
+    "write_state_document",
+    "atomic_write_json",
 ]
 
 

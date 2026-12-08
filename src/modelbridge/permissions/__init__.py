@@ -52,6 +52,7 @@ class Scope(Enum):
     ADMIN = "admin"  # Administrative operations (rollback, migrations)
     CREDENTIAL = "credential"  # Credential/secret operations
     NETWORK = "network"  # Network operations (remote API calls)
+    EXECUTE = "execute"  # Capability execution (running a registered handler)
 
 
 @dataclass
@@ -195,7 +196,11 @@ class AuthorizationEngine:
             return decision
 
         # Default: ASK for sensitive actions, ALLOW for read-only
-        if Scope.CREDENTIAL in request.scopes or Scope.ADMIN in request.scopes:
+        if (
+            Scope.CREDENTIAL in request.scopes
+            or Scope.ADMIN in request.scopes
+            or Scope.EXECUTE in request.scopes
+        ):
             return Permission.ASK
         if Scope.WRITE in request.scopes:
             return Permission.ASK
