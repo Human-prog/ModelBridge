@@ -993,7 +993,7 @@ DEFAULT_ADAPTER_POLICIES: dict[str, SandboxPolicy] = {
             ResourceLimit.FILE_DESCRIPTORS: 64,
         },
         allowed_network=frozenset(["*:443", "*:80"]),
-        allowed_paths=frozenset(["/tmp", "C:\\temp", "C:\\Windows\\Temp"]),  # noqa: S108
+        allowed_paths=frozenset(["/tmp", "C:\\temp", "C:\\Windows\\Temp"]),  # noqa: S108 # nosec: B108
         timeout_seconds=30.0,
     ),
     "database": SandboxPolicy(

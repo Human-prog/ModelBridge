@@ -2718,7 +2718,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         request_host = host_header.rsplit(":", 1)[0].strip("[]")
 
         # Loopback: allow same-host origins (dashboard on different port)
-        if api.host in _LOOPBACK_HOSTS or api.host == "0.0.0.0":  # noqa: S104
+        if api.host in _LOOPBACK_HOSTS or api.host == "0.0.0.0":  # noqa: S104 # nosec: B104
             if parsed.scheme in ("http", "https") and parsed.hostname == request_host:
                 self.send_header("Access-Control-Allow-Origin", origin)
                 self.send_header("Vary", "Origin")
