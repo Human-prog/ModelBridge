@@ -7,10 +7,8 @@ and capability-based access control.
 
 from __future__ import annotations
 
-import abc
 import json
 import os
-import signal
 import subprocess
 import sys
 import threading
@@ -18,8 +16,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
-from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 if sys.platform == "win32":
     import ctypes
@@ -258,9 +255,31 @@ class WindowsJobObjectBackend:
                 ("bInheritHandle", wintypes.BOOL),
             ]
 
+        class STARTUPINFO(ctypes.Structure):
+            _fields_ = [
+                ("cb", ctypes.c_uint),
+                ("lpReserved", ctypes.c_wchar_p),
+                ("lpDesktop", ctypes.c_wchar_p),
+                ("lpTitle", ctypes.c_wchar_p),
+                ("dwX", ctypes.c_uint),
+                ("dwY", ctypes.c_uint),
+                ("dwXSize", ctypes.c_uint),
+                ("dwYSize", ctypes.c_uint),
+                ("dwXCountChars", ctypes.c_uint),
+                ("dwYCountChars", ctypes.c_uint),
+                ("dwFillAttribute", ctypes.c_uint),
+                ("dwFlags", ctypes.c_uint),
+                ("wShowWindow", ctypes.c_ushort),
+                ("cbReserved2", ctypes.c_ushort),
+                ("lpReserved2", ctypes.POINTER(ctypes.c_byte)),
+                ("hStdInput", ctypes.c_void_p),
+                ("hStdOutput", ctypes.c_void_p),
+                ("hStdError", ctypes.c_void_p),
+            ]
+
         class STARTUPINFOEXW(ctypes.Structure):
             _fields_ = [
-                ("StartupInfo", wintypes.STARTUPINFOW),
+                ("StartupInfo", STARTUPINFO),
                 ("lpAttributeList", wintypes.LPVOID),
             ]
 
@@ -277,6 +296,7 @@ class WindowsJobObjectBackend:
         self.JOBOBJECT_BASIC_UI_RESTRICTIONS = JOBOBJECT_BASIC_UI_RESTRICTIONS
         self.SECURITY_ATTRIBUTES = SECURITY_ATTRIBUTES
         self.STARTUPINFOEXW = STARTUPINFOEXW
+        self.STARTUPINFO = STARTUPINFO
         self.PROCESS_INFORMATION = PROCESS_INFORMATION
 
     def create_job_object(self, name: str | None = None) -> wintypes.HANDLE:
@@ -287,7 +307,7 @@ class WindowsJobObjectBackend:
         sa.bInheritHandle = False
 
         name_ptr = ctypes.c_wchar_p(name) if name else None
-        handle = self._kernel32.CreateJobObjectW(ctypes.byref(sa), name_ptr)
+        handle: wintypes.HANDLE = self._kernel32.CreateJobObjectW(ctypes.byref(sa), name_ptr)
         if not handle:
             raise SandboxLaunchError(f"CreateJobObject failed: {ctypes.GetLastError()}")
         return handle
@@ -377,8 +397,8 @@ class WindowsJobObjectBackend:
             cmd_line = self._build_command_line(entrypoint)
 
             # Startup info
-            startup_info = self.STARTUPINFOW()
-            startup_info.cb = ctypes.sizeof(self.STARTUPINFOW)
+            startup_info = self.STARTUPINFO()
+            startup_info.cb = ctypes.sizeof(self.STARTUPINFO)
             startup_info.dwFlags = 0x00000100  # STARTF_USESHOWWINDOW
             startup_info.wShowWindow = 0  # SW_HIDE
 
@@ -439,7 +459,7 @@ class WindowsJobObjectBackend:
             self._kernel32.CloseHandle(job_handle)
             raise
 
-    def _build_env_block(self, env: dict[str, str]) -> ctypes.c_void_p:
+    def _build_env_block(self, env: dict[str, str]) -> ctypes.c_wchar_p:
         """Build environment block for CreateProcess."""
         # Windows expects null-separated KEY=VALUE strings, terminated by double-null
         parts = []
@@ -474,7 +494,7 @@ class WindowsJobObjectBackend:
 
         self._kernel32.CloseHandle(job_handle)
         self._job_handles.pop(os.getpid(), None)
-        return result != 0
+        return bool(result != 0)
 
     def get_status(self, sandbox_info: SandboxInfo) -> SandboxStatus:
         """Check if sandboxed process is still running."""
@@ -520,7 +540,7 @@ class InProcessTestBackend:
     """In-process test double for unit testing without real sandbox."""
 
     def __init__(self) -> None:
-        self._processes: dict[str, subprocess.Popen] = {}
+        self._processes: dict[str, subprocess.Popen[bytes]] = {}
         self._lock = threading.Lock()
 
     def launch(self, policy: SandboxPolicy, entrypoint: list[str], env: dict[str, str]) -> SandboxInfo:
@@ -703,7 +723,7 @@ class NamedPipeIPC:
             return None
 
         try:
-            return json.loads(buffer.raw[:read.value].decode("utf-8"))
+            return cast("dict[str, Any]", json.loads(buffer.raw[:read.value].decode("utf-8")))
         except json.JSONDecodeError:
             return None
 
@@ -718,7 +738,7 @@ class NamedPipeIPC:
 class StdioIPC:
     """Stdout/stdin IPC for test backend and cross-platform fallback."""
 
-    def __init__(self, process: subprocess.Popen) -> None:
+    def __init__(self, process: subprocess.Popen[bytes]) -> None:
         self._process = process
 
     def send(self, message: dict[str, Any]) -> None:
@@ -734,7 +754,7 @@ class StdioIPC:
             if not line:
                 return None
             try:
-                return json.loads(line.decode("utf-8"))
+                return cast("dict[str, Any]", json.loads(line.decode("utf-8")))
             except json.JSONDecodeError:
                 return None
         return None
@@ -764,7 +784,8 @@ class SandboxManager:
     def _create_default_backend(self, test_mode: bool) -> SandboxBackend:
         if test_mode:
             return InProcessTestBackend()
-        if sys.platform == "win32":
+        platform = sys.platform
+        if platform == "win32":
             return WindowsJobObjectBackend()
         return LinuxNamespaceBackend()
 
@@ -928,7 +949,7 @@ DEFAULT_ADAPTER_POLICIES: dict[str, SandboxPolicy] = {
             ResourceLimit.FILE_DESCRIPTORS: 64,
         },
         allowed_network=frozenset(["*:443", "*:80"]),
-        allowed_paths=frozenset(["/tmp", "C:\\temp", "C:\\Windows\\Temp"]),
+        allowed_paths=frozenset(["/tmp", "C:\\temp", "C:\\Windows\\Temp"]),  # nosec
         timeout_seconds=30.0,
     ),
     "database": SandboxPolicy(

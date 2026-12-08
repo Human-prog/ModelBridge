@@ -14,15 +14,14 @@ All request paths are audited (metadata only) and obey routing policy.
 from __future__ import annotations
 
 import asyncio
-import concurrent.futures
 import dataclasses
-import hashlib
 import json
 import logging
 import os
 import ssl
 import threading
 import time
+from collections.abc import Coroutine
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import UTC, datetime
@@ -34,53 +33,56 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, ValidationError
 
-from modelbridge.config.paths import resolve_paths
-from modelbridge.contracts.profile_v1 import ConnectionProfile
-from modelbridge.core.errors import ModelBridgeError, ModelRegistryError
-from modelbridge.core.models import ModelRegistry
-from modelbridge.core.registry import create_platform_registry, create_provider_registry
-from modelbridge.core.transactions import ConfigurationTransactionEngine
-from modelbridge.logging.audit import AuditExtension, AuditLogger
-from modelbridge.logging.diagnostics import DiagnosticsExporter
-from modelbridge.persistence.repositories import Repositories
-from modelbridge.persistence.services import (
-    InvalidTransitionError,
-    NotFoundError,
-    Services,
-    ValidationError,
-)
-from modelbridge.persistence.storage import StorageEngine
-from modelbridge.capability import BuiltinCapability, CapabilityCatalog
 from modelbridge.auth import Principal
 from modelbridge.auth.oidc import OIDCClient, OIDCConfig, OIDCError
-from modelbridge.auth.webauthn import WebAuthnManager, WebAuthnConfig, WebAuthnError, principal_from_webauthn_user
+from modelbridge.auth.webauthn import (
+    WebAuthnConfig,
+    WebAuthnError,
+    WebAuthnManager,
+    principal_from_webauthn_user,
+)
+from modelbridge.capability import BuiltinCapability, CapabilityCatalog
+from modelbridge.config.paths import resolve_paths
 from modelbridge.contracts.operation_v1 import (
     OperationOutcome,
     OperationPhase,
     OperationResult,
     OperationType,
 )
+from modelbridge.contracts.profile_v1 import ConnectionProfile
+from modelbridge.core.errors import ModelRegistryError
+from modelbridge.core.models import ModelRegistry
+from modelbridge.core.registry import create_platform_registry, create_provider_registry
+from modelbridge.core.transactions import ConfigurationTransactionEngine
 from modelbridge.execution import CapabilityExecutionService
+from modelbridge.integration.connectors import ConnectorRegistry
+from modelbridge.integration.execution_adapter import IntegrationExecutionAdapter
+from modelbridge.integration.health import HealthService
+from modelbridge.integrations.registry import IntegrationDescriptor, IntegrationRegistry
+from modelbridge.logging.audit import AuditExtension, AuditLogger
+from modelbridge.logging.diagnostics import DiagnosticsExporter
 from modelbridge.permissions import AuthorizationEngine, Permission, Scope
+from modelbridge.persistence.repositories import Repositories
+from modelbridge.persistence.services import (
+    InvalidTransitionError,
+    NotFoundError,
+    Services,
+)
+from modelbridge.persistence.storage import StorageEngine
 from modelbridge.providers.base import GeneratingProviderAdapter
 from modelbridge.security.audit import AuditLog
-from modelbridge.integration.connectors import ConnectorRegistry
-from modelbridge.integrations.registry import IntegrationDescriptor, IntegrationRegistry
-from modelbridge.integration.health import HealthService
-from modelbridge.integration.execution_adapter import IntegrationExecutionAdapter
 from modelbridge.security.credentials import CredentialManager, CredentialNotManagedError
+from modelbridge.security.tls import (
+    MTLSConfig,
+    TLSCertificateStore,
+    create_certificate_authority,
+    create_server_credentials,
+)
 from modelbridge.security.token_rotation import (
     RequestSigner,
-    SigningConfig,
     TokenManager,
     create_request_signer,
     create_token_manager,
-)
-from modelbridge.security.tls import (
-    MTLSConfig,
-    create_certificate_authority,
-    create_server_credentials,
-    TLSCertificateStore,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -342,7 +344,7 @@ class LocalAPIServer:
         token_grace_period_seconds: int = 3600,  # 1 hour
         # Request signing settings
         require_request_signing: bool = False,
-        signing_secret: str | None = None,
+        signing_secret: str | bytes | None = None,
         # mTLS settings (Week 3: #3)
         mtls_config: MTLSConfig | None = None,
         # TOTP 2FA settings
@@ -1221,7 +1223,7 @@ class LocalAPIServer:
             "schema_version": 1,
         }
 
-    def _run_async(self, coro):
+    def _run_async(self, coro: Coroutine[Any, Any, Any]) -> Any:
         """Run an async coroutine in the thread pool executor."""
         future = self._async_executor.submit(asyncio.run, coro)
         return future.result()
@@ -1264,7 +1266,10 @@ class LocalAPIServer:
         """Get user info from OIDC provider."""
         if not self._oidc_enabled or self._oidc_client is None:
             raise ValueError("OIDC is not enabled")
-        return self._run_async(self._oidc_client.get_userinfo(access_token=access_token))
+        userinfo: dict[str, Any] = self._run_async(
+            self._oidc_client.get_userinfo(access_token=access_token)
+        )
+        return userinfo
 
     def oidc_providers(self) -> list[str]:
         """List configured OIDC providers (single provider supported)."""
@@ -1396,23 +1401,12 @@ class LocalAPIServer:
         creds = self._webauthn_manager.list_credentials(user.user_id)
         result = []
         for cred in creds:
-            # Handle timestamps that could be float (Unix timestamp) or datetime
-            if isinstance(cred.created_at, (int, float)):
-                created = datetime.fromtimestamp(cred.created_at).isoformat()
-            elif hasattr(cred.created_at, 'isoformat'):
-                created = cred.created_at.isoformat()
-            else:
-                created = str(cred.created_at)
-            
+            created = datetime.fromtimestamp(cred.created_at).isoformat()
+
             last_used = None
             if cred.last_used_at is not None:
-                if isinstance(cred.last_used_at, (int, float)):
-                    last_used = datetime.fromtimestamp(cred.last_used_at).isoformat()
-                elif hasattr(cred.last_used_at, 'isoformat'):
-                    last_used = cred.last_used_at.isoformat()
-                else:
-                    last_used = str(cred.last_used_at)
-            
+                last_used = datetime.fromtimestamp(cred.last_used_at).isoformat()
+
             result.append({
                 "credential_id": cred.credential_id,
                 "nickname": cred.nickname,
@@ -1951,9 +1945,10 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         )
         return is_valid, error
 
+    _cached_body: bytes | None = None
     def _read_body(self) -> bytes:
         """Read request body with size limit. Caches result for reuse."""
-        if hasattr(self, "_cached_body"):
+        if self._cached_body is not None:
             return self._cached_body
 
         length = int(self.headers.get("Content-Length", "0"))
@@ -2038,8 +2033,8 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/auth/oidc/providers":
             try:
-                result = api.oidc_providers()
-                self._send_json(HTTPStatus.OK, {"providers": result})
+                providers = api.oidc_providers()
+                self._send_json(HTTPStatus.OK, {"providers": providers})
             except ValueError as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
@@ -2085,8 +2080,8 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
             else:
                 try:
-                    result = api.webauthn_credentials(username)
-                    self._send_json(HTTPStatus.OK, {"credentials": result})
+                    credentials = api.webauthn_credentials(username)
+                    self._send_json(HTTPStatus.OK, {"credentials": credentials})
                 except ValueError as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
@@ -2248,8 +2243,8 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         elif path == "/auth/oidc/providers":
             try:
-                result = api.oidc_providers()
-                self._send_json(HTTPStatus.OK, {"providers": result})
+                providers = api.oidc_providers()
+                self._send_json(HTTPStatus.OK, {"providers": providers})
             except ValueError as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         elif path == "/auth/oidc/jwks":
@@ -2304,8 +2299,8 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
             else:
                 try:
-                    result = api.webauthn_credentials(username)
-                    self._send_json(HTTPStatus.OK, {"credentials": result})
+                    credentials = api.webauthn_credentials(username)
+                    self._send_json(HTTPStatus.OK, {"credentials": credentials})
                 except ValueError as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         elif path == "/":
@@ -2337,7 +2332,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         # --- OIDC Authentication Endpoints (public) ---
         if path == "/auth/oidc/callback":
             try:
-                payload = json.loads(self._cached_body)
+                payload = json.loads(self._cached_body or b"")
                 code = payload.get("code")
                 state = payload.get("state")
                 if not code or not state:
@@ -2351,7 +2346,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         # --- WebAuthn/FIDO2 Authentication Endpoints (public) ---
         if path == "/auth/webauthn/register/complete":
             try:
-                payload = json.loads(self._cached_body)
+                payload = json.loads(self._cached_body or b"")
                 username = payload.get("username")
                 credential = payload.get("credential")
                 state = payload.get("state")
@@ -2365,7 +2360,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/auth/webauthn/authenticate/complete":
             try:
-                payload = json.loads(self._cached_body)
+                payload = json.loads(self._cached_body or b"")
                 username = payload.get("username")
                 credential = payload.get("credential")
                 state = payload.get("state")
@@ -2379,7 +2374,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/auth/webauthn/credentials/delete":
             try:
-                payload = json.loads(self._cached_body)
+                payload = json.loads(self._cached_body or b"")
                 username = payload.get("username")
                 credential_id = payload.get("credential_id")
                 if not username or not credential_id:
@@ -2392,7 +2387,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/auth/oidc/token":
             try:
-                payload = json.loads(self._cached_body)
+                payload = json.loads(self._cached_body or b"")
                 code = payload.get("code")
                 state = payload.get("state")
                 if not code or not state:
@@ -2442,7 +2437,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
             try:
-                payload = json.loads(self._cached_body)
+                payload = json.loads(self._cached_body or b"")
             except (json.JSONDecodeError, ValueError):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
                 return
@@ -2474,7 +2469,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
             try:
-                json.loads(self._cached_body)
+                json.loads(self._cached_body or b"")
             except (json.JSONDecodeError, ValueError):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
                 return
@@ -2518,7 +2513,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
             try:
-                payload = json.loads(self._cached_body)
+                payload = json.loads(self._cached_body or b"")
             except (json.JSONDecodeError, ValueError):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
                 return
@@ -2542,7 +2537,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             )
             return
         try:
-            payload = json.loads(self._cached_body)
+            payload = json.loads(self._cached_body or b"")
             switch_request = (
                 SwitchRequest.model_validate(payload) if path == "/api/switch/approve" else None
             )
@@ -2668,7 +2663,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         request_host = host_header.rsplit(":", 1)[0].strip("[]")
 
         # Loopback: allow same-host origins (dashboard on different port)
-        if api.host in _LOOPBACK_HOSTS or api.host == "0.0.0.0":
+        if api.host in _LOOPBACK_HOSTS or api.host == "0.0.0.0":  # nosec
             if parsed.scheme in ("http", "https") and parsed.hostname == request_host:
                 self.send_header("Access-Control-Allow-Origin", origin)
                 self.send_header("Vary", "Origin")

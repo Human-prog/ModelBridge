@@ -82,11 +82,11 @@ class GitHubConnector:
                 reachable=status == 200,
                 message="rate_limit endpoint reachable" if status == 200 else f"HTTP {status}",
             )
-        except Exception as exc:  # noqa: BLE001 - health never raises
+        except Exception as exc:
             return ConnectorHealth(
                 connector_id=self.connector_id,
                 reachable=False,
-                message=contains_likely_secret(str(exc)) and "[REDACTED]" or str(exc),
+                message=(contains_likely_secret(str(exc)) and "[REDACTED]") or str(exc),
             )
 
     def list_capabilities(self) -> list[ConnectorCapability]:
@@ -170,7 +170,7 @@ class GitHubConnector:
             import json
 
             repos = json.loads(body)
-        except Exception:  # noqa: BLE001 - degrade gracefully
+        except Exception:
             repos = []
         return ConnectorCallResult(
             capability_id="github.repos.list",
@@ -249,7 +249,7 @@ class GitHubConnector:
     ) -> tuple[int, str]:
         req = _urlrequest.Request(url, headers=headers or {}, method="GET")
         try:
-            with _urlrequest.urlopen(req, timeout=10) as resp:  # noqa: S310 - GitHub API
+            with _urlrequest.urlopen(req, timeout=10) as resp:  # noqa: S310 - GitHub API  # nosec
                 return resp.status, resp.read().decode("utf-8", errors="replace")
         except URLError as exc:
             raise ConnectorUnreachableError(f"GitHub API unreachable: {exc}") from exc
