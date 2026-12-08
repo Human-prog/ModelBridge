@@ -138,6 +138,6 @@ class TestCredentialManagerDefaultStore:
     def test_default_uses_active_securecore(self, audit_path: Path) -> None:
         reset_securecore_for_testing()
         audit_log = AuditLog(audit_path)
-        manager = CredentialManager(audit_log=audit_log)
+        manager = CredentialManager(audit_log=audit_log, production_mode=False)
         ref = manager.store_credential("default-secret", purpose="default")
         assert manager.get_credential(ref) == "default-secret"

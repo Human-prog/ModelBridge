@@ -13,7 +13,7 @@ import json
 import logging
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from modelbridge.core.errors import ModelBridgeError
 from modelbridge.security import ModelBridgeCrypto
@@ -107,7 +107,7 @@ class ProfileSync:
 
         # Store as encrypted state document
         ref_id = envelope.hex()
-        from modelbridge.persistence import StateDocument  # lazy import
+        from modelbridge.persistence import StateDocument, write_state_document  # lazy import
 
         doc = StateDocument(
             version=PROFILE_SCHEMA_VERSION,
@@ -120,7 +120,7 @@ class ProfileSync:
         )
 
         try:
-            self._persistence.write_state_document(doc, f"profile-{name}")
+            write_state_document(self._persistence._path_for(f"profile-{name}"), doc)
         except Exception as exc:
             _LOGGER.exception("Failed to write profile")
             raise ProfileSyncError(f"Failed to save profile {name}: {exc}") from exc
@@ -147,8 +147,10 @@ class ProfileSync:
         if not self.vault_available:
             raise ProfileSyncError("Profile sync unavailable: crypto or vault not available")
 
+        from modelbridge.persistence import read_state_document  # lazy import
+
         try:
-            doc = self._persistence.read_state_document(f"profile-{name}")
+            doc = read_state_document(self._persistence._path_for(f"profile-{name}"))
         except Exception as exc:
             if "not found" in str(exc).lower():
                 return None
@@ -163,9 +165,9 @@ class ProfileSync:
         try:
             plaintext = self._crypto.open_profile(envelope, aad=_PROFILE_AAD)
             profile_json = plaintext.decode("utf-8")
-            profile_data = json.loads(profile_json)
+            profile_data: dict[str, Any] = json.loads(profile_json)
             # Return just the data portion (strip metadata)
-            return profile_data.get("data", {})
+            return cast("dict[str, Any]", profile_data.get("data", {}))
         except Exception as exc:
             _LOGGER.exception("Failed to decrypt profile")
             raise ProfileSyncError(f"Failed to decrypt profile {name}: {exc}") from exc

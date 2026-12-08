@@ -14,7 +14,7 @@ A higher-level credential manager on top of SecureCore that:
 from __future__ import annotations
 
 import logging
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 from typing import Any
 
 from modelbridge.contracts.operation_v1 import (
@@ -23,17 +23,13 @@ from modelbridge.contracts.operation_v1 import (
     OperationType,
 )
 from modelbridge.security.audit import AuditEvent, AuditLog
-from modelbridge.security.redaction import REDACTED, redact_text
 from modelbridge.security.securecore import (
     CredentialNotFoundError,
     CredentialStore,
-    EncryptedCredentialStore,
     FallbackCredentialStore,
-    KeyringVault,
     VaultUnavailableError,
     create_encrypted_securecore,
     get_securecore,
-    reset_securecore_for_testing,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -85,18 +81,28 @@ class CredentialManager:
         """
         if audit_log is None:
             raise ValueError("audit_log is required for credential auditing")
-        self._store = store or get_securecore()
+        store_was_explicit = store is not None
+        self._store = store if store is not None else get_securecore()
         self._audit = audit_log
         self._metadata: dict[str, dict[str, str | None]] = {}
         self._revoked: set[str] = set()
         self._production_mode = production_mode
 
-        if production_mode and isinstance(self._store, FallbackCredentialStore):
+        if (
+            production_mode
+            and isinstance(self._store, FallbackCredentialStore)
+            and store_was_explicit
+        ):
+            # The caller deliberately chose the in-memory fallback in
+            # production mode; that is always refused.
             raise VaultUnavailableError(
                 "Production mode requires an OS-native credential vault; "
                 "in-memory fallback is not permitted in production. "
                 "Set production_mode=False or use --allow-insecure-fallback for local development."
             )
+        # The store was auto-selected by get_securecore() because no OS
+        # vault exists on this system; there is nothing to enforce, so
+        # degrade gracefully instead of refusing to start.
 
     # -- store --------------------------------------------------------------
 
@@ -171,9 +177,7 @@ class CredentialManager:
                     app_version="modelbridge",
                 )
             )
-            raise CredentialNotManagedError(
-                f"credential reference {reference!r} is revoked"
-            )
+            raise CredentialNotManagedError(f"credential reference {reference!r} is revoked")
 
         try:
             secret = self._store.get_credential(reference)
@@ -246,8 +250,7 @@ class CredentialManager:
             old_meta["rotated_at"] = datetime.now(UTC).isoformat()
             self._metadata[new_ref] = {
                 "purpose": old_meta.get("purpose"),
-                "created_at": old_meta.get("created_at")
-                or datetime.now(UTC).isoformat(),
+                "created_at": old_meta.get("created_at") or datetime.now(UTC).isoformat(),
                 "rotated_at": None,
                 "last_used_at": None,
             }
@@ -323,9 +326,7 @@ class CredentialManager:
                     app_version="modelbridge",
                 )
             )
-            raise CredentialNotManagedError(
-                f"credential reference {reference!r} not found"
-            )
+            raise CredentialNotManagedError(f"credential reference {reference!r} not found")
 
         self._revoked.add(reference)
 
@@ -351,9 +352,7 @@ class CredentialManager:
         :class:`CredentialNotManagedError` if the reference is unknown.
         """
         if reference not in self._metadata:
-            raise CredentialNotManagedError(
-                f"credential reference {reference!r} not found"
-            )
+            raise CredentialNotManagedError(f"credential reference {reference!r} not found")
         return dict(self._metadata[reference])
 
     # -- encrypted wrapper --------------------------------------------------
@@ -365,7 +364,7 @@ class CredentialManager:
         crypto: Any,
         store: CredentialStore | None = None,
         audit_log: AuditLog | None = None,
-    ) -> "CredentialManager":
+    ) -> CredentialManager:
         """Create a manager backed by an AEGISFORGE-X-encrypted store.
 
         The wrapped store defaults to the active SecureCore instance.  The

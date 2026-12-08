@@ -16,6 +16,7 @@ import pytest
 
 from modelbridge.cli import app
 from modelbridge.dashboard import DASHBOARD_HOST
+from modelbridge.security.tls import MTLSConfig
 from tests.fixtures.cli_harness import plain, runner
 
 
@@ -126,6 +127,13 @@ def test_serve_keeps_dashboard_loopback_when_api_is_remote(
     dashboard_init = next(
         kwargs for name, action, kwargs in calls if name == "dashboard" and action == "init"
     )
+    mtls_config = api_init.pop("mtls_config")
+    totp_enabled = api_init.pop("totp_enabled")
+    totp_secrets = api_init.pop("totp_secrets")
+    assert isinstance(mtls_config, MTLSConfig)
+    assert mtls_config.enabled is False
+    assert totp_enabled is False
+    assert totp_secrets == {}
     assert api_init == {
         "host": "0.0.0.0",  # noqa: S104
         "port": 9000,
@@ -181,6 +189,7 @@ def test_serve_start_failure_is_reported_without_stopping_unstarted_servers(
 
 # --- PID lifecycle tests (Milestone 1) ---
 
+
 def _set_config_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
     monkeypatch.setenv("MODELBRIDGE_CONFIG_DIR", str(tmp_path))
 
@@ -200,12 +209,8 @@ def test_serve_refuses_duplicate_startup_when_valid_instance_exists(
     pid_path.write_text(str(os.getpid()), encoding="utf-8")
 
     # Simulate a valid ModelBridge instance owning the pid file.
-    monkeypatch.setattr(
-        "modelbridge.cli.shared._is_modelbridge_process", lambda pid: True
-    )
-    monkeypatch.setattr(
-        "modelbridge.cli.serve._is_modelbridge_process", lambda pid: True
-    )
+    monkeypatch.setattr("modelbridge.cli.shared._is_modelbridge_process", lambda pid: True)
+    monkeypatch.setattr("modelbridge.cli.serve._is_modelbridge_process", lambda pid: True)
 
     result = runner.invoke(app, ["serve"])
     assert result.exit_code == 1
@@ -244,7 +249,7 @@ def test_remove_pid_file_if_owned_only_removes_own_pid(
     tmp_path: Any,
 ) -> None:
     """_remove_pid_file_if_owned must not delete a pid file owned by another process."""
-    from modelbridge.cli.shared import _remove_pid_file_if_owned, resolve_paths
+    from modelbridge.cli.shared import _remove_pid_file_if_owned
 
     monkeypatch.setenv("MODELBRIDGE_CONFIG_DIR", str(tmp_path))
     pid_path = tmp_path / "server.pid"
@@ -276,16 +281,13 @@ def test_kill_refuses_unrelated_process(
     tmp_path: Any,
 ) -> None:
     """The kill command must not signal a process that is not ModelBridge."""
-    from modelbridge.cli.shared import resolve_paths
 
     monkeypatch.setenv("MODELBRIDGE_CONFIG_DIR", str(tmp_path))
     pid_path = tmp_path / "server.pid"
     # Point at this test process but make is_modelbridge_process return False.
     pid_path.write_text(str(os.getpid()), encoding="utf-8")
 
-    monkeypatch.setattr(
-        "modelbridge.cli.serve._is_modelbridge_process", lambda pid: False
-    )
+    monkeypatch.setattr("modelbridge.cli.serve._is_modelbridge_process", lambda pid: False)
 
     result = runner.invoke(app, ["kill"])
     assert result.exit_code == 1

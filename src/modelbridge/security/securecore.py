@@ -27,6 +27,7 @@ AEGISFORGE-X integration (Phase MB-1):
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import uuid
 from abc import ABC, abstractmethod
@@ -364,6 +365,27 @@ class EncryptedCredentialStore(CredentialStore):
 _securecore_instance: CredentialStore | None = None
 
 
+def _keyring_backend_functional(store: CredentialStore) -> bool:
+    """Probe the keyring backend with a throwaway set/get/delete round-trip.
+
+    Some platforms (notably Windows Credential Locker in headless/VM
+    environments) expose a keyring backend object that cannot actually
+    persist credentials.  Return True only when a full round-trip succeeds,
+    so ``get_securecore()`` can fall back to the in-memory store instead of
+    crashing on every credential operation.
+    """
+    reference = "modelbridge:keyring-probe"
+    try:
+        store.store_credential("probe-value", reference=reference)
+        got = store.get_credential(reference)
+    except Exception:  # backend present but non-functional
+        return False
+    finally:
+        with contextlib.suppress(Exception):  # cleanup is best-effort
+            store.delete_credential(reference)
+    return got == "probe-value"
+
+
 def get_securecore() -> CredentialStore:
     """Return the active SecureCore instance, lazily initialising it.
 
@@ -380,6 +402,11 @@ def get_securecore() -> CredentialStore:
         _securecore_instance = KeyringVault()
         if not _securecore_instance.vault_available:
             _LOGGER.warning("keyring vault unavailable; falling back to in-memory store")
+            _securecore_instance = FallbackCredentialStore()
+        elif not _keyring_backend_functional(_securecore_instance):
+            _LOGGER.warning(
+                "keyring backend present but non-functional; falling back to in-memory store"
+            )
             _securecore_instance = FallbackCredentialStore()
         _LOGGER.info(
             "SecureCore vault initialised: %s",

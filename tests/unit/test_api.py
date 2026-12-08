@@ -38,7 +38,7 @@ def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 @pytest.fixture
 def running_server(isolated_home: Path) -> Iterator[LocalAPIServer]:
-    server = LocalAPIServer(port=0)
+    server = LocalAPIServer(port=0, production_mode=False)
     server.start()
     try:
         yield server
@@ -413,9 +413,7 @@ class TestM46IntegrationAPI:
     No credential values are ever returned in responses.
     """
 
-    def test_integration_health_endpoint_shape(
-        self, running_server: LocalAPIServer
-    ) -> None:
+    def test_integration_health_endpoint_shape(self, running_server: LocalAPIServer) -> None:
         status, body, _headers = _get(
             f"http://127.0.0.1:{running_server.port}/api/integrations/health"
         )
@@ -425,9 +423,7 @@ class TestM46IntegrationAPI:
             assert key in payload, f"missing health key: {key}"
         assert set(payload["counts"]) == {"healthy", "degraded", "unknown"}
 
-    def test_credential_metadata_returns_no_secret(
-        self, running_server: LocalAPIServer
-    ) -> None:
+    def test_credential_metadata_returns_no_secret(self, running_server: LocalAPIServer) -> None:
         ref = running_server._credential_manager.store_credential(
             "super-secret-value", purpose="test-purpose"
         )
@@ -451,15 +447,11 @@ class TestM46IntegrationAPI:
             )
         assert excinfo.value.code == 404
 
-    def test_credential_metadata_after_rotate(
-        self, running_server: LocalAPIServer
-    ) -> None:
+    def test_credential_metadata_after_rotate(self, running_server: LocalAPIServer) -> None:
         ref = running_server._credential_manager.store_credential(
             "secret-v1", purpose="rotation-test"
         )
-        new_ref = running_server._credential_manager.rotate_credential(
-            ref, "secret-v2"
-        )
+        new_ref = running_server._credential_manager.rotate_credential(ref, "secret-v2")
         # Metadata is carried forward to the new reference
         meta_new = running_server.credential_metadata(new_ref)
         assert meta_new["purpose"] == "rotation-test"
@@ -471,13 +463,15 @@ class TestM46IntegrationAPI:
 
     def test_integration_register_and_list(self, running_server: LocalAPIServer) -> None:
         """Register an integration via POST and confirm it appears in list."""
-        payload = json.dumps({
-            "integration_id": "test-int-1",
-            "name": "Test Integration",
-            "type": "provider",
-            "capabilities": ["echo.v1"],
-            "permissions": ["capability.execute"],
-        }).encode()
+        payload = json.dumps(
+            {
+                "integration_id": "test-int-1",
+                "name": "Test Integration",
+                "type": "provider",
+                "capabilities": ["echo.v1"],
+                "permissions": ["capability.execute"],
+            }
+        ).encode()
         status, body = _post(
             f"http://127.0.0.1:{running_server.port}/api/integrations",
             payload,
@@ -488,9 +482,7 @@ class TestM46IntegrationAPI:
         assert created["enabled"] is True
         assert created["capabilities"] == ["echo.v1"]
 
-        status, body, _ = _get(
-            f"http://127.0.0.1:{running_server.port}/api/integrations"
-        )
+        status, body, _ = _get(f"http://127.0.0.1:{running_server.port}/api/integrations")
         assert status == 200
         listed = json.loads(body)
         ids = {item["integration_id"] for item in listed}
@@ -498,13 +490,15 @@ class TestM46IntegrationAPI:
 
     def test_integration_detail_endpoint(self, running_server: LocalAPIServer) -> None:
         """GET /api/integrations/<id> returns the integration descriptor."""
-        running_server.register_integration({
-            "integration_id": "detail-int",
-            "name": "Detail Integration",
-            "type": "mcp",
-            "capabilities": ["capability-a", "capability-b"],
-            "auth_scheme": "bearer",
-        })
+        running_server.register_integration(
+            {
+                "integration_id": "detail-int",
+                "name": "Detail Integration",
+                "type": "mcp",
+                "capabilities": ["capability-a", "capability-b"],
+                "auth_scheme": "bearer",
+            }
+        )
         status, body, _ = _get(
             f"http://127.0.0.1:{running_server.port}/api/integrations/detail-int"
         )
@@ -517,10 +511,12 @@ class TestM46IntegrationAPI:
 
     def test_integration_capabilities_endpoint(self, running_server: LocalAPIServer) -> None:
         """GET /api/integrations/<id>/capabilities returns the capabilities list."""
-        running_server.register_integration({
-            "integration_id": "caps-int",
-            "capabilities": ["cap-x", "cap-y"],
-        })
+        running_server.register_integration(
+            {
+                "integration_id": "caps-int",
+                "capabilities": ["cap-x", "cap-y"],
+            }
+        )
         status, body, _ = _get(
             f"http://127.0.0.1:{running_server.port}/api/integrations/caps-int/capabilities"
         )
@@ -531,9 +527,7 @@ class TestM46IntegrationAPI:
     def test_integration_detail_unknown_is_404(self, running_server: LocalAPIServer) -> None:
         """GET /api/integrations/<unknown> returns 404."""
         with pytest.raises(urllib.error.HTTPError) as excinfo:
-            _get(
-                f"http://127.0.0.1:{running_server.port}/api/integrations/no-such-int"
-            )
+            _get(f"http://127.0.0.1:{running_server.port}/api/integrations/no-such-int")
         assert excinfo.value.code == 404
 
     def test_integration_capabilities_unknown_is_404(self, running_server: LocalAPIServer) -> None:
@@ -546,10 +540,12 @@ class TestM46IntegrationAPI:
 
     def test_integration_enable_and_disable(self, running_server: LocalAPIServer) -> None:
         """POST enable/disable toggles the integration's enabled state."""
-        running_server.register_integration({
-            "integration_id": "toggle-int",
-            "capabilities": ["cap-z"],
-        })
+        running_server.register_integration(
+            {
+                "integration_id": "toggle-int",
+                "capabilities": ["cap-z"],
+            }
+        )
 
         # Disable
         status, body = _post(
@@ -595,19 +591,23 @@ class TestM46IntegrationAPI:
 
     def test_disabled_integration_cannot_execute(self, running_server: LocalAPIServer) -> None:
         """A capability belonging to a disabled integration is refused at the gateway."""
-        running_server.register_integration({
-            "integration_id": "disabled-int",
-            "capabilities": ["echo.v1"],
-        })
+        running_server.register_integration(
+            {
+                "integration_id": "disabled-int",
+                "capabilities": ["echo.v1"],
+            }
+        )
         _post(
             f"http://127.0.0.1:{running_server.port}/api/integrations/disabled-int/disable",
             b"{}",
         )
 
-        payload = json.dumps({
-            "capability": "echo.v1",
-            "input": {"message": "hello"},
-        }).encode()
+        payload = json.dumps(
+            {
+                "capability": "echo.v1",
+                "input": {"message": "hello"},
+            }
+        ).encode()
         status, body = _post(
             f"http://127.0.0.1:{running_server.port}/api/capabilities/execute",
             payload,
