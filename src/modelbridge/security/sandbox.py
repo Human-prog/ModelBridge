@@ -655,129 +655,135 @@ class InProcessTestBackend:
         pass
 
 
-class NamedPipeIPC:
-    """Named pipe IPC for Windows sandbox communication."""
+if sys.platform == "win32":
 
-    def __init__(self, pipe_name: str, timeout: float = 30.0) -> None:
-        self._pipe_name = pipe_name
-        self._timeout = timeout
-        self._pipe_handle: wintypes.HANDLE | None = None
-        self._connected = False
+    class NamedPipeIPC:
+        """Named pipe IPC for Windows sandbox communication."""
 
-    def connect(self, as_server: bool = True) -> None:
-        """Connect to or create the named pipe."""
-        if sys.platform != "win32":
-            raise SandboxCommunicationError("Named pipes only supported on Windows")
-
-        GENERIC_READ = 0x80000000
-        GENERIC_WRITE = 0x40000000
-        OPEN_EXISTING = 3
-        FILE_FLAG_OVERLAPPED = 0x40000000
-        PIPE_ACCESS_DUPLEX = 0x00000003
-        PIPE_TYPE_MESSAGE = 0x00000004
-        PIPE_READMODE_MESSAGE = 0x00000002
-        PIPE_WAIT = 0x00000000
-        PIPE_UNLIMITED_INSTANCES = 255
-
-        kernel32 = ctypes.windll.kernel32
-
-        if as_server:
-            # Create pipe server
-            self._pipe_handle = kernel32.CreateNamedPipeW(
-                ctypes.c_wchar_p(self._pipe_name),
-                PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
-                PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
-                PIPE_UNLIMITED_INSTANCES,
-                65536,  # out buffer
-                65536,  # in buffer
-                int(self._timeout * 1000),  # timeout ms
-                None,  # security attributes
-            )
-            if not self._pipe_handle or self._pipe_handle == wintypes.HANDLE(-1).value:
-                raise SandboxCommunicationError(f"CreateNamedPipe failed: {ctypes.GetLastError()}")
-
-            # Wait for client connection
-            result = kernel32.ConnectNamedPipe(self._pipe_handle, None)
-            if not result and ctypes.GetLastError() != 535:  # ERROR_PIPE_CONNECTED
-                kernel32.CloseHandle(self._pipe_handle)
-                raise SandboxCommunicationError(f"ConnectNamedPipe failed: {ctypes.GetLastError()}")
-        else:
-            # Connect as client
-            while True:
-                self._pipe_handle = kernel32.CreateFileW(
-                    ctypes.c_wchar_p(self._pipe_name),
-                    GENERIC_READ | GENERIC_WRITE,
-                    0,  # no sharing
-                    None,  # security attributes
-                    OPEN_EXISTING,
-                    0,  # flags
-                    None,  # template
-                )
-                if self._pipe_handle and self._pipe_handle != wintypes.HANDLE(-1).value:
-                    break
-                error = ctypes.GetLastError()
-                if error != 231:  # ERROR_PIPE_BUSY
-                    raise SandboxCommunicationError(f"CreateFile failed: {error}")
-                # Wait for pipe to become available
-                if not kernel32.WaitNamedPipeW(
-                    ctypes.c_wchar_p(self._pipe_name), int(self._timeout * 1000)
-                ):
-                    raise SandboxCommunicationError("WaitNamedPipe timeout")
-
-        self._connected = True
-
-    def send(self, message: dict[str, Any]) -> None:
-        """Send a JSON message over the pipe."""
-        if not self._connected or not self._pipe_handle:
-            raise SandboxCommunicationError("Pipe not connected")
-
-        data = json.dumps(message).encode("utf-8") + b"\n"
-        kernel32 = ctypes.windll.kernel32
-
-        written = wintypes.DWORD()
-        result = kernel32.WriteFile(
-            self._pipe_handle,
-            data,
-            len(data),
-            ctypes.byref(written),
-            None,  # overlapped (synchronous for now)
-        )
-        if not result:
-            raise SandboxCommunicationError(f"WriteFile failed: {ctypes.GetLastError()}")
-
-    def receive(self, timeout: float | None = None) -> dict[str, Any] | None:
-        """Receive a JSON message from the pipe."""
-        if not self._connected or not self._pipe_handle:
-            raise SandboxCommunicationError("Pipe not connected")
-
-        kernel32 = ctypes.windll.kernel32
-        buffer = ctypes.create_string_buffer(65536)
-        read = wintypes.DWORD()
-
-        # For simplicity, use synchronous read with timeout via WaitForSingleObject on pipe
-        # Real implementation would use overlapped I/O
-        result = kernel32.ReadFile(self._pipe_handle, buffer, 65536, ctypes.byref(read), None)
-
-        if not result:
-            error = ctypes.GetLastError()
-            if error == 109:  # ERROR_BROKEN_PIPE
-                return None
-            raise SandboxCommunicationError(f"ReadFile failed: {error}")
-
-        if read.value == 0:
-            return None
-
-        try:
-            return cast("dict[str, Any]", json.loads(buffer.raw[: read.value].decode("utf-8")))
-        except json.JSONDecodeError:
-            return None
-
-    def close(self) -> None:
-        """Close the pipe handle."""
-        if self._pipe_handle:
-            ctypes.windll.kernel32.CloseHandle(self._pipe_handle)
-            self._pipe_handle = None
+        def __init__(self, pipe_name: str, timeout: float = 30.0) -> None:
+            self._pipe_name = pipe_name
+            self._timeout = timeout
+            self._pipe_handle: wintypes.HANDLE | None = None
             self._connected = False
+
+        def connect(self, as_server: bool = True) -> None:
+            """Connect to or create the named pipe."""
+            if sys.platform != "win32":
+                raise SandboxCommunicationError("Named pipes only supported on Windows")
+
+            GENERIC_READ = 0x80000000
+            GENERIC_WRITE = 0x40000000
+            OPEN_EXISTING = 3
+            FILE_FLAG_OVERLAPPED = 0x40000000
+            PIPE_ACCESS_DUPLEX = 0x00000003
+            PIPE_TYPE_MESSAGE = 0x00000004
+            PIPE_READMODE_MESSAGE = 0x00000002
+            PIPE_WAIT = 0x00000000
+            PIPE_UNLIMITED_INSTANCES = 255
+
+            kernel32 = ctypes.windll.kernel32
+
+            if as_server:
+                # Create pipe server
+                self._pipe_handle = kernel32.CreateNamedPipeW(
+                    ctypes.c_wchar_p(self._pipe_name),
+                    PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
+                    PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
+                    PIPE_UNLIMITED_INSTANCES,
+                    65536,  # out buffer
+                    65536,  # in buffer
+                    int(self._timeout * 1000),  # timeout ms
+                    None,  # security attributes
+                )
+                if not self._pipe_handle or self._pipe_handle == wintypes.HANDLE(-1).value:
+                    raise SandboxCommunicationError(
+                        f"CreateNamedPipe failed: {ctypes.GetLastError()}"
+                    )
+
+                # Wait for client connection
+                result = kernel32.ConnectNamedPipe(self._pipe_handle, None)
+                if not result and ctypes.GetLastError() != 535:  # ERROR_PIPE_CONNECTED
+                    kernel32.CloseHandle(self._pipe_handle)
+                    raise SandboxCommunicationError(
+                        f"ConnectNamedPipe failed: {ctypes.GetLastError()}"
+                    )
+            else:
+                # Connect as client
+                while True:
+                    self._pipe_handle = kernel32.CreateFileW(
+                        ctypes.c_wchar_p(self._pipe_name),
+                        GENERIC_READ | GENERIC_WRITE,
+                        0,  # no sharing
+                        None,  # security attributes
+                        OPEN_EXISTING,
+                        0,  # flags
+                        None,  # template
+                    )
+                    if self._pipe_handle and self._pipe_handle != wintypes.HANDLE(-1).value:
+                        break
+                    error = ctypes.GetLastError()
+                    if error != 231:  # ERROR_PIPE_BUSY
+                        raise SandboxCommunicationError(f"CreateFile failed: {error}")
+                    # Wait for pipe to become available
+                    if not kernel32.WaitNamedPipeW(
+                        ctypes.c_wchar_p(self._pipe_name), int(self._timeout * 1000)
+                    ):
+                        raise SandboxCommunicationError("WaitNamedPipe timeout")
+
+            self._connected = True
+
+        def send(self, message: dict[str, Any]) -> None:
+            """Send a JSON message over the pipe."""
+            if not self._connected or not self._pipe_handle:
+                raise SandboxCommunicationError("Pipe not connected")
+
+            data = json.dumps(message).encode("utf-8") + b"\n"
+            kernel32 = ctypes.windll.kernel32
+
+            written = wintypes.DWORD()
+            result = kernel32.WriteFile(
+                self._pipe_handle,
+                data,
+                len(data),
+                ctypes.byref(written),
+                None,  # overlapped (synchronous for now)
+            )
+            if not result:
+                raise SandboxCommunicationError(f"WriteFile failed: {ctypes.GetLastError()}")
+
+        def receive(self, timeout: float | None = None) -> dict[str, Any] | None:
+            """Receive a JSON message from the pipe."""
+            if not self._connected or not self._pipe_handle:
+                raise SandboxCommunicationError("Pipe not connected")
+
+            kernel32 = ctypes.windll.kernel32
+            buffer = ctypes.create_string_buffer(65536)
+            read = wintypes.DWORD()
+
+            # For simplicity, use synchronous read with timeout via WaitForSingleObject on pipe
+            # Real implementation would use overlapped I/O
+            result = kernel32.ReadFile(self._pipe_handle, buffer, 65536, ctypes.byref(read), None)
+
+            if not result:
+                error = ctypes.GetLastError()
+                if error == 109:  # ERROR_BROKEN_PIPE
+                    return None
+                raise SandboxCommunicationError(f"ReadFile failed: {error}")
+
+            if read.value == 0:
+                return None
+
+            try:
+                return cast("dict[str, Any]", json.loads(buffer.raw[: read.value].decode("utf-8")))
+            except json.JSONDecodeError:
+                return None
+
+        def close(self) -> None:
+            """Close the pipe handle."""
+            if self._pipe_handle:
+                ctypes.windll.kernel32.CloseHandle(self._pipe_handle)
+                self._pipe_handle = None
+                self._connected = False
 
 
 class StdioIPC:
@@ -884,7 +890,7 @@ class SandboxManager:
                 # This is a simplification - real implementation would track process
                 return None
 
-            if sandbox_info.pipe_name:
+            if sys.platform == "win32" and sandbox_info.pipe_name:
                 ipc = NamedPipeIPC(sandbox_info.pipe_name, sandbox_info.policy.timeout_seconds)
                 try:
                     ipc.connect(as_server=True)

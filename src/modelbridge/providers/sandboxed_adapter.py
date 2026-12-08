@@ -6,6 +6,7 @@ import abc
 import logging
 import os
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -125,8 +126,8 @@ class AdapterProcess:
                 )
                 send_fn, recv_fn = create_stdio_transport(self._process)
             else:
-                # For production, use named pipe
-                if self._sandbox_info.pipe_name:
+                # For production, use named pipe (Windows only)
+                if sys.platform == "win32" and self._sandbox_info.pipe_name:
                     from .sandbox import NamedPipeIPC
 
                     ipc = NamedPipeIPC(self._sandbox_info.pipe_name, policy.timeout_seconds)
