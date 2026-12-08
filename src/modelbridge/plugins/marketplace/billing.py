@@ -325,9 +325,7 @@ def list_subscriptions() -> list[Subscription]:
 
 def list_customer_subscriptions(customer_id: str) -> list[Subscription]:
     return [
-        Subscription(**s)
-        for s in _subscriptions().values()
-        if s.get("customer_id") == customer_id
+        Subscription(**s) for s in _subscriptions().values() if s.get("customer_id") == customer_id
     ]
 
 
@@ -386,8 +384,8 @@ def update_subscription_plan(subscription_id: str, new_plan_id: str) -> Subscrip
         if period_end_dt > now:
             total_days = max((period_end_dt - datetime.fromisoformat(period_start)).days, 1)
             remaining_days = max((period_end_dt - now).days, 0)
-            credit_cents = int(
-                round((remaining_days / total_days) * int(old_plan.get("price_cents", 0) or 0))
+            credit_cents = round(
+                (remaining_days / total_days) * int(old_plan.get("price_cents", 0) or 0)
             )
 
     interval = str(new_plan.get("interval", "month"))
@@ -433,9 +431,7 @@ def enforce_trial_expiry(subscription: Subscription) -> Subscription:
         data = _subscriptions()
         data[subscription.id] = subscription.to_dict()
         _save_subscriptions(data)
-        _LOGGER.info(
-            "Trial expired for subscription %s -> past_due", subscription.id
-        )
+        _LOGGER.info("Trial expired for subscription %s -> past_due", subscription.id)
     return subscription
 
 
@@ -477,7 +473,9 @@ def record_invoice(
     data = _invoices()
     data[invoice.id] = invoice.to_dict()
     _save_invoices(data)
-    _LOGGER.info("Recorded invoice %s for customer %s (%d cents)", invoice.id, customer_id, amount_cents)
+    _LOGGER.info(
+        "Recorded invoice %s for customer %s (%d cents)", invoice.id, customer_id, amount_cents
+    )
     return invoice
 
 
@@ -489,11 +487,7 @@ def get_invoice(invoice_id: str) -> Invoice | None:
 
 
 def list_customer_invoices(customer_id: str) -> list[Invoice]:
-    return [
-        Invoice(**inv)
-        for inv in _invoices().values()
-        if inv.get("customer_id") == customer_id
-    ]
+    return [Invoice(**inv) for inv in _invoices().values() if inv.get("customer_id") == customer_id]
 
 
 def pay_invoice(invoice_id: str) -> Invoice:
@@ -561,9 +555,7 @@ def customer_entitlement(customer_id: str, plugin_name: str) -> dict[str, Any]:
         if plugin_name not in plan.get("plugins", []):
             continue
         period_end = subscription.current_period_end
-        if period_end is not None and datetime.now(UTC) > datetime.fromisoformat(
-            period_end
-        ):
+        if period_end is not None and datetime.now(UTC) > datetime.fromisoformat(period_end):
             continue
         trial_end = subscription.trial_end
         if (
@@ -634,7 +626,7 @@ def create_customer_endpoint(request: CreateCustomerRequest) -> dict[str, Any]:
     try:
         customer = create_customer(request.email, request.username)
     except BillingError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return customer.to_dict()
 
 
@@ -649,11 +641,9 @@ def get_customer_endpoint(customer_id: str) -> dict[str, Any]:
 @router.post("/subscriptions", status_code=status.HTTP_201_CREATED)
 def create_subscription_endpoint(request: CreateSubscriptionRequest) -> dict[str, Any]:
     try:
-        subscription = create_subscription(
-            request.customer_id, request.plan_id, request.trial_days
-        )
+        subscription = create_subscription(request.customer_id, request.plan_id, request.trial_days)
     except BillingError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return subscription.to_dict()
 
 
@@ -664,18 +654,16 @@ def cancel_subscription_endpoint(
     try:
         subscription = cancel_subscription(subscription_id, request.at_period_end)
     except BillingError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return subscription.to_dict()
 
 
 @router.post("/subscriptions/{subscription_id}/plan")
-def update_plan_endpoint(
-    subscription_id: str, request: UpdatePlanRequest
-) -> dict[str, Any]:
+def update_plan_endpoint(subscription_id: str, request: UpdatePlanRequest) -> dict[str, Any]:
     try:
         subscription = update_subscription_plan(subscription_id, request.new_plan_id)
     except BillingError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return subscription.to_dict()
 
 
@@ -704,7 +692,7 @@ def record_invoice_endpoint(request: RecordInvoiceRequest) -> dict[str, Any]:
             request.status,
         )
     except BillingError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return invoice.to_dict()
 
 
@@ -713,7 +701,7 @@ def pay_invoice_endpoint(invoice_id: str) -> dict[str, Any]:
     try:
         invoice = pay_invoice(invoice_id)
     except BillingError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return invoice.to_dict()
 
 
@@ -729,12 +717,10 @@ def generate_receipt_endpoint(invoice_id: str) -> dict[str, Any]:
     try:
         receipt = generate_receipt(invoice_id)
     except BillingError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return receipt
 
 
-@router.get(
-    "/entitlements/{customer_id}/{plugin_name}", response_model=EntitlementResponse
-)
+@router.get("/entitlements/{customer_id}/{plugin_name}", response_model=EntitlementResponse)
 def entitlement_endpoint(customer_id: str, plugin_name: str) -> dict[str, Any]:
     return customer_entitlement(customer_id, plugin_name)

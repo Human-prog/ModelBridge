@@ -4,10 +4,8 @@ Run with: python3 -m pytest tests/marketplace/ -q
 """
 
 import importlib
-import sys
 import types
 
-import jwt
 from fastapi.testclient import TestClient
 
 import modelbridge.plugins.marketplace.api as api_module
@@ -259,7 +257,7 @@ def test_verify_license_invalid_and_expired(tmp_path, monkeypatch):
     assert bad["error"] is not None
 
     # Expired: build key with past expiry
-    from datetime import datetime, timedelta, UTC
+    from datetime import UTC, datetime, timedelta
 
     key = api_module.create_license_key(
         "dave@example.com",
@@ -365,7 +363,6 @@ def test_download_wrong_plugin_license_rejected(tmp_path, monkeypatch):
 
 
 def test_jwt_not_configured_returns_error(tmp_path, monkeypatch):
-    import os
 
     monkeypatch.delenv("MODELBRIDGE_MARKETPLACE_SECRET", raising=False)
     importlib.reload(api_module)

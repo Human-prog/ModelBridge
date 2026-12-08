@@ -10,9 +10,10 @@ from __future__ import annotations
 import json
 import logging
 import os
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable, cast
+from typing import Any, cast
 from uuid import uuid4
 
 import jwt
@@ -22,7 +23,7 @@ from fastapi.responses import JSONResponse
 _LOGGER = logging.getLogger(__name__)
 
 _JWT_SECRET = os.environ.get("MODELBRIDGE_MARKETPLACE_SECRET")
-_MIN_JWT_SECRET_BYTES=32
+_MIN_JWT_SECRET_BYTES = 32
 if not _JWT_SECRET:
     _LOGGER.warning(
         "MODELBRIDGE_MARKETPLACE_SECRET is not set; license verification "
@@ -102,8 +103,8 @@ _SUBSCRIPTION_PLUGINS = {"admin-dashboard", "plumbing-pro"}
 def _catalog() -> dict[str, dict[str, Any]]:
     try:
         from modelbridge.plugins.marketplace.packages import (
-            PREMIUM_PLUGINS,
             _PLUMBING_DB,
+            PREMIUM_PLUGINS,
         )
     except Exception:
         PREMIUM_PLUGINS = {}
@@ -233,9 +234,7 @@ def create_license_key(
     return token
 
 
-def verify_license_key(
-    license_key: str, plugin_name: str | None = None
-) -> dict[str, Any]:
+def verify_license_key(license_key: str, plugin_name: str | None = None) -> dict[str, Any]:
     result: dict[str, Any] = {
         "valid": False,
         "jti": None,
@@ -286,8 +285,7 @@ def verify_license_key(
             "plugin_name": entry.get("plugin_name") or payload.get("plugin"),
             "type": entry.get("type") or payload.get("typ"),
             "trial": bool(entry.get("trial", payload.get("trial", False))),
-            "expires_at": entry.get("expires_at")
-            or (exp.isoformat() if exp else None),
+            "expires_at": entry.get("expires_at") or (exp.isoformat() if exp else None),
         }
     )
     return result
@@ -315,21 +313,15 @@ def revoke_license(license_key: str) -> bool:
     entry["revoked"] = True
     entry["revoked_at"] = _iso_now()
     _save_licenses(licenses)
-    _LOGGER.info(
-        "Revoked license for %s (jti=%s)", entry.get("plugin_name"), entry.get("jti")
-    )
+    _LOGGER.info("Revoked license for %s (jti=%s)", entry.get("plugin_name"), entry.get("jti"))
     return True
 
 
-def store_license(
-    plugin_name: str, license_key: str, user_id: str | None = None
-) -> None:
+def store_license(plugin_name: str, license_key: str, user_id: str | None = None) -> None:
     _require_jwt_configured()
     verification = verify_license_key(license_key)
     if not verification.get("valid"):
-        _LOGGER.warning(
-            "Attempted to store invalid license key for %s", plugin_name
-        )
+        _LOGGER.warning("Attempted to store invalid license key for %s", plugin_name)
         return
     licenses = _load_licenses()
     licenses[license_key] = {
@@ -451,7 +443,11 @@ def issue_license_for_session(
         _LOGGER.exception("Failed to retrieve Stripe session %s", checkout_session_id)
         return None
 
-    if (session.get("payment_status") if hasattr(session, "get") else getattr(session, "payment_status", None)) != "paid":
+    if (
+        session.get("payment_status")
+        if hasattr(session, "get")
+        else getattr(session, "payment_status", None)
+    ) != "paid":
         return None
 
     plugin_name = pending["plugin_name"]
@@ -585,8 +581,7 @@ def health() -> dict[str, Any]:
         "status": "ok",
         "jwt_configured": bool(_JWT_SECRET),
         "jwt_secret_adequate": bool(
-            _JWT_SECRET
-            and len(_JWT_SECRET.encode("utf-8")) >= _MIN_JWT_SECRET_BYTES
+            _JWT_SECRET and len(_JWT_SECRET.encode("utf-8")) >= _MIN_JWT_SECRET_BYTES
         ),
         "stripe_configured": _stripe_configured(),
         "webhook_configured": bool(STRIPE_WEBHOOK_SECRET),
@@ -640,12 +635,8 @@ def purchase_plugin(body: dict[str, Any]) -> JSONResponse:
     _require_jwt_configured()
     plugin_name = body.get("plugin_name")
     customer_email = body.get("customer_email", "")
-    success_url = body.get(
-        "success_url", "http://127.0.0.1:8765/marketplace/success"
-    )
-    cancel_url = body.get(
-        "cancel_url", "http://127.0.0.1:8765/marketplace/cancel"
-    )
+    success_url = body.get("success_url", "http://127.0.0.1:8765/marketplace/success")
+    cancel_url = body.get("cancel_url", "http://127.0.0.1:8765/marketplace/cancel")
 
     if not plugin_name:
         raise HTTPException(
@@ -739,9 +730,7 @@ def revoke_license_endpoint(body: dict[str, Any]) -> JSONResponse:
 
 
 @app.get("/api/marketplace/verify-license")
-def verify_license_endpoint_get(
-    license_key: str, plugin_name: str | None = None
-) -> JSONResponse:
+def verify_license_endpoint_get(license_key: str, plugin_name: str | None = None) -> JSONResponse:
     _require_jwt_configured()
     result = verify_license_key(license_key, plugin_name=plugin_name)
     return JSONResponse(content=result)
@@ -756,9 +745,7 @@ def trial_status_endpoint(license_key: str) -> JSONResponse:
     trial = bool(verification.get("trial"))
     expires = _parse_instant(verification.get("expires_at"))
     if not trial or expires is None:
-        return JSONResponse(
-            content={"status": "full", "remaining_days": None, "expired": False}
-        )
+        return JSONResponse(content={"status": "full", "remaining_days": None, "expired": False})
     remaining = (expires - datetime.now(UTC)).total_seconds() / 86400
     expired = remaining <= 0
     return JSONResponse(

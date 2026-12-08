@@ -20,7 +20,7 @@ class _FakeResponse:
     def read(self) -> bytes:
         return json.dumps(self._payload).encode()
 
-    def __enter__(self) -> "_FakeResponse":
+    def __enter__(self) -> _FakeResponse:
         return self
 
     def __exit__(self, *args: Any) -> None:
