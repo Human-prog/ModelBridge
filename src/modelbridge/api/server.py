@@ -14,6 +14,7 @@ All request paths are audited (metadata only) and obey routing policy.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import json
 import logging
@@ -397,7 +398,9 @@ class LocalAPIServer:
         self._services: Services | None = None
         self._capability_gateway: CapabilityExecutionService | None = None
         # Milestone 4 integration components
-        self._audit_log: AuditLog = AuditLog(path=self.audit_path, retention_days=audit_retention_days)
+        self._audit_log: AuditLog = AuditLog(
+            path=self.audit_path, retention_days=audit_retention_days
+        )
         self._credential_manager: CredentialManager = CredentialManager(
             audit_log=self._audit_log,
             production_mode=production_mode,
@@ -494,9 +497,7 @@ class LocalAPIServer:
         """
         if self._capability_gateway is None:
             engine = AuthorizationEngine()
-            engine.register_policy(
-                "capability.execute", Permission.ALLOW, {Scope.EXECUTE}
-            )
+            engine.register_policy("capability.execute", Permission.ALLOW, {Scope.EXECUTE})
             catalog = CapabilityCatalog()
             catalog.register_builtin(
                 BuiltinCapability.create(
@@ -582,11 +583,9 @@ class LocalAPIServer:
                 subject_cn = None
                 for part in client_cert.split(";"):
                     part = part.strip()
-                    if part.startswith("subject="):
-                        # Extract CN from subject
-                        if "CN=" in part:
-                            subject_cn = part.split("CN=")[1].split(",")[0].split("/")[0]
-                            break
+                    if part.startswith("subject=") and "CN=" in part:
+                        subject_cn = part.split("CN=")[1].split(",")[0].split("/")[0]
+                        break
                 if subject_cn:
                     return Principal(id=f"mtls:{subject_cn}", source="mtls"), None
 
@@ -1132,7 +1131,11 @@ class LocalAPIServer:
             try:
                 removed = self._audit_log.cleanup_old_events()
                 if removed:
-                    LOGGER.info("Audit log cleanup: removed %d events older than %d days", removed, self.audit_retention_days)
+                    LOGGER.info(
+                        "Audit log cleanup: removed %d events older than %d days",
+                        removed,
+                        self.audit_retention_days,
+                    )
             except Exception as exc:  # pragma: no cover - defensive
                 LOGGER.warning("Audit log cleanup failed: %s", exc)
 
@@ -1158,8 +1161,12 @@ class LocalAPIServer:
 
             # Use generated paths
             mtls.ca_cert_path = mtls.ca_cert_path or (mtls.cert_store_path / "ca" / "ca.pem")
-            mtls.server_cert_path = mtls.server_cert_path or (mtls.cert_store_path / "server" / "server.pem")
-            mtls.server_key_path = mtls.server_key_path or (mtls.cert_store_path / "server" / "server-key.pem")
+            mtls.server_cert_path = mtls.server_cert_path or (
+                mtls.cert_store_path / "server" / "server.pem"
+            )
+            mtls.server_key_path = mtls.server_key_path or (
+                mtls.cert_store_path / "server" / "server-key.pem"
+            )
 
         # Validate required files exist
         if not mtls.ca_cert_path or not mtls.ca_cert_path.exists():
@@ -1171,7 +1178,9 @@ class LocalAPIServer:
 
         # Create SSL context
         context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
-        context.load_cert_chain(certfile=str(mtls.server_cert_path), keyfile=str(mtls.server_key_path))
+        context.load_cert_chain(
+            certfile=str(mtls.server_cert_path), keyfile=str(mtls.server_key_path)
+        )
         context.load_verify_locations(cafile=str(mtls.ca_cert_path))
 
         if mtls.require_client_cert:
@@ -1215,7 +1224,9 @@ class LocalAPIServer:
             "is_running": self.is_running,
             "loopback_only": self.host in _LOOPBACK_HOSTS,
             "auth_required": self.host not in _LOOPBACK_HOSTS,
-            "auth_mode": "mtls" if mtls.enabled else ("bearer" if self.host not in _LOOPBACK_HOSTS else "loopback"),
+            "auth_mode": "mtls"
+            if mtls.enabled
+            else ("bearer" if self.host not in _LOOPBACK_HOSTS else "loopback"),
             "mtls_enabled": mtls.enabled,
             "mtls_require_client_cert": mtls.require_client_cert,
             "mtls_auto_generate": mtls.auto_generate,
@@ -1243,17 +1254,17 @@ class LocalAPIServer:
             "state": state.state,  # PKCEState has state field
         }
 
-    def oidc_callback(
-        self, code: str, state: str
-    ) -> dict[str, Any]:
+    def oidc_callback(self, code: str, state: str) -> dict[str, Any]:
         """Handle OIDC callback and exchange code for tokens."""
         if not self._oidc_enabled or self._oidc_client is None:
             raise ValueError("OIDC is not enabled")
-        token_response, id_token = self._run_async(self._oidc_client.exchange_code(code=code, state=state))
+        token_response, id_token = self._run_async(
+            self._oidc_client.exchange_code(code=code, state=state)
+        )
         return {
             "access_token": token_response.access_token,
             "refresh_token": token_response.refresh_token,
-            "id_token": id_token.model_dump() if hasattr(id_token, 'model_dump') else str(id_token),
+            "id_token": id_token.model_dump() if hasattr(id_token, "model_dump") else str(id_token),
             "expires_in": token_response.expires_in,
             "token_type": token_response.token_type,
         }
@@ -1310,8 +1321,18 @@ class LocalAPIServer:
             "id_token_signing_alg_values_supported": ["RS256"],
             "token_endpoint_auth_methods_supported": ["client_secret_post", "client_secret_basic"],
             "claims_supported": [
-                "sub", "iss", "aud", "exp", "iat", "auth_time", "nonce",
-                "email", "email_verified", "name", "preferred_username", "picture"
+                "sub",
+                "iss",
+                "aud",
+                "exp",
+                "iat",
+                "auth_time",
+                "nonce",
+                "email",
+                "email_verified",
+                "name",
+                "preferred_username",
+                "picture",
             ],
         }
 
@@ -1323,9 +1344,13 @@ class LocalAPIServer:
         """Begin WebAuthn credential registration."""
         if not self._webauthn_enabled or self._webauthn_manager is None:
             raise ValueError("WebAuthn is not enabled")
-        options, state = self._webauthn_manager.start_registration(username, display_name or username)
+        options, state = self._webauthn_manager.start_registration(
+            username, display_name or username
+        )
         # Convert options to dict for JSON serialization
-        options_dict = dataclasses.asdict(options) if dataclasses.is_dataclass(options) else options.__dict__
+        options_dict = (
+            dataclasses.asdict(options) if dataclasses.is_dataclass(options) else options.__dict__
+        )
         state_dict = {
             "challenge": state.challenge,
             "user_id": state.user_id,
@@ -1346,6 +1371,7 @@ class LocalAPIServer:
         if not self._webauthn_enabled or self._webauthn_manager is None:
             raise ValueError("WebAuthn is not enabled")
         from webauthn.helpers.structs import RegistrationCredential
+
         cred = RegistrationCredential(**credential)
         credential_obj = self._webauthn_manager.complete_registration(state["challenge"], cred)
         return {
@@ -1358,7 +1384,9 @@ class LocalAPIServer:
         if not self._webauthn_enabled or self._webauthn_manager is None:
             raise ValueError("WebAuthn is not enabled")
         options, state = self._webauthn_manager.start_authentication(username=username)
-        options_dict = dataclasses.asdict(options) if dataclasses.is_dataclass(options) else options.__dict__
+        options_dict = (
+            dataclasses.asdict(options) if dataclasses.is_dataclass(options) else options.__dict__
+        )
         state_dict = {
             "challenge": state.challenge,
             "user_id": state.user_id,
@@ -1379,8 +1407,11 @@ class LocalAPIServer:
         if not self._webauthn_enabled or self._webauthn_manager is None:
             raise ValueError("WebAuthn is not enabled")
         from webauthn.helpers.structs import AuthenticationCredential
+
         cred = AuthenticationCredential(**credential)
-        user, verified_credential = self._webauthn_manager.complete_authentication(state["challenge"], cred)
+        user, verified_credential = self._webauthn_manager.complete_authentication(
+            state["challenge"], cred
+        )
         principal = principal_from_webauthn_user(user, verified_credential)
         return {
             "principal": {
@@ -1407,16 +1438,18 @@ class LocalAPIServer:
             if cred.last_used_at is not None:
                 last_used = datetime.fromtimestamp(cred.last_used_at).isoformat()
 
-            result.append({
-                "credential_id": cred.credential_id,
-                "nickname": cred.nickname,
-                "created_at": created,
-                "last_used": last_used,
-                "sign_count": cred.sign_count,
-                "aaguid": cred.aaguid,
-                "backup_eligible": cred.backup_eligible,
-                "backup_state": cred.backup_state,
-            })
+            result.append(
+                {
+                    "credential_id": cred.credential_id,
+                    "nickname": cred.nickname,
+                    "created_at": created,
+                    "last_used": last_used,
+                    "sign_count": cred.sign_count,
+                    "aaguid": cred.aaguid,
+                    "backup_eligible": cred.backup_eligible,
+                    "backup_state": cred.backup_state,
+                }
+            )
         return result
 
     def webauthn_delete_credential(self, username: str, credential_id: str) -> dict[str, Any]:
@@ -1675,9 +1708,7 @@ class LocalAPIServer:
         input_data = data.get("input_data")
         return self.services.executions.create_execution(workflow_id, input_data)
 
-    def transition_execution(
-        self, execution_id: str, data: dict[str, Any]
-    ) -> dict[str, Any]:
+    def transition_execution(self, execution_id: str, data: dict[str, Any]) -> dict[str, Any]:
         new_status = data.get("status", "")
         output = data.get("output")
         error = data.get("error")
@@ -1738,9 +1769,7 @@ class LocalAPIServer:
                 operation_type=OperationType.CAPABILITY_EXECUTE,
                 outcome=OperationOutcome.REFUSED,
                 phase_reached=OperationPhase.INSPECT,
-                message=(
-                    "authenticated actor is required"
-                ),
+                message=("authenticated actor is required"),
                 started_at=datetime.now(UTC),
                 diagnostics=("authenticated actor is required",),
             )
@@ -1763,9 +1792,7 @@ class LocalAPIServer:
                     operation_type=OperationType.CAPABILITY_EXECUTE,
                     outcome=OperationOutcome.REFUSED,
                     phase_reached=OperationPhase.INSPECT,
-                    message=(
-                        "agent not found or not authorized for the authenticated principal"
-                    ),
+                    message=("agent not found or not authorized for the authenticated principal"),
                     started_at=datetime.now(UTC),
                     diagnostics=(
                         f"agent_id={agent_id!r}, project_id={project_id!r}, actor={actor!r}",
@@ -1872,28 +1899,24 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         Returns a string representation of the client certificate suitable for
         the authenticate method to parse, or None if no certificate is present.
         """
-        # Check if we have an SSL socket with a peer certificate
-        if hasattr(self.request, "getpeercert"):
-            try:
-                cert = self.request.getpeercert()
-                if cert:
-                    # Format as a string similar to what OpenSSL returns
-                    # subject=((('commonName', 'client-id'),),)
-                    subject_parts = []
-                    for component in cert.get("subject", []):
-                        for key, value in component:
-                            subject_parts.append(f"{key}={value}")
-                    subject_str = "/".join(subject_parts)
+        with contextlib.suppress(Exception):
+            cert = self.request.getpeercert()
+            if cert:
+                # Format as a string similar to what OpenSSL returns
+                # subject=((('commonName', 'client-id'),),)
+                subject_parts = []
+                for component in cert.get("subject", []):
+                    for key, value in component:
+                        subject_parts.append(f"{key}={value}")
+                subject_str = "/".join(subject_parts)
 
-                    issuer_parts = []
-                    for component in cert.get("issuer", []):
-                        for key, value in component:
-                            issuer_parts.append(f"{key}={value}")
-                    issuer_str = "/".join(issuer_parts)
+                issuer_parts = []
+                for component in cert.get("issuer", []):
+                    for key, value in component:
+                        issuer_parts.append(f"{key}={value}")
+                issuer_str = "/".join(issuer_parts)
 
-                    return f"subject={subject_str}; issuer={issuer_str}"
-            except Exception:
-                pass
+                return f"subject={subject_str}; issuer={issuer_str}"
         return None
 
     def log_message(self, format: str, *args: object) -> None:
@@ -1901,7 +1924,9 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
 
     def _check_rate_limit(self, principal: Principal) -> bool:
         """Check rate limit for the principal. Returns True if allowed, False if limited."""
-        allowed, remaining, retry_after = self.server.api._rate_limiter.check_and_consume(principal)
+        allowed, _remaining, retry_after = self.server.api._rate_limiter.check_and_consume(
+            principal
+        )
         if not allowed:
             self._send_json(
                 HTTPStatus.TOO_MANY_REQUESTS,
@@ -1946,6 +1971,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         return is_valid, error
 
     _cached_body: bytes | None = None
+
     def _read_body(self) -> bytes:
         """Read request body with size limit. Caches result for reuse."""
         if self._cached_body is not None:
@@ -1987,7 +2013,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             return
         self._principal = principal
         if path.startswith("/api/projects/"):
-            project_id = path[len("/api/projects/"):]
+            project_id = path[len("/api/projects/") :]
             api._record_request("/api/projects/<id>")
             try:
                 api.delete_project(project_id)
@@ -2010,7 +2036,9 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         # Verify request signature if required
         is_valid, error = self._verify_request_signature(body)
         if not is_valid:
-            self._send_json(HTTPStatus.BAD_REQUEST, {"error": f"Invalid request signature: {error}"})
+            self._send_json(
+                HTTPStatus.BAD_REQUEST, {"error": f"Invalid request signature: {error}"}
+            )
             return
 
         # --- Public endpoints (no authentication required) ---
@@ -2024,6 +2052,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
             )
             from urllib.parse import unquote
+
             redirect_uri = unquote(query.get("redirect_uri", "")) or None
             try:
                 result = api.oidc_authorize(redirect_uri=redirect_uri)
@@ -2044,6 +2073,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
             )
             from urllib.parse import unquote
+
             username = unquote(query.get("username", ""))
             display_name = unquote(query.get("display_name", "")) or None
             if not username:
@@ -2060,6 +2090,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
             )
             from urllib.parse import unquote
+
             username = unquote(query.get("username", ""))
             if not username:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
@@ -2075,6 +2106,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
             )
             from urllib.parse import unquote
+
             username = unquote(query.get("username", ""))
             if not username:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
@@ -2110,12 +2142,14 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             return
         self._principal = principal
         if path.startswith("/api/projects/"):
-            project_id = path[len("/api/projects/"):]
+            project_id = path[len("/api/projects/") :]
             api._record_request("/api/projects/<id>")
             try:
                 self._send_json(HTTPStatus.OK, api.get_project(project_id))
             except NotFoundError:
-                self._send_json(HTTPStatus.NOT_FOUND, {"error": "project not found", "project_id": project_id})
+                self._send_json(
+                    HTTPStatus.NOT_FOUND, {"error": "project not found", "project_id": project_id}
+                )
             return
         if path == "/api/status":
             api._record_request("/api/status")
@@ -2158,7 +2192,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, api.integration_health())
         elif path.startswith("/api/integrations/credential-metadata/"):
             api._record_request("/api/integrations/credential-metadata/<reference>")
-            reference = path[len("/api/integrations/credential-metadata/"):]
+            reference = path[len("/api/integrations/credential-metadata/") :]
             try:
                 self._send_json(HTTPStatus.OK, api.credential_metadata(reference))
             except NotFoundError:
@@ -2168,7 +2202,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 )
         elif path.startswith("/api/integrations/") and path != "/api/integrations":
             api._record_request("/api/integrations/<id>")
-            parts = path[len("/api/integrations/"):].split("/")
+            parts = path[len("/api/integrations/") :].split("/")
             integration_id = parts[0]
             if len(parts) == 1:
                 try:
@@ -2235,6 +2269,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
             )
             from urllib.parse import unquote
+
             redirect_uri = unquote(query.get("redirect_uri", "")) or None
             try:
                 result = api.oidc_authorize(redirect_uri=redirect_uri)
@@ -2265,6 +2300,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
             )
             from urllib.parse import unquote
+
             username = unquote(query.get("username", ""))
             display_name = unquote(query.get("display_name", "")) or None
             if not username:
@@ -2280,6 +2316,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
             )
             from urllib.parse import unquote
+
             username = unquote(query.get("username", ""))
             if not username:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
@@ -2294,6 +2331,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
             )
             from urllib.parse import unquote
+
             username = unquote(query.get("username", ""))
             if not username:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
@@ -2326,7 +2364,9 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         # Verify request signature if required
         is_valid, error = self._verify_request_signature(body)
         if not is_valid:
-            self._send_json(HTTPStatus.BAD_REQUEST, {"error": f"Invalid request signature: {error}"})
+            self._send_json(
+                HTTPStatus.BAD_REQUEST, {"error": f"Invalid request signature: {error}"}
+            )
             return
 
         # --- OIDC Authentication Endpoints (public) ---
@@ -2351,7 +2391,10 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 credential = payload.get("credential")
                 state = payload.get("state")
                 if not username or not credential or not state:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username, credential, and state required"})
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "username, credential, and state required"},
+                    )
                     return
                 result = api.webauthn_register_complete(username, credential, state)
                 self._send_json(HTTPStatus.OK, result)
@@ -2365,7 +2408,10 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 credential = payload.get("credential")
                 state = payload.get("state")
                 if not username or not credential or not state:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username, credential, and state required"})
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "username, credential, and state required"},
+                    )
                     return
                 result = api.webauthn_authenticate_complete(username, credential, state)
                 self._send_json(HTTPStatus.OK, result)
@@ -2378,7 +2424,9 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 username = payload.get("username")
                 credential_id = payload.get("credential_id")
                 if not username or not credential_id:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username and credential_id required"})
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST, {"error": "username and credential_id required"}
+                    )
                     return
                 result = api.webauthn_delete_credential(username, credential_id)
                 self._send_json(HTTPStatus.OK, result)
@@ -2423,7 +2471,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             )
             return
         if path.startswith("/api/executions/") and path.endswith("/transition"):
-            execution_id = path[len("/api/executions/"):-len("/transition")]
+            execution_id = path[len("/api/executions/") : -len("/transition")]
             api._record_request("/api/executions/<id>/transition")
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -2452,9 +2500,11 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             except InvalidTransitionError as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
-        if path.startswith("/api/integrations/") and (path.endswith("/enable") or path.endswith("/disable")):
+        if path.startswith("/api/integrations/") and (
+            path.endswith("/enable") or path.endswith("/disable")
+        ):
             api._record_request("/api/integrations/<id>/enable|disable")
-            parts = path[len("/api/integrations/"):].split("/")
+            parts = path[len("/api/integrations/") :].split("/")
             integration_id = parts[0]
             action = parts[1]
             try:
@@ -2485,13 +2535,18 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 )
             return
         if path.startswith("/api/projects/"):
-            project_id = path[len("/api/projects/"):]
+            project_id = path[len("/api/projects/") :]
             api._record_request("/api/projects/<id>")
-            self._send_json(HTTPStatus.METHOD_NOT_ALLOWED, {"error": "DELETE method required", "project_id": project_id})
+            self._send_json(
+                HTTPStatus.METHOD_NOT_ALLOWED,
+                {"error": "DELETE method required", "project_id": project_id},
+            )
             return
         _new_post = {
             "/api/agents": lambda p: api.register_agent(p, principal=self._principal),
-            "/api/capabilities/execute": lambda p: api.execute_capability(p, principal=self._principal),
+            "/api/capabilities/execute": lambda p: api.execute_capability(
+                p, principal=self._principal
+            ),
             "/api/context/packages": lambda p: api.create_context_package(p),
             "/api/context/transfers": lambda p: api.create_context_transfer(p),
             "/api/workflows": lambda p: api.create_workflow(p),
@@ -2663,7 +2718,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         request_host = host_header.rsplit(":", 1)[0].strip("[]")
 
         # Loopback: allow same-host origins (dashboard on different port)
-        if api.host in _LOOPBACK_HOSTS or api.host == "0.0.0.0":  # nosec
+        if api.host in _LOOPBACK_HOSTS or api.host == "0.0.0.0":  # noqa: S104
             if parsed.scheme in ("http", "https") and parsed.hostname == request_host:
                 self.send_header("Access-Control-Allow-Origin", origin)
                 self.send_header("Vary", "Origin")
@@ -2675,7 +2730,9 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         # For now, deny all unless a future --allowed-origins flag is added
         # This is a security hardening measure
 
-    def _send_json(self, status: HTTPStatus, payload: Any, *, headers: dict[str, str] | None = None) -> None:
+    def _send_json(
+        self, status: HTTPStatus, payload: Any, *, headers: dict[str, str] | None = None
+    ) -> None:
         body = json.dumps(payload, default=str).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")

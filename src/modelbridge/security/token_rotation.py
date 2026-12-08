@@ -10,14 +10,15 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
-import time
 import threading
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
-from typing import Any
-from urllib.parse import urlparse
+import time
+from dataclasses import dataclass
 
-from modelbridge.contracts.operation_v1 import OperationOutcome, OperationPhase, OperationType, VerificationDepth
+from modelbridge.contracts.operation_v1 import (
+    OperationOutcome,
+    OperationPhase,
+    OperationType,
+)
 from modelbridge.security.audit import AuditEvent, AuditLog
 from modelbridge.security.securecore import SecureCoreError
 
@@ -126,7 +127,8 @@ class TokenManager:
             if self._current_token_hash and self._current_token_hash in self._tokens:
                 return self._tokens[self._current_token_hash][0]
             # Should never happen - _rotate_token called in __init__
-            return self._rotate_token()
+            new_hash = self._rotate_token()
+            return self._tokens[new_hash][0]
 
     def get_current_token_hash(self) -> str:
         """Get the hash identifier of the current token."""
@@ -180,6 +182,7 @@ class TokenManager:
         """Validate a token string (base64 encoded)."""
         try:
             import base64
+
             token_bytes = base64.b64decode(token)
         except Exception:
             return False, None

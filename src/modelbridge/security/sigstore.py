@@ -6,14 +6,12 @@ Sigstore (cosign/fulcio/rekor). No long-lived private keys stored in the repo.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import subprocess
-import tempfile
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 
 @dataclass
@@ -85,10 +83,12 @@ class SigstoreClient:
             env["COSIGN_OIDC_ISSUER"] = self.oidc_issuer
         return env
 
-    def _run_cosign(self, args: list[str], check: bool = True) -> subprocess.CompletedProcess:
+    def _run_cosign(self, args: list[str], check: bool = True) -> subprocess.CompletedProcess[str]:
         """Run cosign command."""
-        cmd = [str(self.cosign_path)] + args
-        return subprocess.run(cmd, capture_output=True, text=True, env=self._cosign_env(), check=check)
+        cmd = [str(self.cosign_path), *args]
+        return subprocess.run(  # noqa: S603
+            cmd, capture_output=True, text=True, env=self._cosign_env(), check=check
+        )
 
     def sign_artifact(
         self,
@@ -135,12 +135,17 @@ class SigstoreClient:
                 cmd.extend(["--rekor-url", self.rekor_url])
             if self.oidc_issuer:
                 cmd.extend(["--oidc-issuer", self.oidc_issuer])
-            cmd.extend([
-                "--output-signature", str(sig_path),
-                "--output-certificate", str(cert_path),
-                "--bundle", str(bundle_path),
-                str(artifact_path),
-            ])
+            cmd.extend(
+                [
+                    "--output-signature",
+                    str(sig_path),
+                    "--output-certificate",
+                    str(cert_path),
+                    "--bundle",
+                    str(bundle_path),
+                    str(artifact_path),
+                ]
+            )
 
             result = self._run_cosign(cmd, check=False)
 
@@ -157,14 +162,10 @@ class SigstoreClient:
 
             # Parse bundle for Rekor entry if available
             rekor_entry = None
-            if bundle_path.exists():
-                try:
-                    with open(bundle_path) as f:
-                        bundle = json.load(f)
-                    rekor_entry = bundle.get("rekorBundle", {}).get("signedEntryTimestamp", "")
-                except Exception:
-                    pass
-
+            with contextlib.suppress(Exception):
+                with open(bundle_path) as f:
+                    bundle = json.load(f)
+                rekor_entry = bundle.get("rekorBundle", {}).get("signedEntryTimestamp", "")
             return SigstoreSignResult(
                 artifact_path=artifact_path,
                 signature_path=sig_path if sig_path.exists() else None,
@@ -227,11 +228,18 @@ class SigstoreClient:
         try:
             if bundle_path and bundle_path.exists():
                 cmd = ["verify-blob", "--bundle", str(bundle_path), str(artifact_path)]
-            elif certificate_path and certificate_path.exists() and signature_path and signature_path.exists():
+            elif (
+                certificate_path
+                and certificate_path.exists()
+                and signature_path
+                and signature_path.exists()
+            ):
                 cmd = [
                     "verify-blob",
-                    "--certificate", str(certificate_path),
-                    "--signature", str(signature_path),
+                    "--certificate",
+                    str(certificate_path),
+                    "--signature",
+                    str(signature_path),
                     str(artifact_path),
                 ]
             else:
@@ -260,7 +268,7 @@ class SigstoreClient:
             rekor_entry = None
 
             if verified and bundle_path and bundle_path.exists():
-                try:
+                with contextlib.suppress(Exception):
                     with open(bundle_path) as f:
                         bundle = json.load(f)
                     cert = bundle.get("certificate", "")
@@ -268,8 +276,6 @@ class SigstoreClient:
                         # Could parse cert for identity/issuer
                         pass
                     rekor_entry = bundle.get("rekorBundle", {}).get("signedEntryTimestamp", "")
-                except Exception:
-                    pass
 
             return SigstoreVerifyResult(
                 artifact_path=artifact_path,
@@ -308,9 +314,9 @@ class SigstoreClient:
             SigstoreVerifyResult with verification status.
         """
         try:
+            from sigstore.bundle import Bundle
             from sigstore.verify import Verifier
             from sigstore.verify.policy import Identity
-            from sigstore.bundle import Bundle
 
             if not artifact_path.exists():
                 return SigstoreVerifyResult(
@@ -329,14 +335,20 @@ class SigstoreClient:
                 issuer="",
             )
 
-            verifier = Verifier.staging() if "staging" in (self.fulcio_url or "") else Verifier.production()
+            verifier = (
+                Verifier.staging()
+                if "staging" in (self.fulcio_url or "")
+                else Verifier.production()
+            )
             verifier.verify(artifact_bytes, bundle, policy)
 
             return SigstoreVerifyResult(
                 artifact_path=artifact_path,
                 verified=True,
                 certificate_identity=self.oidc_issuer,
-                rekor_entry=bundle.rekor_bundle.signed_entry_timestamp if bundle.rekor_bundle else None,
+                rekor_entry=bundle.rekor_bundle.signed_entry_timestamp
+                if bundle.rekor_bundle
+                else None,
             )
 
         except ImportError:
@@ -531,7 +543,9 @@ jobs:
     return output_path
 
 
-def verify_sigstore_bundle(bundle_path: Path, artifact_path: Path, expected_identity: str | None = None) -> bool:
+def verify_sigstore_bundle(
+    bundle_path: Path, artifact_path: Path, expected_identity: str | None = None
+) -> bool:
     """Convenience function to verify a Sigstore bundle.
 
     Args:

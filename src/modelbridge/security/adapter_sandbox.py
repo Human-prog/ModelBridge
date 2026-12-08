@@ -3,20 +3,23 @@
 from __future__ import annotations
 
 import abc
+import contextlib
 import json
 import logging
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable
+from typing import Any, cast
 
 logger = logging.getLogger(__name__)
 
 
 class AdapterMethod(Enum):
     """Standard methods that sandboxed adapters must implement."""
+
     INITIALIZE = "initialize"
     EXECUTE = "execute"
     HEALTH_CHECK = "health_check"
@@ -27,6 +30,7 @@ class AdapterMethod(Enum):
 
 class AdapterErrorCode(Enum):
     """Standard error codes for adapter responses."""
+
     SUCCESS = 0
     INVALID_REQUEST = 1
     METHOD_NOT_FOUND = 2
@@ -44,6 +48,7 @@ class AdapterErrorCode(Enum):
 @dataclass
 class AdapterRequest:
     """JSON-RPC request to sandboxed adapter."""
+
     jsonrpc: str = "2.0"
     id: str = field(default_factory=lambda: str(uuid.uuid4()))
     method: str = ""
@@ -54,6 +59,7 @@ class AdapterRequest:
 @dataclass
 class AdapterResponse:
     """JSON-RPC response from sandboxed adapter."""
+
     jsonrpc: str = "2.0"
     id: str = ""
     result: Any = None
@@ -79,6 +85,7 @@ class AdapterResponse:
 @dataclass
 class AdapterCapability:
     """Describes a capability the adapter provides."""
+
     name: str
     description: str
     required_policy_caps: list[str] = field(default_factory=list)
@@ -95,7 +102,7 @@ class AdapterSandboxProtocol:
     def __init__(
         self,
         send_fn: Callable[[dict[str, Any]], None],
-        recv_fn: Callable[[float | None], dict[str, Any] | None],
+        recv_fn: Callable[[float | None], dict[str, Any] | list[dict[str, Any]] | None],
         allowed_methods: set[str] | None = None,
         default_timeout: float = 30.0,
     ) -> None:
@@ -103,14 +110,14 @@ class AdapterSandboxProtocol:
         self._recv = recv_fn
         self._allowed_methods = allowed_methods or {m.value for m in AdapterMethod}
         self._default_timeout = default_timeout
-        self._methods: dict[str, Callable] = {}
+        self._methods: dict[str, Callable[..., Any]] = {}
         self._capabilities: list[AdapterCapability] = []
         self._initialized = False
         self._lock = threading.RLock()
         self._pending: dict[str, threading.Event] = {}
         self._responses: dict[str, AdapterResponse] = {}
 
-    def register_method(self, name: str, handler: Callable) -> None:
+    def register_method(self, name: str, handler: Callable[..., Any]) -> None:
         """Register a method handler."""
         with self._lock:
             self._methods[name] = handler
@@ -127,30 +134,40 @@ class AdapterSandboxProtocol:
         except Exception as e:
             return AdapterResponse(
                 id=request_data.get("id", ""),
-                error={"code": AdapterErrorCode.INVALID_REQUEST.value, "message": f"Invalid request: {e}"}
+                error={
+                    "code": AdapterErrorCode.INVALID_REQUEST.value,
+                    "message": f"Invalid request: {e}",
+                },
             )
 
         # Validate method
         if request.method not in self._allowed_methods:
             return AdapterResponse(
                 id=request.id,
-                error={"code": AdapterErrorCode.METHOD_NOT_FOUND.value, "message": f"Method not allowed: {request.method}"}
+                error={
+                    "code": AdapterErrorCode.METHOD_NOT_FOUND.value,
+                    "message": f"Method not allowed: {request.method}",
+                },
             )
 
-        # Check required capabilities
-        if request.capabilities:
-            if not self._check_capabilities(request.capabilities):
-                return AdapterResponse(
-                    id=request.id,
-                    error={"code": AdapterErrorCode.PERMISSION_DENIED.value, "message": "Insufficient capabilities"}
-                )
+        if request.capabilities and not self._check_capabilities(request.capabilities):
+            return AdapterResponse(
+                id=request.id,
+                error={
+                    "code": AdapterErrorCode.PERMISSION_DENIED.value,
+                    "message": "Insufficient capabilities",
+                },
+            )
 
         # Dispatch to handler
         handler = self._methods.get(request.method)
         if not handler:
             return AdapterResponse(
                 id=request.id,
-                error={"code": AdapterErrorCode.METHOD_NOT_FOUND.value, "message": f"Method not implemented: {request.method}"}
+                error={
+                    "code": AdapterErrorCode.METHOD_NOT_FOUND.value,
+                    "message": f"Method not implemented: {request.method}",
+                },
             )
 
         try:
@@ -159,14 +176,13 @@ class AdapterSandboxProtocol:
             return AdapterResponse(id=request.id, result=result)
         except AdapterException as e:
             return AdapterResponse(
-                id=request.id,
-                error={"code": e.code.value, "message": e.message, "data": e.data}
+                id=request.id, error={"code": e.code.value, "message": e.message, "data": e.data}
             )
         except Exception as e:
             logger.exception("Adapter method error")
             return AdapterResponse(
                 id=request.id,
-                error={"code": AdapterErrorCode.INTERNAL_ERROR.value, "message": str(e)}
+                error={"code": AdapterErrorCode.INTERNAL_ERROR.value, "message": str(e)},
             )
 
     def _check_capabilities(self, required: list[str]) -> bool:
@@ -178,20 +194,24 @@ class AdapterSandboxProtocol:
 
     def send_response(self, response: AdapterResponse) -> None:
         """Send a response back to the caller."""
-        self._send({
-            "jsonrpc": response.jsonrpc,
-            "id": response.id,
-            "result": response.result,
-            "error": response.error,
-        })
+        self._send(
+            {
+                "jsonrpc": response.jsonrpc,
+                "id": response.id,
+                "result": response.result,
+                "error": response.error,
+            }
+        )
 
     def send_notification(self, method: str, params: dict[str, Any]) -> None:
         """Send a notification (no response expected)."""
-        self._send({
-            "jsonrpc": "2.0",
-            "method": method,
-            "params": params,
-        })
+        self._send(
+            {
+                "jsonrpc": "2.0",
+                "method": method,
+                "params": params,
+            }
+        )
 
     def run_loop(self, timeout: float | None = None) -> None:
         """Run the main request handling loop."""
@@ -214,14 +234,17 @@ class AdapterSandboxProtocol:
             except Exception as e:
                 logger.exception("Protocol loop error")
                 # Send error response if we have an ID
-                try:
+                with contextlib.suppress(Exception):
                     if isinstance(data, dict) and "id" in data:
-                        self.send_response(AdapterResponse(
-                            id=data["id"],
-                            error={"code": AdapterErrorCode.INTERNAL_ERROR.value, "message": str(e)}
-                        ))
-                except Exception:
-                    pass
+                        self.send_response(
+                            AdapterResponse(
+                                id=data["id"],
+                                error={
+                                    "code": AdapterErrorCode.INTERNAL_ERROR.value,
+                                    "message": str(e),
+                                },
+                            )
+                        )
 
 
 class AdapterException(Exception):
@@ -240,11 +263,11 @@ class AdapterClient:
     def __init__(
         self,
         send_fn: Callable[[dict[str, Any]], None],
-        recv_fn: Callable[[float | None], dict[str, Any] | None],
+        recv_fn: Callable[[float | None], dict[str, Any] | list[dict[str, Any]] | None],
         default_timeout: float = 30.0,
     ) -> None:
         self._send = send_fn
-        self._recv = recv_fn
+        self._recv: Callable[[float | None], dict[str, Any] | list[dict[str, Any]] | None] = recv_fn
         self._default_timeout = default_timeout
         self._lock = threading.Lock()
         self._pending: dict[str, threading.Event] = {}
@@ -269,18 +292,18 @@ class AdapterClient:
         """Background loop to receive responses."""
         while not self._stop_event.is_set():
             try:
-                data = self._recv(timeout=1.0)
+                data = self._recv(1.0)
                 if data is None:
                     continue
 
-                if "id" in data:
+                if isinstance(data, dict) and "id" in data:
                     # Response to our request
                     response = AdapterResponse(**data)
                     with self._lock:
                         self._responses[response.id] = response
                         if response.id in self._pending:
                             self._pending[response.id].set()
-                elif "method" in data:
+                elif isinstance(data, dict) and "method" in data:
                     # Notification from server
                     logger.debug("Received notification: %s", data.get("method"))
             except Exception:
@@ -308,13 +331,15 @@ class AdapterClient:
             self._pending[request_id] = event
 
         try:
-            self._send({
-                "jsonrpc": "2.0",
-                "id": request_id,
-                "method": request.method,
-                "params": request.params,
-                "capabilities": request.capabilities,
-            })
+            self._send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "method": request.method,
+                    "params": request.params,
+                    "capabilities": request.capabilities,
+                }
+            )
 
             event.wait(timeout or self._default_timeout)
 
@@ -325,7 +350,7 @@ class AdapterClient:
             if response is None:
                 return AdapterResponse(
                     id=request_id,
-                    error={"code": AdapterErrorCode.TIMEOUT.value, "message": "Request timed out"}
+                    error={"code": AdapterErrorCode.TIMEOUT.value, "message": "Request timed out"},
                 )
 
             return response
@@ -336,16 +361,18 @@ class AdapterClient:
                 self._responses.pop(request_id, None)
             return AdapterResponse(
                 id=request_id,
-                error={"code": AdapterErrorCode.INTERNAL_ERROR.value, "message": str(e)}
+                error={"code": AdapterErrorCode.INTERNAL_ERROR.value, "message": str(e)},
             )
 
     def notify(self, method: str, params: dict[str, Any]) -> None:
         """Send a notification (fire and forget)."""
-        self._send({
-            "jsonrpc": "2.0",
-            "method": method,
-            "params": params,
-        })
+        self._send(
+            {
+                "jsonrpc": "2.0",
+                "method": method,
+                "params": params,
+            }
+        )
 
     def initialize(self, config: dict[str, Any]) -> AdapterResponse:
         """Initialize the adapter with configuration."""
@@ -386,8 +413,12 @@ class SandboxedAdapterBase(abc.ABC):
         self._protocol.register_method(AdapterMethod.EXECUTE.value, self._handle_execute)
         self._protocol.register_method(AdapterMethod.HEALTH_CHECK.value, self._handle_health_check)
         self._protocol.register_method(AdapterMethod.SHUTDOWN.value, self._handle_shutdown)
-        self._protocol.register_method(AdapterMethod.GET_CAPABILITIES.value, self._handle_get_capabilities)
-        self._protocol.register_method(AdapterMethod.VALIDATE_CONFIG.value, self._handle_validate_config)
+        self._protocol.register_method(
+            AdapterMethod.GET_CAPABILITIES.value, self._handle_get_capabilities
+        )
+        self._protocol.register_method(
+            AdapterMethod.VALIDATE_CONFIG.value, self._handle_validate_config
+        )
 
     def _handle_initialize(self, config: dict[str, Any]) -> dict[str, Any]:
         self._config = config
@@ -410,7 +441,11 @@ class SandboxedAdapterBase(abc.ABC):
 
     def _handle_get_capabilities(self) -> list[dict[str, Any]]:
         return [
-            {"name": cap.name, "description": cap.description, "required_policy_caps": cap.required_policy_caps}
+            {
+                "name": cap.name,
+                "description": cap.description,
+                "required_policy_caps": cap.required_policy_caps,
+            }
             for cap in self._protocol._capabilities
         ]
 
@@ -440,8 +475,11 @@ class SandboxedAdapterBase(abc.ABC):
         return {"valid": True}
 
 
-def create_stdio_transport(process: Any) -> tuple[Callable[[dict], None], Callable[[float | None], dict | None]]:
+def create_stdio_transport(
+    process: Any,
+) -> tuple[Callable[[dict[str, Any]], None], Callable[[float | None], dict[str, Any] | None]]:
     """Create send/recv functions for stdio-based IPC."""
+
     def send(message: dict[str, Any]) -> None:
         data = json.dumps(message) + "\n"
         process.stdin.write(data.encode("utf-8"))
@@ -453,14 +491,16 @@ def create_stdio_transport(process: Any) -> tuple[Callable[[dict], None], Callab
         if not line:
             return None
         try:
-            return json.loads(line.decode("utf-8"))
+            return cast(dict[str, Any], json.loads(line.decode("utf-8")))
         except json.JSONDecodeError:
             return None
 
     return send, receive
 
 
-def create_pipe_transport(pipe_name: str, as_server: bool = True) -> tuple[Callable[[dict], None], Callable[[float | None], dict | None]]:
+def create_pipe_transport(
+    pipe_name: str, as_server: bool = True
+) -> tuple[Callable[[dict[str, Any]], None], Callable[[float | None], dict[str, Any] | None]]:
     """Create send/recv functions for named pipe IPC (Windows)."""
     # This would use the NamedPipeIPC from sandbox.py
     # For now, return placeholder

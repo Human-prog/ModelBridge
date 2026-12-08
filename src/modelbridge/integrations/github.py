@@ -189,9 +189,7 @@ class GitHubConnector:
                 ok=False,
                 error="owner and repo are required",
             )
-        status, body = self._fetch(
-            f"{self.base_url}/repos/{owner}/{repo}", headers
-        )
+        status, body = self._fetch(f"{self.base_url}/repos/{owner}/{repo}", headers)
         if status != 200:
             return ConnectorCallResult(
                 capability_id="github.repos.get", ok=False, error=f"HTTP {status}: {body}"
@@ -220,9 +218,7 @@ class GitHubConnector:
                 ok=False,
                 error="owner and repo are required",
             )
-        status, body = self._fetch(
-            f"{self.base_url}/repos/{owner}/{repo}/issues", headers
-        )
+        status, body = self._fetch(f"{self.base_url}/repos/{owner}/{repo}/issues", headers)
         if status != 200:
             return ConnectorCallResult(
                 capability_id="github.issues.list", ok=False, error=f"HTTP {status}: {body}"
@@ -244,10 +240,8 @@ class GitHubConnector:
         )
 
     @staticmethod
-    def _default_fetch(
-        url: str, headers: dict[str, str] | None
-    ) -> tuple[int, str]:
-        req = _urlrequest.Request(url, headers=headers or {}, method="GET")
+    def _default_fetch(url: str, headers: dict[str, str] | None) -> tuple[int, str]:
+        req = _urlrequest.Request(url, headers=headers or {}, method="GET")  # noqa: S310
         try:
             with _urlrequest.urlopen(req, timeout=10) as resp:  # noqa: S310 - GitHub API  # nosec
                 return resp.status, resp.read().decode("utf-8", errors="replace")

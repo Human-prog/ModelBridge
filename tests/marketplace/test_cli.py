@@ -32,9 +32,7 @@ def runner() -> CliRunner:
     return CliRunner()
 
 
-def test_revoke_license_reports_success(
-    runner: CliRunner, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_revoke_license_reports_success(runner: CliRunner, monkeypatch: pytest.MonkeyPatch) -> None:
     captured: dict[str, Any] = {}
 
     def fake_urlopen(req: Request, timeout: float = 5.0) -> _FakeResponse:

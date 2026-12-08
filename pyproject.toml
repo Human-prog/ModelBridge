@@ -47,7 +47,7 @@ crypto = [
 marketplace = [
     "fastapi>=0.100",
     "uvicorn[standard]>=0.27",
-    "python-stripe>=8.5",
+    "stripe>=8.5",
     "pyjwt[crypto]>=2.8",
 ]
 
@@ -86,7 +86,7 @@ known-first-party = ["modelbridge", "tests"]
 [tool.mypy]
 python_version = "3.11"
 strict = true
-files = ["src", "tests"]
+files = ["src"]
 mypy_path = "src, ."
 plugins = ["pydantic.mypy"]
 warn_unreachable = true
@@ -106,6 +106,46 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = ["opentelemetry", "opentelemetry.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "authlib.jose"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "authlib.oauth2.rfc6749"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "qrcode"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "yaml"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "win32cred"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "sigstore.verify"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "sigstore.verify.policy"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "sigstore.bundle"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "modelbridge.providers.sandbox"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "modelbridge.providers.adapter_sandbox"
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

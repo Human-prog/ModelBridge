@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import threading
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -18,13 +17,17 @@ logger = logging.getLogger(__name__)
 @dataclass
 class PolicyRule:
     """A single policy rule for capability granting."""
+
     capability: Capability
-    conditions: dict[str, Any] = field(default_factory=dict)  # e.g., {"network": "https://api.example.com"}
+    conditions: dict[str, Any] = field(
+        default_factory=dict
+    )  # e.g., {"network": "https://api.example.com"}
 
 
 @dataclass
 class ComponentPolicy:
     """Complete policy for a component type."""
+
     component_type: str
     base_policy: SandboxPolicy
     rules: list[PolicyRule] = field(default_factory=list)
@@ -48,14 +51,12 @@ class SandboxPolicyManager:
     def _load_defaults(self) -> None:
         """Load built-in default policies."""
         from .sandbox import (
-            DEFAULT_ADAPTER_POLICIES, Capability, ResourceLimit, RestartPolicy, SandboxPolicy
+            DEFAULT_ADAPTER_POLICIES,
         )
 
         for adapter_type, policy in DEFAULT_ADAPTER_POLICIES.items():
             self._policies[adapter_type] = ComponentPolicy(
-                component_type=adapter_type,
-                base_policy=policy,
-                metadata={"source": "builtin"}
+                component_type=adapter_type, base_policy=policy, metadata={"source": "builtin"}
             )
 
     def load_from_file(self, path: Path | str) -> ComponentPolicy:
@@ -64,9 +65,11 @@ class SandboxPolicyManager:
         with open(path) as f:
             if path.suffix in (".yaml", ".yml"):
                 import yaml
+
                 data = yaml.safe_load(f)
             elif path.suffix == ".toml":
                 import tomllib
+
                 data = tomllib.loads(f.read())
             else:
                 data = json.load(f)
@@ -111,16 +114,18 @@ class SandboxPolicyManager:
         # Parse rules
         rules = []
         for rule_data in data.get("rules", []):
-            rules.append(PolicyRule(
-                capability=Capability(rule_data["capability"]),
-                conditions=rule_data.get("conditions", {})
-            ))
+            rules.append(
+                PolicyRule(
+                    capability=Capability(rule_data["capability"]),
+                    conditions=rule_data.get("conditions", {}),
+                )
+            )
 
         return ComponentPolicy(
             component_type=data.get("component_type", base_policy.component_id),
             base_policy=base_policy,
             rules=rules,
-            metadata={**data.get("metadata", {}), "source": source}
+            metadata={**data.get("metadata", {}), "source": source},
         )
 
     def register_policy(self, policy: ComponentPolicy) -> None:
@@ -133,7 +138,9 @@ class SandboxPolicyManager:
         with self._lock:
             return self._policies.get(component_type)
 
-    def get_effective_policy(self, component_type: str, context: dict[str, Any] | None = None) -> SandboxPolicy:
+    def get_effective_policy(
+        self, component_type: str, context: dict[str, Any] | None = None
+    ) -> SandboxPolicy:
         """Get effective policy for a component, evaluating rules against context."""
         with self._lock:
             policy = self._policies.get(component_type)
@@ -195,7 +202,9 @@ class SandboxPolicyManager:
             "base_policy": {
                 "component_id": policy.base_policy.component_id,
                 "capabilities": [c.value for c in policy.base_policy.capabilities],
-                "resource_limits": {k.value: v for k, v in policy.base_policy.resource_limits.items()},
+                "resource_limits": {
+                    k.value: v for k, v in policy.base_policy.resource_limits.items()
+                },
                 "allowed_paths": list(policy.base_policy.allowed_paths),
                 "allowed_network": list(policy.base_policy.allowed_network),
                 "environment": policy.base_policy.environment,
@@ -204,8 +213,7 @@ class SandboxPolicyManager:
                 "restart_policy": policy.base_policy.restart_policy.value,
             },
             "rules": [
-                {"capability": r.capability.value, "conditions": r.conditions}
-                for r in policy.rules
+                {"capability": r.capability.value, "conditions": r.conditions} for r in policy.rules
             ],
             "metadata": policy.metadata,
         }
@@ -218,9 +226,11 @@ class SandboxPolicyManager:
                 json.dump(data, f, indent=2)
             elif format in ("yaml", "yml"):
                 import yaml
+
                 yaml.dump(data, f)
             elif format == "toml":
                 import tomli_w
+
                 f.write(tomli_w.dumps(data))
             else:
                 raise ValueError(f"Unsupported format: {format}")

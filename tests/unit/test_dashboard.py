@@ -234,9 +234,9 @@ class TestDashboardNavigation:
         }
         for key, expected_title in expected.items():
             # Match either `capabilities: ['Capabilities',` or `'capabilities': ['Capabilities',`.
-            assert re.search(
-                rf"'?{re.escape(key)}'?: \['{re.escape(expected_title)}'", html
-            ), f"ROUTE_META missing or wrong title for route: {key}"
+            assert re.search(rf"'?{re.escape(key)}'?: \['{re.escape(expected_title)}'", html), (
+                f"ROUTE_META missing or wrong title for route: {key}"
+            )
 
     def test_all_five_dangling_routes_have_html_sections(self) -> None:
         """Each route key must appear as a dedicated <section id="route-...">."""
@@ -273,5 +273,3 @@ class TestDashboardNavigation:
         assert 'id="route-system-health"' in html
         # The old mismatched id must no longer appear.
         assert 'id="route-health"' not in html
-
-

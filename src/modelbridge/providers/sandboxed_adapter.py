@@ -3,37 +3,28 @@
 from __future__ import annotations
 
 import abc
-import json
 import logging
 import os
 import subprocess
-import sys
 import threading
 import time
-import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, cast
 
 from modelbridge.security.adapter_sandbox import (
     AdapterClient,
     AdapterErrorCode,
     AdapterException,
-    AdapterMethod,
     AdapterSandboxProtocol,
     SandboxedAdapterBase,
     create_stdio_transport,
 )
 from modelbridge.security.credential_broker import CredentialBrokerClient, CredentialType
 from modelbridge.security.sandbox import (
-    Capability,
-    InProcessTestBackend,
-    ResourceLimit,
-    RestartPolicy,
     SandboxInfo,
     SandboxManager,
     SandboxPolicy,
-    SandboxStatus,
     create_sandbox_manager,
     get_default_policy,
 )
@@ -45,6 +36,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class SandboxedAdapterConfig:
     """Configuration for a sandboxed adapter."""
+
     component_id: str
     adapter_type: str
     entrypoint: list[str]  # Command to run the adapter
@@ -67,7 +59,7 @@ class AdapterProcess:
         self._sandbox_info: SandboxInfo | None = None
         self._client: AdapterClient | None = None
         self._credential_client: CredentialBrokerClient | None = None
-        self._process: subprocess.Popen | None = None
+        self._process: subprocess.Popen[bytes] | None = None
         self._lock = threading.RLock()
         self._running = False
         self._stdout_thread: threading.Thread | None = None
@@ -123,7 +115,7 @@ class AdapterProcess:
             if self._config.test_mode:
                 # For test mode, use stdio
                 # We need to track the process - let's use a different approach
-                self._process = subprocess.Popen(
+                self._process = subprocess.Popen(  # noqa: S603
                     self._config.entrypoint,
                     env=env,
                     cwd=policy.working_directory or os.getcwd(),
@@ -136,6 +128,7 @@ class AdapterProcess:
                 # For production, use named pipe
                 if self._sandbox_info.pipe_name:
                     from .sandbox import NamedPipeIPC
+
                     ipc = NamedPipeIPC(self._sandbox_info.pipe_name, policy.timeout_seconds)
                     ipc.connect(as_server=True)
                     send_fn = ipc.send
@@ -165,13 +158,15 @@ class AdapterProcess:
             if self._credential_client and self._config.credentials:
                 for cred_id, cred_type in self._config.credentials.items():
                     try:
-                        cred_response = self._credential_client.request(
+                        self._credential_client.request(
                             credential_id=cred_id,
                             credential_type=cred_type,
                             purpose=f"adapter_{self._config.component_id}",
                         )
                         # Store credential for use in operations
-                        logger.info("Credential %s acquired for %s", cred_id, self._config.component_id)
+                        logger.info(
+                            "Credential %s acquired for %s", cred_id, self._config.component_id
+                        )
                     except Exception as e:
                         logger.warning("Failed to acquire credential %s: %s", cred_id, e)
 
@@ -237,9 +232,9 @@ class AdapterProcess:
             raise AdapterException(
                 AdapterErrorCode(response.error_code or AdapterErrorCode.INTERNAL_ERROR.value),
                 response.error_message or "Unknown error",
-                response.result
+                response.result,
             )
-        return response.result
+        return cast(dict[str, Any], response.result)
 
     def health_check(self) -> dict[str, Any]:
         """Check adapter health."""
@@ -249,7 +244,7 @@ class AdapterProcess:
         response = self._client.health_check()
         if not response.success:
             return {"healthy": False, "error": response.error_message}
-        return response.result
+        return cast(dict[str, Any], response.result)
 
     def get_capabilities(self) -> list[dict[str, Any]]:
         """Get adapter capabilities."""
@@ -259,7 +254,7 @@ class AdapterProcess:
         response = self._client.get_capabilities()
         if not response.success:
             return []
-        return response.result or []
+        return cast(list[dict[str, Any]], response.result or [])
 
     def validate_config(self, config: dict[str, Any]) -> dict[str, Any]:
         """Validate adapter configuration."""
@@ -269,7 +264,7 @@ class AdapterProcess:
         response = self._client.validate_config(config)
         if not response.success:
             return {"valid": False, "error": response.error_message}
-        return response.result
+        return cast(dict[str, Any], response.result)
 
 
 class SandboxedAdapterRegistry:
@@ -324,7 +319,9 @@ class SandboxedAdapterRegistry:
         with self._lock:
             return self._adapters.get(component_id)
 
-    def execute(self, component_id: str, operation: str, input_data: dict[str, Any]) -> dict[str, Any]:
+    def execute(
+        self, component_id: str, operation: str, input_data: dict[str, Any]
+    ) -> dict[str, Any]:
         """Execute an operation on a registered adapter."""
         adapter = self.get(component_id)
         if not adapter:
@@ -374,10 +371,9 @@ class SandboxedProviderAdapter(SandboxedAdapterBase):
         handler = getattr(self, f"_op_{operation}", None)
         if not handler:
             raise AdapterException(
-                AdapterErrorCode.METHOD_NOT_FOUND,
-                f"Operation not supported: {operation}"
+                AdapterErrorCode.METHOD_NOT_FOUND, f"Operation not supported: {operation}"
             )
-        return handler(input_data)
+        return cast(dict[str, Any], handler(input_data))
 
     def health_check(self) -> dict[str, Any]:
         """Health check."""
@@ -402,8 +398,6 @@ class SandboxedProviderAdapter(SandboxedAdapterBase):
 
 def run_sandboxed_adapter(adapter_class: type[SandboxedProviderAdapter]) -> None:
     """Entry point for running a sandboxed adapter as a standalone process."""
-    import sys
-    from .adapter_sandbox import create_stdio_transport
 
     # Create stdio transport
     # Note: This is a simplified version - real implementation would handle the protocol properly

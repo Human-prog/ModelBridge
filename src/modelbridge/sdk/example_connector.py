@@ -17,6 +17,7 @@ from modelbridge.contracts.connector_v1 import (
     AuthScheme,
     CapabilityState,
     ConnectorCallResult,
+    ConnectorHealth,
     ConnectorType,
 )
 from modelbridge.sdk import BaseConnector
@@ -69,7 +70,7 @@ class ExampleEchoConnector(BaseConnector):
             },
         )
 
-    def health_check(self):
+    def health_check(self) -> ConnectorHealth:
         from modelbridge.contracts.connector_v1 import ConnectorHealth
 
         return ConnectorHealth(

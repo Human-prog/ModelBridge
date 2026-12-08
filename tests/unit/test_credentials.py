@@ -127,7 +127,7 @@ class TestCredentialManagerStore:
             )
 
     def test_audit_log_written(self, manager: CredentialManager, audit_path: Path) -> None:
-        ref = manager.store_credential("secret", purpose="audit-test")
+        manager.store_credential("secret", purpose="audit-test")
         lines = audit_path.read_text(encoding="utf-8").strip().splitlines()
         assert len(lines) >= 1
         # No raw credential in the audit log

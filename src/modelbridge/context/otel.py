@@ -41,6 +41,11 @@ class _NoOpSpan:
         return None
 
 
+_otel_trace: Any = None
+_OTELTracerProvider: Any = None
+_SimpleSpanProcessor: Any = None
+_HAS_OTEL = False
+
 try:  # pragma: no cover - optional dependency
     from opentelemetry import trace as _otel_trace
     from opentelemetry.sdk.trace import TracerProvider as _OTELTracerProvider
@@ -48,10 +53,7 @@ try:  # pragma: no cover - optional dependency
 
     _HAS_OTEL = True
 except ImportError:  # pragma: no cover - optional dependency
-    _otel_trace = None
-    _OTELTracerProvider = None
-    _SimpleSpanProcessor = None
-    _HAS_OTEL = False
+    pass
 
 
 _otel_tracer: _NoOpTracer | Any = _NoOpTracer()

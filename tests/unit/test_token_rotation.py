@@ -8,12 +8,9 @@ import pytest
 
 from modelbridge.security.token_rotation import (
     ReplayProtection,
-    RequestSigner,
     SigningConfig,
     TokenManager,
-    TokenRotationError,
     create_request_signer,
-    create_token_manager,
 )
 
 
@@ -41,6 +38,7 @@ class TestTokenManager:
         manager = TokenManager()
         token = manager.get_current_token()
         import base64
+
         token_str = base64.b64encode(token).decode("ascii")
         is_valid, token_hash = manager.validate_token_string(token_str)
         assert is_valid is True
@@ -72,9 +70,10 @@ class TestTokenManager:
     def test_force_rotation(self) -> None:
         """Test forced token rotation."""
         manager = TokenManager()
-        old_hash = manager.get_current_token_hash()
+
         old_token = manager.get_current_token()
 
+        old_hash = manager.get_current_token_hash()
         new_hash = manager.force_rotation()
         new_token = manager.get_current_token()
 
@@ -95,7 +94,7 @@ class TestTokenManager:
         """Test that old tokens remain valid during grace period."""
         manager = TokenManager(rotation_interval_seconds=3600, grace_period_seconds=1)
         old_token = manager.get_current_token()
-        old_hash = manager.get_current_token_hash()
+
 
         manager.force_rotation()
         new_token = manager.get_current_token()
@@ -110,7 +109,7 @@ class TestTokenManager:
         """Test cleanup of expired tokens."""
         manager = TokenManager(rotation_interval_seconds=1, grace_period_seconds=1)
         old_token = manager.get_current_token()
-        old_hash = manager.get_current_token_hash()
+
 
         manager.force_rotation()
 
@@ -374,8 +373,7 @@ class TestTokenManagerIntegration:
 
     def test_token_manager_with_audit_log(self) -> None:
         """Test TokenManager audit logging integration."""
-        from modelbridge.security.audit import AuditEvent, AuditLog
-        from modelbridge.contracts.operation_v1 import OperationOutcome, OperationPhase, OperationType
+        from modelbridge.security.audit import AuditEvent
 
         events: list[AuditEvent] = []
 
@@ -396,8 +394,7 @@ class TestTokenManagerIntegration:
 
     def test_validate_token_audit(self) -> None:
         """Test token validation audit logging."""
-        from modelbridge.security.audit import AuditEvent, AuditLog
-        from modelbridge.contracts.operation_v1 import OperationOutcome, OperationPhase, OperationType
+        from modelbridge.security.audit import AuditEvent
 
         events: list[AuditEvent] = []
 

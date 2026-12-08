@@ -72,7 +72,7 @@ def base32_to_secret(b32: str) -> bytes:
     try:
         return base64.b32decode(cleaned + padding)
     except Exception as e:
-        raise TOTPError(f"Invalid Base32 secret: {e}")
+        raise TOTPError(f"Invalid Base32 secret: {e}") from e
 
 
 def compute_totp(
@@ -124,7 +124,7 @@ def compute_totp(
     )
 
     # Modulo 10^digits
-    code = truncated % (10 ** config.digits)
+    code = truncated % (10**config.digits)
     return f"{code:0{config.digits}d}"
 
 

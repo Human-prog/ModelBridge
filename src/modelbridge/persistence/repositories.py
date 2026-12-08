@@ -12,8 +12,9 @@ consistent timestamps (created_at / updated_at).
 
 from __future__ import annotations
 
+import builtins
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -22,7 +23,7 @@ from modelbridge.persistence.storage import StorageEngine
 
 def _now_iso() -> str:
     """Return current UTC time as ISO-8601 with 'Z' suffix."""
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _make_id() -> str:
@@ -67,11 +68,13 @@ class BaseRepository:
 
     # -- List -----------------------------------------------------------
 
-    def list(self) -> list[dict[str, Any]]:
+    def list(self) -> builtins.list[dict[str, Any]]:
         """Return all records in the collection."""
         return self._engine.list_records(self._collection)
 
-    def filter(self, predicate: Callable[[str, dict[str, Any]], bool]) -> list[dict[str, Any]]:
+    def filter(
+        self, predicate: Callable[[str, dict[str, Any]], bool]
+    ) -> builtins.list[dict[str, Any]]:
         """Return records matching predicate (id, record) -> bool."""
         return self._engine.filter_records(self._collection, predicate)
 
@@ -296,8 +299,10 @@ class AuditRepository(BaseRepository):
         if action is None and target_type is None:
             return self.list()
         return self.filter(
-            lambda _id, rec: (action is None or rec.get("action") == action)
-            and (target_type is None or rec.get("target_type") == target_type)
+            lambda _id, rec: (
+                (action is None or rec.get("action") == action)
+                and (target_type is None or rec.get("target_type") == target_type)
+            )
         )
 
     # Override update/delete to enforce append-only semantics

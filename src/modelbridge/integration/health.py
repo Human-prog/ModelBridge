@@ -51,8 +51,7 @@ class HealthReport:
             "checked_at": self.checked_at,
             "overall": self.overall,
             "connectors": {
-                cid: health.model_dump(mode="json")
-                for cid, health in self.connectors.items()
+                cid: health.model_dump(mode="json") for cid, health in self.connectors.items()
             },
             "counts": {
                 "healthy": self.healthy,
@@ -118,25 +117,18 @@ class HealthService:
     def _record_audit(self, report: HealthReport) -> None:
         if self._audit_log is None:
             return
-        unreachable = [
-            cid for cid, h in report.connectors.items() if not h.reachable
-        ]
+        unreachable = [cid for cid, h in report.connectors.items() if not h.reachable]
         message = (
             f"health check of {len(report.connectors)} connector(s); "
             f"{report.healthy} reachable, {report.degraded} unreachable"
         )
         diagnostics = tuple(
-            f"{cid}: {h.message or 'no detail'}"
-            for cid, h in report.connectors.items()
+            f"{cid}: {h.message or 'no detail'}" for cid, h in report.connectors.items()
         )
         event = AuditEvent(
             operation_id=self._op_id("health-check-all"),
             operation_type=OperationType.HEALTH_CHECK,
-            outcome=(
-                OperationOutcome.SUCCESS
-                if not unreachable
-                else OperationOutcome.FAILURE
-            ),
+            outcome=(OperationOutcome.SUCCESS if not unreachable else OperationOutcome.FAILURE),
             phase_reached=OperationPhase.VERIFY,
             message=message,
             diagnostics=diagnostics,
@@ -144,16 +136,10 @@ class HealthService:
         )
         self._audit_log.append(event)
 
-    def _record_audit_one(
-        self, connector_id: str, health: ConnectorHealth
-    ) -> None:
+    def _record_audit_one(self, connector_id: str, health: ConnectorHealth) -> None:
         if self._audit_log is None:
             return
-        outcome = (
-            OperationOutcome.SUCCESS
-            if health.reachable
-            else OperationOutcome.FAILURE
-        )
+        outcome = OperationOutcome.SUCCESS if health.reachable else OperationOutcome.FAILURE
         diagnostics = (health.message,) if health.message else ()
         event = AuditEvent(
             operation_id=self._op_id(f"health-check-{connector_id}"),

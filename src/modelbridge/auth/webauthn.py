@@ -7,16 +7,13 @@ authenticators (YubiKey, etc.).
 
 from __future__ import annotations
 
-import base64
-import json
 import secrets
 import time
 from dataclasses import dataclass, field
-from typing import Any
-
-from pydantic import BaseModel, Field
 
 import webauthn
+from pydantic import BaseModel, Field
+from webauthn.authentication.verify_authentication_response import verify_authentication_response
 from webauthn.helpers import (
     base64url_to_bytes,
     bytes_to_base64url,
@@ -24,24 +21,21 @@ from webauthn.helpers import (
 )
 from webauthn.helpers.cose import COSEAlgorithmIdentifier
 from webauthn.helpers.structs import (
-    PublicKeyCredentialDescriptor,
-    PublicKeyCredentialType,
-    UserVerificationRequirement,
     AttestationConveyancePreference,
-    AuthenticatorAttachment,
-    AuthenticatorTransport,
-    AuthenticatorSelectionCriteria,
-    PublicKeyCredentialCreationOptions,
-    PublicKeyCredentialRequestOptions,
-    PublicKeyCredentialRpEntity,
-    PublicKeyCredentialUserEntity,
-    RegistrationCredential,
     AuthenticationCredential,
-    ResidentKeyRequirement,
+    AuthenticatorAttachment,
+    AuthenticatorSelectionCriteria,
+    AuthenticatorTransport,
     CredentialDeviceType,
+    PublicKeyCredentialCreationOptions,
+    PublicKeyCredentialDescriptor,
+    PublicKeyCredentialRequestOptions,
+    PublicKeyCredentialType,
+    RegistrationCredential,
+    ResidentKeyRequirement,
+    UserVerificationRequirement,
 )
 from webauthn.registration.verify_registration_response import verify_registration_response
-from webauthn.authentication.verify_authentication_response import verify_authentication_response
 
 
 @dataclass
@@ -76,7 +70,7 @@ class WebAuthnUser(BaseModel):
     user_id: str  # Base64url-encoded user handle
     username: str  # Human-readable identifier (email, username)
     display_name: str
-    credentials: list["WebAuthnCredential"] = Field(default_factory=list)
+    credentials: list[WebAuthnCredential] = Field(default_factory=list)
     created_at: float = Field(default_factory=time.time)
     last_auth_at: float | None = None
 
@@ -260,7 +254,9 @@ class WebAuthnManager:
         """Complete registration ceremony, verify and store credential."""
         state = self._pending_registrations.pop(challenge, None)
         if not state:
-            raise WebAuthnError("Invalid or expired registration challenge", "invalid_challenge", 400)
+            raise WebAuthnError(
+                "Invalid or expired registration challenge", "invalid_challenge", 400
+            )
 
         if time.time() > state.expires_at:
             raise WebAuthnError("Registration challenge expired", "challenge_expired", 400)
@@ -364,7 +360,9 @@ class WebAuthnManager:
         """Complete authentication ceremony, verify and update sign count."""
         state = self._pending_authentications.pop(challenge, None)
         if not state:
-            raise WebAuthnError("Invalid or expired authentication challenge", "invalid_challenge", 400)
+            raise WebAuthnError(
+                "Invalid or expired authentication challenge", "invalid_challenge", 400
+            )
 
         if time.time() > state.expires_at:
             raise WebAuthnError("Authentication challenge expired", "challenge_expired", 400)
@@ -442,7 +440,7 @@ class WebAuthnManager:
 
 # --- Integration with ModelBridge Principal ---
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING  # noqa: E402
 
 if TYPE_CHECKING:
     from modelbridge.auth import Principal

@@ -154,9 +154,7 @@ def _process_alive(pid: int) -> bool:
             if err == 87:
                 return False
             # ERROR_ACCESS_DENIED: process exists but we can't open it
-            if err == 5:
-                return True
-            return False
+            return bool(err == 5)
         try:
             exit_code = ctypes.c_ulong()
             if kernel32.GetExitCodeProcess(h, ctypes.byref(exit_code)) == 0:
@@ -164,16 +162,17 @@ def _process_alive(pid: int) -> bool:
             return exit_code.value == STILL_ACTIVE
         finally:
             kernel32.CloseHandle(h)
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        # Process exists but we can't signal it.
+    else:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            # Process exists but we can't signal it.
+            return True
+        except OSError:
+            return False
         return True
-    except OSError:
-        return False
-    return True
 
 
 def _is_modelbridge_process(pid: int) -> bool:
@@ -218,9 +217,7 @@ def _is_stale_pid_file() -> bool:
         return False
     if not _process_alive(pid):
         return True
-    if not _is_modelbridge_process(pid):
-        return True
-    return False
+    return not _is_modelbridge_process(pid)
 
 
 def _cleanup_stale_pid_file() -> None:

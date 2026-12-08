@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
+import contextlib
 import ssl
 import tempfile
-import threading
 import time
 from pathlib import Path
-from typing import Any, Generator
+from typing import Any
 
 import pytest
 import requests
@@ -18,7 +17,6 @@ from requests.adapters import HTTPAdapter
 from modelbridge.api.server import LocalAPIServer
 from modelbridge.security.tls import (
     CertificateAuthority,
-    CertificateConfig,
     MTLSConfig,
     TLSCertificateStore,
     create_certificate_authority,
@@ -36,8 +34,9 @@ class MTLSHTTPAdapter(HTTPAdapter):
         self.ca_file = ca_file
         super().__init__(**kwargs)
 
-    def init_poolmanager(self, connections: int, maxsize: int, block: bool = False, **pool_kwargs: Any) -> None:
-        import urllib3
+    def init_poolmanager(
+        self, connections: int, maxsize: int, block: bool = False, **pool_kwargs: Any
+    ) -> None:
 
         # Create a custom SSL context
         ssl_context = ssl.create_default_context(ssl.Purpose.SERVER_AUTH)
@@ -55,19 +54,25 @@ class MTLSHTTPAdapter(HTTPAdapter):
         )
 
 
-def wait_for_server(url: str, ca_file: Path, cert_file: Path | None = None, key_file: Path | None = None, timeout: float = 10.0) -> bool:
+def wait_for_server(
+    url: str,
+    ca_file: Path,
+    cert_file: Path | None = None,
+    key_file: Path | None = None,
+    timeout: float = 10.0,
+) -> bool:
     """Wait for server to become responsive with mTLS verification."""
     start = time.time()
     while time.time() - start < timeout:
-        try:
+        with contextlib.suppress(Exception):
             if cert_file and key_file:
-                response = requests.get(url, timeout=1.0, verify=str(ca_file), cert=(str(cert_file), str(key_file)))
+                response = requests.get(
+                    url, timeout=1.0, verify=str(ca_file), cert=(str(cert_file), str(key_file))
+                )
             else:
                 response = requests.get(url, timeout=1.0, verify=str(ca_file))
             if response.status_code < 500:
                 return True
-        except Exception:
-            pass
         time.sleep(0.1)
     return False
 
@@ -87,10 +92,11 @@ class TestMTLSServer:
         return create_certificate_authority(tls_store)
 
     @pytest.fixture
-    def server_creds(self, ca: CertificateAuthority, tls_store: TLSCertificateStore) -> tuple[Path, Path, Path]:
+    def server_creds(
+        self, ca: CertificateAuthority, tls_store: TLSCertificateStore
+    ) -> tuple[Path, Path, Path]:
         """Create server credentials and return paths."""
-        creds = create_server_credentials(ca, tls_store, "localhost")
-
+        _creds = create_server_credentials(ca, tls_store, "localhost")
         ca_cert_path = tls_store.ca_dir / "ca.pem"
         server_cert_path = tls_store.server_dir / "server.pem"
         server_key_path = tls_store.server_dir / "server-key.pem"
@@ -98,9 +104,11 @@ class TestMTLSServer:
         return ca_cert_path, server_cert_path, server_key_path
 
     @pytest.fixture
-    def client_creds(self, ca: CertificateAuthority, tls_store: TLSCertificateStore) -> tuple[Path, Path]:
+    def client_creds(
+        self, ca: CertificateAuthority, tls_store: TLSCertificateStore
+    ) -> tuple[Path, Path]:
         """Create client credentials and return paths."""
-        creds = create_client_credentials(ca, tls_store, "test-client")
+        _creds = create_client_credentials(ca, tls_store, "test-client")
 
         client_cert_path = tls_store.client_dir / "test-client.pem"
         client_key_path = tls_store.client_dir / "test-client-key.pem"
@@ -174,7 +182,13 @@ class TestMTLSServer:
             # Wait for server
             ca_cert = mtls_config.ca_cert_path
             assert ca_cert is not None
-            assert wait_for_server(base_url + "/health", ca_cert, cert_file=client_cert, key_file=client_key, timeout=5.0)
+            assert wait_for_server(
+                base_url + "/health",
+                ca_cert,
+                cert_file=client_cert,
+                key_file=client_key,
+                timeout=5.0,
+            )
 
             # Make authenticated request
             response = session.get(f"{base_url}/health")
@@ -228,13 +242,15 @@ class TestMTLSServer:
             server.stop()
             time.sleep(0.2)
 
-    def test_mtls_rejects_unknown_ca(self, mtls_config: MTLSConfig, tls_store: TLSCertificateStore) -> None:
+    def test_mtls_rejects_unknown_ca(
+        self, mtls_config: MTLSConfig, tls_store: TLSCertificateStore
+    ) -> None:
         """Test that client certs from unknown CA are rejected."""
         # Create a separate CA and client cert
         with tempfile.TemporaryDirectory() as tmpdir:
             other_store = TLSCertificateStore(Path(tmpdir))
             other_ca = create_certificate_authority(other_store)
-            other_client_creds = create_client_credentials(other_ca, other_store, "other-client")
+            _other_client_creds = create_client_credentials(other_ca, other_store, "other-client")
 
             other_client_cert = other_store.client_dir / "other-client.pem"
             other_client_key = other_store.client_dir / "other-client-key.pem"
@@ -272,9 +288,11 @@ class TestMTLSServer:
                 server.stop()
                 time.sleep(0.2)
 
-    def test_mtls_optional_client_cert(self, tls_store: TLSCertificateStore, ca: CertificateAuthority) -> None:
+    def test_mtls_optional_client_cert(
+        self, tls_store: TLSCertificateStore, ca: CertificateAuthority
+    ) -> None:
         """Test mTLS with optional client certificates."""
-        creds = create_server_credentials(ca, tls_store, "localhost")
+        _creds = create_server_credentials(ca, tls_store, "localhost")
         ca_cert = tls_store.ca_dir / "ca.pem"
         server_cert = tls_store.server_dir / "server.pem"
         server_key = tls_store.server_dir / "server-key.pem"
@@ -318,7 +336,9 @@ class TestMTLSServer:
             server.stop()
             time.sleep(0.2)
 
-    def test_mtls_principal_source(self, mtls_config: MTLSConfig, client_creds: tuple[Path, Path]) -> None:
+    def test_mtls_principal_source(
+        self, mtls_config: MTLSConfig, client_creds: tuple[Path, Path]
+    ) -> None:
         """Test that mTLS authenticated requests have correct principal source."""
         client_cert, client_key = client_creds
         server = LocalAPIServer(
@@ -344,7 +364,13 @@ class TestMTLSServer:
 
             ca_cert = mtls_config.ca_cert_path
             assert ca_cert is not None
-            assert wait_for_server(base_url + "/health", ca_cert, cert_file=client_cert, key_file=client_key, timeout=10.0)
+            assert wait_for_server(
+                base_url + "/health",
+                ca_cert,
+                cert_file=client_cert,
+                key_file=client_key,
+                timeout=10.0,
+            )
 
             # Request an endpoint that returns principal info
             response = session.get(f"{base_url}/api/status")
@@ -412,7 +438,6 @@ class TestMTLSAutoGenerate:
                 time.sleep(1.0)
 
                 # Get serial numbers
-                from cryptography.hazmat.primitives import serialization
                 ca_cert_path = store_path / "ca" / "ca.pem"
                 ca_pem = ca_cert_path.read_bytes()
                 ca_cert = x509.load_pem_x509_certificate(ca_pem)
@@ -438,10 +463,8 @@ class TestMTLSAutoGenerate:
 
                 assert serial1 == serial2
             finally:
-                try:
+                with contextlib.suppress(Exception):
                     server2.stop()
-                except Exception:
-                    pass
 
 
 if __name__ == "__main__":

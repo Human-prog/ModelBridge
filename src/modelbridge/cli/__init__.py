@@ -693,7 +693,7 @@ models_app: typer.Typer = models.models_app  # type: ignore[has-type]
 compatibility_app: typer.Typer = compatibility.compatibility_app  # type: ignore[has-type]
 profile_app: typer.Typer = profile.profile_app  # type: ignore[has-type]
 credential_app: typer.Typer = credentials.credential_app  # type: ignore[has-type]
-totp_app: typer.Typer = totp.totp_app  # type: ignore[has-type]
+totp_app: typer.Typer = totp.totp_app
 
 # Register sub-apps on the main typer app.
 app.add_typer(providers_app, name="providers")

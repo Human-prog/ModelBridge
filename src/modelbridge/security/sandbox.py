@@ -28,52 +28,60 @@ else:
 
 class SandboxError(Exception):
     """Base exception for sandbox errors."""
+
     pass
 
 
 class SandboxLaunchError(SandboxError):
     """Failed to launch sandboxed process."""
+
     pass
 
 
 class SandboxTimeoutError(SandboxError):
     """Sandboxed operation timed out."""
+
     pass
 
 
 class SandboxPolicyViolation(SandboxError):
     """Sandboxed process violated policy."""
+
     pass
 
 
 class SandboxCommunicationError(SandboxError):
     """Failed to communicate with sandboxed process."""
+
     pass
 
 
 class Capability(Enum):
     """Capabilities that can be granted to sandboxed processes."""
-    NETWORK = "network"           # Outbound network access
-    FILESYSTEM_READ = "fs_read"   # Read from allowed filesystem paths
-    FILESYSTEM_WRITE = "fs_write" # Write to allowed filesystem paths
-    VAULT_READ = "vault_read"     # Request credentials from broker
-    VAULT_WRITE = "vault_write"   # Store credentials via broker
-    CONFIG_WRITE = "config_write" # Write configuration changes
-    PROCESS_SPAWN = "spawn"       # Spawn child processes (rarely needed)
-    IPC = "ipc"                   # Inter-process communication
+
+    NETWORK = "network"  # Outbound network access
+    FILESYSTEM_READ = "fs_read"  # Read from allowed filesystem paths
+    FILESYSTEM_WRITE = "fs_write"  # Write to allowed filesystem paths
+    VAULT_READ = "vault_read"  # Request credentials from broker
+    VAULT_WRITE = "vault_write"  # Store credentials via broker
+    CONFIG_WRITE = "config_write"  # Write configuration changes
+    PROCESS_SPAWN = "spawn"  # Spawn child processes (rarely needed)
+    IPC = "ipc"  # Inter-process communication
 
 
 class ResourceLimit(Enum):
     """Resource limits for sandboxed processes."""
-    CPU_TIME_MS = "cpu_time_ms"       # CPU time in milliseconds
-    MEMORY_MB = "memory_mb"           # Memory limit in MB
-    PROCESS_COUNT = "process_count"   # Max child processes
+
+    CPU_TIME_MS = "cpu_time_ms"  # CPU time in milliseconds
+    MEMORY_MB = "memory_mb"  # Memory limit in MB
+    PROCESS_COUNT = "process_count"  # Max child processes
     FILE_DESCRIPTORS = "file_descriptors"  # Max open file descriptors
     NETWORK_CONNECTIONS = "network_connections"  # Max concurrent connections
 
 
 class RestartPolicy(Enum):
     """Restart behavior for sandboxed processes."""
+
     NEVER = "never"
     ON_FAILURE = "on_failure"
     ALWAYS = "always"
@@ -82,6 +90,7 @@ class RestartPolicy(Enum):
 @dataclass(frozen=True)
 class SandboxPolicy:
     """Declarative policy for a sandboxed component."""
+
     component_id: str
     capabilities: frozenset[Capability] = frozenset()
     resource_limits: dict[ResourceLimit, int] = field(default_factory=dict)
@@ -93,14 +102,15 @@ class SandboxPolicy:
     restart_policy: RestartPolicy = RestartPolicy.ON_FAILURE
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, 'capabilities', frozenset(self.capabilities))
-        object.__setattr__(self, 'allowed_paths', frozenset(self.allowed_paths))
-        object.__setattr__(self, 'allowed_network', frozenset(self.allowed_network))
+        object.__setattr__(self, "capabilities", frozenset(self.capabilities))
+        object.__setattr__(self, "allowed_paths", frozenset(self.allowed_paths))
+        object.__setattr__(self, "allowed_network", frozenset(self.allowed_network))
 
 
 @dataclass
 class SandboxResult:
     """Result of a sandboxed operation."""
+
     success: bool
     output: Any = None
     error: str | None = None
@@ -111,6 +121,7 @@ class SandboxResult:
 @dataclass
 class SandboxInfo:
     """Information about a running sandbox."""
+
     sandbox_id: str
     component_id: str
     pid: int
@@ -122,6 +133,7 @@ class SandboxInfo:
 
 class SandboxStatus(Enum):
     """Status of a sandboxed process."""
+
     STARTING = "starting"
     RUNNING = "running"
     STOPPING = "stopping"
@@ -133,7 +145,9 @@ class SandboxStatus(Enum):
 class SandboxBackend(Protocol):
     """Abstract backend for platform-specific sandbox implementation."""
 
-    def launch(self, policy: SandboxPolicy, entrypoint: list[str], env: dict[str, str]) -> SandboxInfo:
+    def launch(
+        self, policy: SandboxPolicy, entrypoint: list[str], env: dict[str, str]
+    ) -> SandboxInfo:
         """Launch a sandboxed process. Returns SandboxInfo with PID and IPC handle."""
         ...
 
@@ -145,7 +159,9 @@ class SandboxBackend(Protocol):
         """Get current status of sandboxed process."""
         ...
 
-    def apply_resource_limits(self, sandbox_info: SandboxInfo, limits: dict[ResourceLimit, int]) -> None:
+    def apply_resource_limits(
+        self, sandbox_info: SandboxInfo, limits: dict[ResourceLimit, int]
+    ) -> None:
         """Apply resource limits to running sandbox."""
         ...
 
@@ -223,7 +239,7 @@ class WindowsJobObjectBackend:
 
         # Structures
         class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
-            _fields_ = [
+            _fields_ = [  # noqa: RUF012
                 ("PerProcessUserTimeLimit", wintypes.LARGE_INTEGER),
                 ("PerJobUserTimeLimit", wintypes.LARGE_INTEGER),
                 ("LimitFlags", wintypes.DWORD),
@@ -236,7 +252,7 @@ class WindowsJobObjectBackend:
             ]
 
         class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
-            _fields_ = [
+            _fields_ = [  # noqa: RUF012
                 ("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION),
                 ("IoInfo", ctypes.c_ulonglong * 4),  # IO_COUNTERS
                 ("ProcessMemoryLimit", ctypes.c_size_t),
@@ -246,17 +262,17 @@ class WindowsJobObjectBackend:
             ]
 
         class JOBOBJECT_BASIC_UI_RESTRICTIONS(ctypes.Structure):
-            _fields_ = [("UIRestrictionsClass", wintypes.DWORD)]
+            _fields_ = [("UIRestrictionsClass", wintypes.DWORD)]  # noqa: RUF012
 
         class SECURITY_ATTRIBUTES(ctypes.Structure):
-            _fields_ = [
+            _fields_ = [  # noqa: RUF012
                 ("nLength", wintypes.DWORD),
                 ("lpSecurityDescriptor", wintypes.LPVOID),
                 ("bInheritHandle", wintypes.BOOL),
             ]
 
         class STARTUPINFO(ctypes.Structure):
-            _fields_ = [
+            _fields_ = [  # noqa: RUF012
                 ("cb", ctypes.c_uint),
                 ("lpReserved", ctypes.c_wchar_p),
                 ("lpDesktop", ctypes.c_wchar_p),
@@ -278,13 +294,13 @@ class WindowsJobObjectBackend:
             ]
 
         class STARTUPINFOEXW(ctypes.Structure):
-            _fields_ = [
+            _fields_ = [  # noqa: RUF012
                 ("StartupInfo", STARTUPINFO),
                 ("lpAttributeList", wintypes.LPVOID),
             ]
 
         class PROCESS_INFORMATION(ctypes.Structure):
-            _fields_ = [
+            _fields_ = [  # noqa: RUF012
                 ("hProcess", wintypes.HANDLE),
                 ("hThread", wintypes.HANDLE),
                 ("dwProcessId", wintypes.DWORD),
@@ -312,17 +328,20 @@ class WindowsJobObjectBackend:
             raise SandboxLaunchError(f"CreateJobObject failed: {ctypes.GetLastError()}")
         return handle
 
-    def configure_job_limits(self, job_handle: wintypes.HANDLE, limits: dict[ResourceLimit, int]) -> None:
+    def configure_job_limits(
+        self, job_handle: wintypes.HANDLE, limits: dict[ResourceLimit, int]
+    ) -> None:
         """Configure resource limits on a Job Object."""
         info = self.JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
         info.BasicLimitInformation.LimitFlags = (
-            self.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE |
-            self.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK
+            self.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | self.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK
         )
 
         if ResourceLimit.CPU_TIME_MS in limits:
             cpu_ms = limits[ResourceLimit.CPU_TIME_MS]
-            info.BasicLimitInformation.PerProcessUserTimeLimit = wintypes.LARGE_INTEGER(cpu_ms * 10000)  # 100ns units
+            info.BasicLimitInformation.PerProcessUserTimeLimit = wintypes.LARGE_INTEGER(
+                cpu_ms * 10000
+            )  # 100ns units
             info.BasicLimitInformation.LimitFlags |= self.JOB_OBJECT_LIMIT_PROCESS_TIME
 
         if ResourceLimit.MEMORY_MB in limits:
@@ -330,8 +349,7 @@ class WindowsJobObjectBackend:
             info.ProcessMemoryLimit = mem_bytes
             info.JobMemoryLimit = mem_bytes
             info.BasicLimitInformation.LimitFlags |= (
-                self.JOB_OBJECT_LIMIT_PROCESS_MEMORY |
-                self.JOB_OBJECT_LIMIT_JOB_MEMORY
+                self.JOB_OBJECT_LIMIT_PROCESS_MEMORY | self.JOB_OBJECT_LIMIT_JOB_MEMORY
             )
 
         if ResourceLimit.PROCESS_COUNT in limits:
@@ -341,35 +359,41 @@ class WindowsJobObjectBackend:
         # UI restrictions - prevent sandbox from interacting with desktop
         ui_info = self.JOBOBJECT_BASIC_UI_RESTRICTIONS()
         ui_info.UIRestrictionsClass = (
-            self.JOB_OBJECT_UILIMIT_HANDLES |
-            self.JOB_OBJECT_UILIMIT_READCLIPBOARD |
-            self.JOB_OBJECT_UILIMIT_WRITECLIPBOARD |
-            self.JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS |
-            self.JOB_OBJECT_UILIMIT_DISPLAYSETTINGS |
-            self.JOB_OBJECT_UILIMIT_GLOBALATOMS |
-            self.JOB_OBJECT_UILIMIT_DESKTOP |
-            self.JOB_OBJECT_UILIMIT_EXITWINDOWS
+            self.JOB_OBJECT_UILIMIT_HANDLES
+            | self.JOB_OBJECT_UILIMIT_READCLIPBOARD
+            | self.JOB_OBJECT_UILIMIT_WRITECLIPBOARD
+            | self.JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS
+            | self.JOB_OBJECT_UILIMIT_DISPLAYSETTINGS
+            | self.JOB_OBJECT_UILIMIT_GLOBALATOMS
+            | self.JOB_OBJECT_UILIMIT_DESKTOP
+            | self.JOB_OBJECT_UILIMIT_EXITWINDOWS
         )
 
         result = self._kernel32.SetInformationJobObject(
             job_handle,
             9,  # JobObjectExtendedLimitInformation
             ctypes.byref(info),
-            ctypes.sizeof(info)
+            ctypes.sizeof(info),
         )
         if not result:
-            raise SandboxLaunchError(f"SetInformationJobObject (limits) failed: {ctypes.GetLastError()}")
+            raise SandboxLaunchError(
+                f"SetInformationJobObject (limits) failed: {ctypes.GetLastError()}"
+            )
 
         result = self._kernel32.SetInformationJobObject(
             job_handle,
             4,  # JobObjectBasicUIRestrictions
             ctypes.byref(ui_info),
-            ctypes.sizeof(ui_info)
+            ctypes.sizeof(ui_info),
         )
         if not result:
-            raise SandboxLaunchError(f"SetInformationJobObject (UI) failed: {ctypes.GetLastError()}")
+            raise SandboxLaunchError(
+                f"SetInformationJobObject (UI) failed: {ctypes.GetLastError()}"
+            )
 
-    def assign_process_to_job(self, job_handle: wintypes.HANDLE, process_handle: wintypes.HANDLE) -> None:
+    def assign_process_to_job(
+        self, job_handle: wintypes.HANDLE, process_handle: wintypes.HANDLE
+    ) -> None:
         """Assign a process to a Job Object."""
         result = self._kernel32.AssignProcessToJobObject(job_handle, process_handle)
         if not result:
@@ -379,7 +403,9 @@ class WindowsJobObjectBackend:
             if error != 5:
                 raise SandboxLaunchError(f"AssignProcessToJobObject failed: {error}")
 
-    def launch(self, policy: SandboxPolicy, entrypoint: list[str], env: dict[str, str]) -> SandboxInfo:
+    def launch(
+        self, policy: SandboxPolicy, entrypoint: list[str], env: dict[str, str]
+    ) -> SandboxInfo:
         """Launch a sandboxed process using Job Objects."""
         sandbox_id = str(uuid.uuid4())[:8]
         job_name = f"ModelBridgeSandbox_{sandbox_id}"
@@ -406,10 +432,10 @@ class WindowsJobObjectBackend:
 
             # Create process suspended, then assign to job
             creation_flags = (
-                self.CREATE_SUSPENDED |
-                self.CREATE_NO_WINDOW |
-                self.CREATE_BREAKAWAY_FROM_JOB |
-                self.EXTENDED_STARTUPINFO_PRESENT
+                self.CREATE_SUSPENDED
+                | self.CREATE_NO_WINDOW
+                | self.CREATE_BREAKAWAY_FROM_JOB
+                | self.EXTENDED_STARTUPINFO_PRESENT
             )
 
             cwd = policy.working_directory or os.getcwd()
@@ -425,7 +451,7 @@ class WindowsJobObjectBackend:
                 env_block,  # lpEnvironment
                 cwd_w,  # lpCurrentDirectory
                 ctypes.byref(startup_info),
-                ctypes.byref(process_info)
+                ctypes.byref(process_info),
             )
 
             if not result:
@@ -452,7 +478,7 @@ class WindowsJobObjectBackend:
                 started_at=time.time(),
                 policy=policy,
                 status=SandboxStatus.STARTING,
-                pipe_name=pipe_name
+                pipe_name=pipe_name,
             )
 
         except Exception:
@@ -501,7 +527,9 @@ class WindowsJobObjectBackend:
         # Open process with SYNCHRONIZE access
         PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
         SYNCHRONIZE = 0x00100000
-        handle = self._kernel32.OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, False, sandbox_info.pid)
+        handle = self._kernel32.OpenProcess(
+            SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, False, sandbox_info.pid
+        )
         if not handle:
             return SandboxStatus.STOPPED
 
@@ -513,7 +541,9 @@ class WindowsJobObjectBackend:
             return SandboxStatus.RUNNING
         return SandboxStatus.STOPPED
 
-    def apply_resource_limits(self, sandbox_info: SandboxInfo, limits: dict[ResourceLimit, int]) -> None:
+    def apply_resource_limits(
+        self, sandbox_info: SandboxInfo, limits: dict[ResourceLimit, int]
+    ) -> None:
         """Apply additional resource limits to running sandbox."""
         job_handle = self._job_handles.get(os.getpid())
         if job_handle:
@@ -523,7 +553,9 @@ class WindowsJobObjectBackend:
 class LinuxNamespaceBackend:
     """Linux namespace/seccomp implementation for process isolation (stub for future)."""
 
-    def launch(self, policy: SandboxPolicy, entrypoint: list[str], env: dict[str, str]) -> SandboxInfo:
+    def launch(
+        self, policy: SandboxPolicy, entrypoint: list[str], env: dict[str, str]
+    ) -> SandboxInfo:
         raise NotImplementedError("Linux backend not yet implemented")
 
     def terminate(self, sandbox_info: SandboxInfo, force: bool = False) -> bool:
@@ -532,7 +564,9 @@ class LinuxNamespaceBackend:
     def get_status(self, sandbox_info: SandboxInfo) -> SandboxStatus:
         raise NotImplementedError("Linux backend not yet implemented")
 
-    def apply_resource_limits(self, sandbox_info: SandboxInfo, limits: dict[ResourceLimit, int]) -> None:
+    def apply_resource_limits(
+        self, sandbox_info: SandboxInfo, limits: dict[ResourceLimit, int]
+    ) -> None:
         raise NotImplementedError("Linux backend not yet implemented")
 
 
@@ -543,12 +577,14 @@ class InProcessTestBackend:
         self._processes: dict[str, subprocess.Popen[bytes]] = {}
         self._lock = threading.Lock()
 
-    def launch(self, policy: SandboxPolicy, entrypoint: list[str], env: dict[str, str]) -> SandboxInfo:
+    def launch(
+        self, policy: SandboxPolicy, entrypoint: list[str], env: dict[str, str]
+    ) -> SandboxInfo:
         sandbox_id = str(uuid.uuid4())[:8]
         full_env = {**os.environ, **policy.environment, **env}
 
         # Run in-process for testing (no actual isolation)
-        proc = subprocess.Popen(
+        proc = subprocess.Popen(  # noqa: S603 — intentional sandbox subprocess
             entrypoint,
             env=full_env,
             cwd=policy.working_directory or os.getcwd(),
@@ -567,7 +603,7 @@ class InProcessTestBackend:
             started_at=time.time(),
             policy=policy,
             status=SandboxStatus.RUNNING,
-            pipe_name=None
+            pipe_name=None,
         )
 
     def terminate(self, sandbox_info: SandboxInfo, force: bool = False) -> bool:
@@ -600,7 +636,9 @@ class InProcessTestBackend:
                 return SandboxStatus.RUNNING
             return SandboxStatus.STOPPED
 
-    def apply_resource_limits(self, sandbox_info: SandboxInfo, limits: dict[ResourceLimit, int]) -> None:
+    def apply_resource_limits(
+        self, sandbox_info: SandboxInfo, limits: dict[ResourceLimit, int]
+    ) -> None:
         # No-op for test backend
         pass
 
@@ -628,7 +666,6 @@ class NamedPipeIPC:
         PIPE_READMODE_MESSAGE = 0x00000002
         PIPE_WAIT = 0x00000000
         PIPE_UNLIMITED_INSTANCES = 255
-        NMPWAIT_USE_DEFAULT_WAIT = 0xFFFFFFFF
 
         kernel32 = ctypes.windll.kernel32
 
@@ -642,7 +679,7 @@ class NamedPipeIPC:
                 65536,  # out buffer
                 65536,  # in buffer
                 int(self._timeout * 1000),  # timeout ms
-                None  # security attributes
+                None,  # security attributes
             )
             if not self._pipe_handle or self._pipe_handle == wintypes.HANDLE(-1).value:
                 raise SandboxCommunicationError(f"CreateNamedPipe failed: {ctypes.GetLastError()}")
@@ -662,7 +699,7 @@ class NamedPipeIPC:
                     None,  # security attributes
                     OPEN_EXISTING,
                     0,  # flags
-                    None  # template
+                    None,  # template
                 )
                 if self._pipe_handle and self._pipe_handle != wintypes.HANDLE(-1).value:
                     break
@@ -670,7 +707,9 @@ class NamedPipeIPC:
                 if error != 231:  # ERROR_PIPE_BUSY
                     raise SandboxCommunicationError(f"CreateFile failed: {error}")
                 # Wait for pipe to become available
-                if not kernel32.WaitNamedPipeW(ctypes.c_wchar_p(self._pipe_name), int(self._timeout * 1000)):
+                if not kernel32.WaitNamedPipeW(
+                    ctypes.c_wchar_p(self._pipe_name), int(self._timeout * 1000)
+                ):
                     raise SandboxCommunicationError("WaitNamedPipe timeout")
 
         self._connected = True
@@ -689,7 +728,7 @@ class NamedPipeIPC:
             data,
             len(data),
             ctypes.byref(written),
-            None  # overlapped (synchronous for now)
+            None,  # overlapped (synchronous for now)
         )
         if not result:
             raise SandboxCommunicationError(f"WriteFile failed: {ctypes.GetLastError()}")
@@ -705,13 +744,7 @@ class NamedPipeIPC:
 
         # For simplicity, use synchronous read with timeout via WaitForSingleObject on pipe
         # Real implementation would use overlapped I/O
-        result = kernel32.ReadFile(
-            self._pipe_handle,
-            buffer,
-            65536,
-            ctypes.byref(read),
-            None
-        )
+        result = kernel32.ReadFile(self._pipe_handle, buffer, 65536, ctypes.byref(read), None)
 
         if not result:
             error = ctypes.GetLastError()
@@ -723,7 +756,7 @@ class NamedPipeIPC:
             return None
 
         try:
-            return cast("dict[str, Any]", json.loads(buffer.raw[:read.value].decode("utf-8")))
+            return cast("dict[str, Any]", json.loads(buffer.raw[: read.value].decode("utf-8")))
         except json.JSONDecodeError:
             return None
 
@@ -909,7 +942,9 @@ class SandboxManager:
             sandbox_info.status = status
             return status
 
-    def _audit(self, action: str, sandbox_info: SandboxInfo, extra: dict[str, Any] | None = None) -> None:
+    def _audit(
+        self, action: str, sandbox_info: SandboxInfo, extra: dict[str, Any] | None = None
+    ) -> None:
         """Log audit event."""
         entry = {
             "timestamp": time.time(),
@@ -949,12 +984,14 @@ DEFAULT_ADAPTER_POLICIES: dict[str, SandboxPolicy] = {
             ResourceLimit.FILE_DESCRIPTORS: 64,
         },
         allowed_network=frozenset(["*:443", "*:80"]),
-        allowed_paths=frozenset(["/tmp", "C:\\temp", "C:\\Windows\\Temp"]),  # nosec
+        allowed_paths=frozenset(["/tmp", "C:\\temp", "C:\\Windows\\Temp"]),  # noqa: S108
         timeout_seconds=30.0,
     ),
     "database": SandboxPolicy(
         component_id="database_adapter",
-        capabilities=frozenset([Capability.NETWORK, Capability.FILESYSTEM_READ, Capability.VAULT_READ]),
+        capabilities=frozenset(
+            [Capability.NETWORK, Capability.FILESYSTEM_READ, Capability.VAULT_READ]
+        ),
         resource_limits={
             ResourceLimit.CPU_TIME_MS: 60000,
             ResourceLimit.MEMORY_MB: 256,
@@ -966,7 +1003,9 @@ DEFAULT_ADAPTER_POLICIES: dict[str, SandboxPolicy] = {
     ),
     "cloud": SandboxPolicy(
         component_id="cloud_adapter",
-        capabilities=frozenset([Capability.NETWORK, Capability.FILESYSTEM_READ, Capability.VAULT_READ]),
+        capabilities=frozenset(
+            [Capability.NETWORK, Capability.FILESYSTEM_READ, Capability.VAULT_READ]
+        ),
         resource_limits={
             ResourceLimit.CPU_TIME_MS: 60000,
             ResourceLimit.MEMORY_MB: 256,
@@ -978,7 +1017,9 @@ DEFAULT_ADAPTER_POLICIES: dict[str, SandboxPolicy] = {
     ),
     "config_writer": SandboxPolicy(
         component_id="config_writer",
-        capabilities=frozenset([Capability.FILESYSTEM_READ, Capability.FILESYSTEM_WRITE, Capability.CONFIG_WRITE]),
+        capabilities=frozenset(
+            [Capability.FILESYSTEM_READ, Capability.FILESYSTEM_WRITE, Capability.CONFIG_WRITE]
+        ),
         resource_limits={
             ResourceLimit.CPU_TIME_MS: 10000,
             ResourceLimit.MEMORY_MB: 64,

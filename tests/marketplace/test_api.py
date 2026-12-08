@@ -11,21 +11,19 @@ from fastapi.testclient import TestClient
 import modelbridge.plugins.marketplace.api as api_module
 
 
-def _reload_with_secret(secret: str = "test-marketplace-secret-min-32-bytes!!") -> None:
+def _reload_with_secret(secret: str = "test-marketplace-secret-min-32-bytes!!") -> None:  # noqa: S107
     import os
 
     os.environ["MODELBRIDGE_MARKETPLACE_SECRET"] = secret
-    os.environ["STRIPE_WEBHOOK_SECRET"] = "whsec_test"
-    os.environ["STRIPE_SECRET_KEY"] = "sk_test_123"
+    os.environ["STRIPE_WEBHOOK_SECRET"] = "whsec_test"  # noqa: S105
+    os.environ["STRIPE_SECRET_KEY"] = "sk_test_123"  # noqa: S105
     importlib.reload(api_module)
 
 
 def _fresh_client(tmp_path, monkeypatch) -> TestClient:
     _reload_with_secret()
     monkeypatch.setattr(api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json")
-    monkeypatch.setattr(
-        api_module, "PENDING_PURCHASES_PATH", tmp_path / "pending.json"
-    )
+    monkeypatch.setattr(api_module, "PENDING_PURCHASES_PATH", tmp_path / "pending.json")
     return TestClient(api_module.app)
 
 
@@ -69,12 +67,8 @@ def test_purchase_free_plugin_issues_license(tmp_path, monkeypatch):
 
 def test_create_checkout_session_creates_pending_purchase(tmp_path, monkeypatch):
     _reload_with_secret()
-    monkeypatch.setattr(
-        api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json"
-    )
-    monkeypatch.setattr(
-        api_module, "PENDING_PURCHASES_PATH", tmp_path / "pending.json"
-    )
+    monkeypatch.setattr(api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json")
+    monkeypatch.setattr(api_module, "PENDING_PURCHASES_PATH", tmp_path / "pending.json")
 
     priced_catalog = {
         "paid-plugin": {
@@ -90,7 +84,9 @@ def test_create_checkout_session_creates_pending_purchase(tmp_path, monkeypatch)
     }
     monkeypatch.setattr(api_module, "_catalog", lambda: priced_catalog)
 
-    fake_session = types.SimpleNamespace(id="cs_test_123", url="https://checkout.stripe.com/cs_test_123")
+    fake_session = types.SimpleNamespace(
+        id="cs_test_123", url="https://checkout.stripe.com/cs_test_123"
+    )
     fake_stripe = types.SimpleNamespace(
         checkout=types.SimpleNamespace(
             Session=types.SimpleNamespace(
@@ -122,12 +118,8 @@ def test_create_checkout_session_creates_pending_purchase(tmp_path, monkeypatch)
 
 def test_webhook_invalid_signature_returns_400(tmp_path, monkeypatch):
     _reload_with_secret()
-    monkeypatch.setattr(
-        api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json"
-    )
-    monkeypatch.setattr(
-        api_module, "PENDING_PURCHASES_PATH", tmp_path / "pending.json"
-    )
+    monkeypatch.setattr(api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json")
+    monkeypatch.setattr(api_module, "PENDING_PURCHASES_PATH", tmp_path / "pending.json")
 
     class SigError(Exception):
         pass
@@ -152,12 +144,8 @@ def test_webhook_invalid_signature_returns_400(tmp_path, monkeypatch):
 
 def test_webhook_completed_delivers_license(tmp_path, monkeypatch):
     _reload_with_secret()
-    monkeypatch.setattr(
-        api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json"
-    )
-    monkeypatch.setattr(
-        api_module, "PENDING_PURCHASES_PATH", tmp_path / "pending.json"
-    )
+    monkeypatch.setattr(api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json")
+    monkeypatch.setattr(api_module, "PENDING_PURCHASES_PATH", tmp_path / "pending.json")
 
     pending_entry = {
         "checkout_session_id": "cs_test_123",
@@ -222,12 +210,8 @@ def test_webhook_completed_delivers_license(tmp_path, monkeypatch):
 
 def test_webhook_ignores_non_completed_event(tmp_path, monkeypatch):
     _reload_with_secret()
-    monkeypatch.setattr(
-        api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json"
-    )
-    monkeypatch.setattr(
-        api_module, "PENDING_PURCHASES_PATH", tmp_path / "pending.json"
-    )
+    monkeypatch.setattr(api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json")
+    monkeypatch.setattr(api_module, "PENDING_PURCHASES_PATH", tmp_path / "pending.json")
     event = {"type": "checkout.session.expired", "data": {"object": {"id": "cs_x"}}}
     fake_stripe = types.SimpleNamespace(
         Webhook=types.SimpleNamespace(construct_event=lambda *a, **k: event),
@@ -248,9 +232,7 @@ def test_webhook_ignores_non_completed_event(tmp_path, monkeypatch):
 
 def test_verify_license_invalid_and_expired(tmp_path, monkeypatch):
     _reload_with_secret()
-    monkeypatch.setattr(
-        api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json"
-    )
+    monkeypatch.setattr(api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json")
 
     bad = api_module.verify_license_key("not.a.jwt.at.all")
     assert bad["valid"] is False
@@ -272,9 +254,7 @@ def test_verify_license_invalid_and_expired(tmp_path, monkeypatch):
 
 def test_verify_license_revoked_and_plugin_mismatch(tmp_path, monkeypatch):
     _reload_with_secret()
-    monkeypatch.setattr(
-        api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json"
-    )
+    monkeypatch.setattr(api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json")
 
     key = api_module.create_license_key(
         "erin@example.com", "premium-filters", license_type="perpetual"
@@ -304,9 +284,7 @@ def test_license_revoke_endpoint(tmp_path, monkeypatch):
     )
     key = resp.json()["license_key"]
 
-    revoked_resp = client.post(
-        "/api/marketplace/license/revoke", json={"license_key": key}
-    )
+    revoked_resp = client.post("/api/marketplace/license/revoke", json={"license_key": key})
     assert revoked_resp.status_code == 200
     assert revoked_resp.json()["revoked"] is True
 
@@ -366,12 +344,8 @@ def test_jwt_not_configured_returns_error(tmp_path, monkeypatch):
 
     monkeypatch.delenv("MODELBRIDGE_MARKETPLACE_SECRET", raising=False)
     importlib.reload(api_module)
-    monkeypatch.setattr(
-        api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json"
-    )
-    monkeypatch.setattr(
-        api_module, "PENDING_PURCHASES_PATH", tmp_path / "pending.json"
-    )
+    monkeypatch.setattr(api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json")
+    monkeypatch.setattr(api_module, "PENDING_PURCHASES_PATH", tmp_path / "pending.json")
     client = TestClient(api_module.app, raise_server_exceptions=False)
     resp = client.post(
         "/api/marketplace/purchase",

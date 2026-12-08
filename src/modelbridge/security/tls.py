@@ -6,12 +6,10 @@ and certificate validation for mutual TLS authentication.
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import ipaddress
 import logging
-import os
-import secrets
-import shutil
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -55,10 +53,8 @@ class TLSCredentials:
         cert_path.write_bytes(self.certificate_pem)
         key_path.write_bytes(self.private_key_pem)
         # Restrict key file permissions (Unix-like systems)
-        try:
+        with contextlib.suppress(OSError):
             key_path.chmod(0o600)
-        except OSError:
-            pass  # Windows doesn't support chmod the same way
 
 
 @dataclass(frozen=True)
@@ -74,9 +70,8 @@ class CACredentials:
         """Write CA certificate and private key to PEM files."""
         cert_path.write_bytes(self.certificate_pem)
         key_path.write_bytes(self.private_key_pem)
-        try:
+        with contextlib.suppress(OSError):
             key_path.chmod(0o600)
-        except OSError:
             pass
 
 
@@ -105,6 +100,7 @@ class CertificateAuthority:
     def _generate_ca(self, config: CertificateConfig) -> tuple[x509.Certificate, Any]:
         """Generate a new CA certificate and private key."""
         # Generate private key
+        private_key: Any
         if config.algorithm == "ec":
             private_key = ec.generate_private_key(ec.SECP256R1())
         else:
@@ -133,9 +129,7 @@ class CertificateAuthority:
             .not_valid_after(
                 datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=config.validity_days)
             )
-            .add_extension(
-                x509.BasicConstraints(ca=True, path_length=None), critical=True
-            )
+            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
             .add_extension(
                 x509.KeyUsage(
                     digital_signature=True,
@@ -174,6 +168,7 @@ class CertificateAuthority:
         san_ips: list[str] | None = None,
     ) -> TLSCredentials:
         """Issue a server certificate signed by this CA."""
+        private_key: Any
         if config.algorithm == "ec":
             private_key = ec.generate_private_key(ec.SECP256R1())
         else:
@@ -200,9 +195,7 @@ class CertificateAuthority:
             .not_valid_after(
                 datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=config.validity_days)
             )
-            .add_extension(
-                x509.BasicConstraints(ca=False, path_length=None), critical=True
-            )
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
             .add_extension(
                 x509.KeyUsage(
                     digital_signature=True,
@@ -238,9 +231,7 @@ class CertificateAuthority:
         if san_ips:
             san_list.extend(x509.IPAddress(ipaddress.ip_address(ip)) for ip in san_ips)
         if san_list:
-            builder = builder.add_extension(
-                x509.SubjectAlternativeName(san_list), critical=False
-            )
+            builder = builder.add_extension(x509.SubjectAlternativeName(san_list), critical=False)
 
         certificate = builder.sign(self._ca_key, hashes.SHA256())
 
@@ -264,6 +255,7 @@ class CertificateAuthority:
         client_id: str,
     ) -> TLSCredentials:
         """Issue a client certificate signed by this CA."""
+        private_key: Any
         if config.algorithm == "ec":
             private_key = ec.generate_private_key(ec.SECP256R1())
         else:
@@ -290,9 +282,7 @@ class CertificateAuthority:
             .not_valid_after(
                 datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=config.validity_days)
             )
-            .add_extension(
-                x509.BasicConstraints(ca=False, path_length=None), critical=True
-            )
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
             .add_extension(
                 x509.KeyUsage(
                     digital_signature=True,
@@ -542,10 +532,8 @@ def create_server_credentials(
     san_ips = ["127.0.0.1", "::1"]
     if host not in ("127.0.0.1", "localhost", "::1"):
         san_dns.append(host)
-        try:
+        with contextlib.suppress(ValueError):
             san_ips.append(host)  # Might be an IP
-        except ValueError:
-            pass  # Not an IP
 
     creds = ca.issue_server_certificate(config, san_dns=san_dns, san_ips=san_ips)
     store.save_server(name, creds)

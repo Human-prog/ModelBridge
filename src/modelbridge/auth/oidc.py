@@ -8,16 +8,14 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import json
 import secrets
 import time
 from dataclasses import dataclass, field
-from typing import Any
-from urllib.parse import parse_qs, urlencode, urlparse
+from typing import Any, cast
+from urllib.parse import urlencode
 
 import httpx
 from authlib.jose import JsonWebKey, JsonWebToken
-from authlib.oauth2.rfc6749 import OAuth2Error
 from pydantic import BaseModel, Field
 
 
@@ -47,6 +45,7 @@ class OIDCConfig:
         owns_client = client is None
         if owns_client:
             client = httpx.AsyncClient(timeout=10.0)
+        assert client is not None  # noqa: S101 — internal invariant, client always set above
         try:
             resp = await client.get(well_known_url)
             resp.raise_for_status()
@@ -68,6 +67,7 @@ class OIDCConfig:
         owns_client = client is None
         if owns_client:
             client = httpx.AsyncClient(timeout=10.0)
+        assert client is not None  # noqa: S101 — internal invariant, client always set above
         try:
             resp = await client.get(self.jwks_uri)
             resp.raise_for_status()
@@ -146,7 +146,7 @@ class TokenResponse(BaseModel):
     """OIDC token endpoint response."""
 
     access_token: str
-    token_type: str = "Bearer"
+    token_type: str = "Bearer"  # noqa: S105 — OAuth token type constant, not a password
     expires_in: int | None = None
     refresh_token: str | None = None
     id_token: str | None = None
@@ -216,6 +216,7 @@ class OIDCClient:
         owns_client = client is None
         if owns_client:
             client = httpx.AsyncClient(timeout=10.0)
+        assert client is not None  # noqa: S101 — internal invariant, client always set above
         try:
             token_resp = await client.post(
                 self.config.token_endpoint,
@@ -260,10 +261,9 @@ class OIDCClient:
         """Validate ID token signature, claims, and hashes."""
         # Get JWKS
         jwks = self.config.get_jwks()
-        if not jwks.get("keys"):
-            if client:
-                await self.config._fetch_jwks(client)
-                jwks = self.config.get_jwks()
+        if not jwks.get("keys") and client:
+            await self.config._fetch_jwks(client)
+            jwks = self.config.get_jwks()
 
         # Decode and verify
         jwt = JsonWebToken(["RS256", "RS384", "RS512", "ES256", "ES384", "ES512"])
@@ -272,7 +272,7 @@ class OIDCClient:
             claims = jwt.decode(id_token, key_set)
             claims.validate()
         except Exception as e:
-            raise OIDCError(f"ID token validation failed: {e}", "invalid_id_token", 401)
+            raise OIDCError(f"ID token validation failed: {e}", "invalid_id_token", 401) from e
 
         # Verify claims
         id_claims = IDTokenClaims(**claims)
@@ -298,14 +298,20 @@ class OIDCClient:
             raise OIDCError("Invalid nonce", "invalid_nonce", 401)
 
         # Verify at_hash (access token hash)
-        if access_token and id_claims.at_hash:
-            if not self._verify_hash(access_token, id_claims.at_hash, "at_hash"):
-                raise OIDCError("Invalid at_hash", "invalid_at_hash", 401)
+        if (
+            access_token
+            and id_claims.at_hash
+            and not self._verify_hash(access_token, id_claims.at_hash, "at_hash")
+        ):
+            raise OIDCError("Invalid at_hash", "invalid_at_hash", 401)
 
         # Verify c_hash (code hash) - only for hybrid flows
-        if code_verifier and id_claims.c_hash:
-            if not self._verify_hash(code_verifier, id_claims.c_hash, "c_hash"):
-                raise OIDCError("Invalid c_hash", "invalid_c_hash", 401)
+        if (
+            code_verifier
+            and id_claims.c_hash
+            and not self._verify_hash(code_verifier, id_claims.c_hash, "c_hash")
+        ):
+            raise OIDCError("Invalid c_hash", "invalid_c_hash", 401)
 
         # Verify expiration (with 30s clock skew tolerance)
         now = int(time.time())
@@ -336,13 +342,14 @@ class OIDCClient:
         owns_client = client is None
         if owns_client:
             client = httpx.AsyncClient(timeout=10.0)
+        assert client is not None  # noqa: S101 — internal invariant, client always set above
         try:
             resp = await client.get(
                 self.config.userinfo_endpoint,
                 headers={"Authorization": f"Bearer {access_token}"},
             )
             resp.raise_for_status()
-            return resp.json()
+            return cast(dict[str, Any], resp.json())
         finally:
             if owns_client:
                 await client.aclose()
@@ -371,7 +378,7 @@ class OIDCClient:
 class OIDCProviderRegistry:
     """Registry of configured OIDC providers."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._providers: dict[str, OIDCClient] = {}
 
     def register(self, name: str, config: OIDCConfig) -> OIDCClient:

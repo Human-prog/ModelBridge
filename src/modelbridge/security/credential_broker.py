@@ -2,54 +2,60 @@
 
 from __future__ import annotations
 
-import abc
+import contextlib
 import json
 import logging
-import os
+import sys
 import threading
 import time
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 logger = logging.getLogger(__name__)
 
 
 class CredentialError(Exception):
     """Base exception for credential broker errors."""
+
     pass
 
 
 class CredentialNotFoundError(CredentialError):
     """Requested credential not found."""
+
     pass
 
 
 class CredentialAccessDeniedError(CredentialError):
     """Access to credential denied by policy."""
+
     pass
 
 
 class CredentialBrokerError(CredentialError):
     """Internal broker error."""
+
     pass
 
 
 class CredentialType(Enum):
     """Types of credentials the broker can manage."""
+
     API_KEY = "api_key"
-    OAUTH_TOKEN = "oauth_token"
-    DATABASE_PASSWORD = "database_password"
+    OAUTH_TOKEN = "oauth_token"  # noqa: S105
+    DATABASE_PASSWORD = "database_password"  # noqa: S105
     CERTIFICATE = "certificate"
     PRIVATE_KEY = "private_key"
     SSH_KEY = "ssh_key"
-    GENERIC_SECRET = "generic_secret"
+    GENERIC_SECRET = "generic_secret"  # noqa: S105
 
 
 @dataclass
 class CredentialRequest:
     """Request for a credential from the broker."""
+
     credential_id: str
     credential_type: CredentialType
     requester_id: str  # Sandbox/component ID
@@ -61,6 +67,7 @@ class CredentialRequest:
 @dataclass
 class CredentialResponse:
     """Response containing a credential."""
+
     credential_id: str
     credential_type: CredentialType
     value: str  # The actual credential value
@@ -71,6 +78,7 @@ class CredentialResponse:
 @dataclass
 class CredentialPolicy:
     """Policy controlling access to a credential."""
+
     credential_id: str
     allowed_requesters: frozenset[str] = frozenset(["*"])  # Component IDs or "*"
     allowed_scopes: frozenset[str] = frozenset()
@@ -141,10 +149,11 @@ class WindowsCredentialManagerBackend:
     def get_credential(self, credential_id: str) -> str | None:
         try:
             import win32cred
+
             target = self._get_target_name(credential_id)
             cred = win32cred.CredRead(target, win32cred.CRED_TYPE_GENERIC)
             if cred and cred.get("CredentialBlob"):
-                return cred["CredentialBlob"].decode("utf-8")
+                return cast(bytes, cred["CredentialBlob"]).decode("utf-8")
         except Exception as e:
             logger.warning("Failed to read credential %s: %s", credential_id, e)
         return None
@@ -152,6 +161,7 @@ class WindowsCredentialManagerBackend:
     def store_credential(self, credential_id: str, value: str, metadata: dict[str, Any]) -> bool:
         try:
             import win32cred
+
             target = self._get_target_name(credential_id)
             cred = {
                 "Type": win32cred.CRED_TYPE_GENERIC,
@@ -170,6 +180,7 @@ class WindowsCredentialManagerBackend:
     def delete_credential(self, credential_id: str) -> bool:
         try:
             import win32cred
+
             target = self._get_target_name(credential_id)
             win32cred.CredDelete(target, win32cred.CRED_TYPE_GENERIC)
             return True
@@ -180,10 +191,11 @@ class WindowsCredentialManagerBackend:
     def list_credentials(self, prefix: str = "") -> list[str]:
         try:
             import win32cred
+
             all_creds = win32cred.CredEnumerate()
             prefix_full = self._target_prefix + prefix
             return [
-                c["TargetName"][len(self._target_prefix):]
+                c["TargetName"][len(self._target_prefix) :]
                 for c in all_creds
                 if c["TargetName"].startswith(prefix_full)
             ]
@@ -210,6 +222,7 @@ class LinuxKeyringBackend:
 @dataclass
 class AuditEntry:
     """Audit log entry for credential access."""
+
     timestamp: float
     action: str  # "request", "grant", "deny", "revoke", "store", "delete"
     credential_id: str
@@ -237,7 +250,9 @@ class CredentialBroker:
         self._policies = policies or {}
         self._audit_sink = audit_sink
         self._lock = threading.RLock()
-        self._active_credentials: dict[str, tuple[str, float]] = {}  # credential_id -> (requester_id, expires_at)
+        self._active_credentials: dict[
+            str, tuple[str, float]
+        ] = {}  # credential_id -> (requester_id, expires_at)
         self._one_time_used: set[str] = set()
         self._audit_log: list[AuditEntry] = []
 
@@ -247,23 +262,45 @@ class CredentialBroker:
             # Check if credential exists
             value = self._vault.get_credential(request.credential_id)
             if value is None:
-                self._audit("request", request.credential_id, request.requester_id,
-                           False, "Credential not found")
+                self._audit(
+                    "request",
+                    request.credential_id,
+                    request.requester_id,
+                    False,
+                    "Credential not found",
+                )
                 raise CredentialNotFoundError(f"Credential not found: {request.credential_id}")
 
             # Check policy
             policy = self._policies.get(request.credential_id)
             if policy:
                 # Check requester allowed
-                if "*" not in policy.allowed_requesters and request.requester_id not in policy.allowed_requesters:
-                    self._audit("request", request.credential_id, request.requester_id,
-                               False, "Requester not allowed by policy")
-                    raise CredentialAccessDeniedError(f"Requester {request.requester_id} not allowed")
+                if (
+                    "*" not in policy.allowed_requesters
+                    and request.requester_id not in policy.allowed_requesters
+                ):
+                    self._audit(
+                        "request",
+                        request.credential_id,
+                        request.requester_id,
+                        False,
+                        "Requester not allowed by policy",
+                    )
+                    raise CredentialAccessDeniedError(
+                        f"Requester {request.requester_id} not allowed"
+                    )
 
                 # Check scopes
-                if policy.allowed_scopes and not any(s in policy.allowed_scopes for s in request.scopes):
-                    self._audit("request", request.credential_id, request.requester_id,
-                               False, "Scope not allowed by policy")
+                if policy.allowed_scopes and not any(
+                    s in policy.allowed_scopes for s in request.scopes
+                ):
+                    self._audit(
+                        "request",
+                        request.credential_id,
+                        request.requester_id,
+                        False,
+                        "Scope not allowed by policy",
+                    )
                     raise CredentialAccessDeniedError("Requested scopes not allowed")
 
                 # Check TTL
@@ -272,8 +309,13 @@ class CredentialBroker:
 
                 # Check one-time use
                 if policy.one_time_use and request.credential_id in self._one_time_used:
-                    self._audit("request", request.credential_id, request.requester_id,
-                               False, "One-time credential already used")
+                    self._audit(
+                        "request",
+                        request.credential_id,
+                        request.requester_id,
+                        False,
+                        "One-time credential already used",
+                    )
                     raise CredentialAccessDeniedError("Credential already used (one-time)")
 
             # Check if already active for this requester
@@ -281,14 +323,19 @@ class CredentialBroker:
                 active_requester, expires_at = self._active_credentials[request.credential_id]
                 if active_requester == request.requester_id and expires_at > time.time():
                     # Return existing active credential
-                    self._audit("request", request.credential_id, request.requester_id,
-                               True, "Returned existing active credential")
+                    self._audit(
+                        "request",
+                        request.credential_id,
+                        request.requester_id,
+                        True,
+                        "Returned existing active credential",
+                    )
                     return CredentialResponse(
                         credential_id=request.credential_id,
                         credential_type=request.credential_type,
                         value=value,
                         expires_at=expires_at,
-                        metadata={"reused": True}
+                        metadata={"reused": True},
                     )
 
             # Grant new credential
@@ -298,15 +345,20 @@ class CredentialBroker:
             if policy and policy.one_time_use:
                 self._one_time_used.add(request.credential_id)
 
-            self._audit("grant", request.credential_id, request.requester_id,
-                       True, f"Granted for {request.ttl_seconds}s")
+            self._audit(
+                "grant",
+                request.credential_id,
+                request.requester_id,
+                True,
+                f"Granted for {request.ttl_seconds}s",
+            )
 
             return CredentialResponse(
                 credential_id=request.credential_id,
                 credential_type=request.credential_type,
                 value=value,
                 expires_at=expires_at,
-                metadata={"purpose": request.purpose, "scopes": request.scopes}
+                metadata={"purpose": request.purpose, "scopes": request.scopes},
             )
 
     def revoke_credential(self, credential_id: str, requester_id: str) -> bool:
@@ -339,7 +391,9 @@ class CredentialBroker:
             if result and policy:
                 self._policies[credential_id] = policy
 
-            self._audit("store", credential_id, "admin", result, None if result else "Vault write failed")
+            self._audit(
+                "store", credential_id, "admin", result, None if result else "Vault write failed"
+            )
             return result
 
     def delete_credential(self, credential_id: str, requester_id: str = "admin") -> bool:
@@ -350,7 +404,13 @@ class CredentialBroker:
                 self._policies.pop(credential_id, None)
                 self._active_credentials.pop(credential_id, None)
                 self._one_time_used.discard(credential_id)
-            self._audit("delete", credential_id, requester_id, result, None if result else "Vault delete failed")
+            self._audit(
+                "delete",
+                credential_id,
+                requester_id,
+                result,
+                None if result else "Vault delete failed",
+            )
             return result
 
     def list_credentials(self, prefix: str = "") -> list[str]:
@@ -375,8 +435,9 @@ class CredentialBroker:
                 del self._active_credentials[cid]
             return len(expired)
 
-    def _audit(self, action: str, credential_id: str, requester_id: str,
-               success: bool, reason: str | None) -> None:
+    def _audit(
+        self, action: str, credential_id: str, requester_id: str, success: bool, reason: str | None
+    ) -> None:
         entry = AuditEntry(
             timestamp=time.time(),
             action=action,
@@ -387,10 +448,8 @@ class CredentialBroker:
         )
         self._audit_log.append(entry)
         if self._audit_sink:
-            try:
+            with contextlib.suppress(Exception):
                 self._audit_sink(entry)
-            except Exception:
-                pass  # Don't let audit failures affect broker
 
     def get_audit_log(self) -> list[AuditEntry]:
         """Get audit log entries."""
@@ -414,7 +473,7 @@ class CredentialBrokerClient:
         self._timeout = timeout
         self._lock = threading.Lock()
         self._pending: dict[str, threading.Event] = {}
-        self._responses: dict[str, dict] = {}
+        self._responses: dict[str, dict[str, Any]] = {}
 
     def request(
         self,
@@ -425,7 +484,6 @@ class CredentialBrokerClient:
         scopes: list[str] | None = None,
     ) -> CredentialResponse:
         """Request a credential from the broker."""
-        import uuid
         request_id = str(uuid.uuid4())
         request = {
             "jsonrpc": "2.0",
@@ -438,7 +496,7 @@ class CredentialBrokerClient:
                 "purpose": purpose,
                 "ttl_seconds": ttl_seconds,
                 "scopes": scopes or [],
-            }
+            },
         }
 
         event = threading.Event()
@@ -466,15 +524,15 @@ class CredentialBrokerClient:
                 credential_type=CredentialType(result["credential_type"]),
                 value=result["value"],
                 expires_at=result["expires_at"],
-                metadata=result.get("metadata", {})
+                metadata=result.get("metadata", {}),
             )
-        except Exception as e:
+        except Exception:
             with self._lock:
                 self._pending.pop(request_id, None)
                 self._responses.pop(request_id, None)
             raise
 
-    def handle_response(self, response: dict) -> None:
+    def handle_response(self, response: dict[str, Any]) -> None:
         """Handle incoming response (call from receiver loop)."""
         request_id = response.get("id")
         if request_id:
@@ -497,6 +555,3 @@ def create_credential_broker(
         else:
             vault = LinuxKeyringBackend()
     return CredentialBroker(vault)
-
-
-import sys

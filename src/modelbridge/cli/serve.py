@@ -191,25 +191,25 @@ def serve(
         envvar="MODELBRIDGE_MTLS_AUTO_GENERATE",
         help="Automatically generate CA and server certificates (default: enabled).",
     ),
-    mtls_cert_store: Path | None = typer.Option(
+    mtls_cert_store: Path | None = typer.Option(  # noqa: B008
         None,
         "--mtls-cert-store",
         envvar="MODELBRIDGE_MTLS_CERT_STORE",
         help="Directory to store TLS certificates (default: ~/.modelbridge/tls).",
     ),
-    mtls_ca_cert: Path | None = typer.Option(
+    mtls_ca_cert: Path | None = typer.Option(  # noqa: B008
         None,
         "--mtls-ca-cert",
         envvar="MODELBRIDGE_MTLS_CA_CERT",
         help="Path to CA certificate for mTLS (required if not auto-generating).",
     ),
-    mtls_server_cert: Path | None = typer.Option(
+    mtls_server_cert: Path | None = typer.Option(  # noqa: B008
         None,
         "--mtls-server-cert",
         envvar="MODELBRIDGE_MTLS_SERVER_CERT",
         help="Path to server certificate for mTLS (required if not auto-generating).",
     ),
-    mtls_server_key: Path | None = typer.Option(
+    mtls_server_key: Path | None = typer.Option(  # noqa: B008
         None,
         "--mtls-server-key",
         envvar="MODELBRIDGE_MTLS_SERVER_KEY",
@@ -222,7 +222,7 @@ def serve(
         envvar="MODELBRIDGE_TOTP",
         help="Enable TOTP 2FA for remote API access (default: disabled).",
     ),
-    totp_secret: list[str] = typer.Option(
+    totp_secret: list[str] = typer.Option(  # noqa: B008
         [],
         "--totp-secret",
         envvar="MODELBRIDGE_TOTP_SECRET",
@@ -248,7 +248,9 @@ def serve(
     totp_secrets: dict[str, str] = {}
     for entry in totp_secret:
         if "=" not in entry:
-            _fail(f"invalid --totp-secret format: {entry!r} (expected 'principal_id=base32_secret')")
+            _fail(
+                f"invalid --totp-secret format: {entry!r} (expected 'principal_id=base32_secret')"
+            )
         principal_id, secret = entry.split("=", 1)
         if not principal_id or not secret:
             _fail(f"invalid --totp-secret: empty principal_id or secret in {entry!r}")
@@ -277,8 +279,7 @@ def serve(
     pid = _read_pid_file()
     if pid is not None and _process_alive(pid) and _is_modelbridge_process(pid):
         _fail(
-            f"a ModelBridge instance is already running (PID {pid}); "
-            "refusing to start a duplicate"
+            f"a ModelBridge instance is already running (PID {pid}); refusing to start a duplicate"
         )
 
     api = LocalAPIServer(**api_kwargs)

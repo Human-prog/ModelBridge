@@ -8,25 +8,28 @@ from __future__ import annotations
 
 import importlib
 import json
+import pytest
 import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from fastapi.testclient import TestClient
 
 import modelbridge.plugins.marketplace.api as api_module
 
 
-def _client(tmp_path, monkeypatch):
+def _client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     os.environ["MODELBRIDGE_MARKETPLACE_DIR"] = str(tmp_path / "marketplace")
-    os.environ["MODELBRIDGE_MARKETPLACE_SECRET"] = "test-billing-secret-min-32-bytes!!"
+    os.environ["MODELBRIDGE_MARKETPLACE_SECRET"] = "test-billing-secret-min-32-bytes!!"  # noqa: S105
     import modelbridge.plugins.marketplace.billing as _billing_mod
+
     importlib.reload(_billing_mod)
     importlib.reload(api_module)  # bind the freshly reloaded billing module into the app
     return TestClient(api_module.app)
 
 
-def _post(client, path, payload):
+def _post(client: TestClient, path: str, payload: dict[str, Any]) -> Any:
     return client.post(path, json=payload)
 
 
@@ -35,9 +38,11 @@ def _post(client, path, payload):
 # --------------------------------------------------------------------------- #
 
 
-def test_create_customer_success(tmp_path, monkeypatch):
+def test_create_customer_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
-    response = _post(client, "/api/marketplace/customers", {"email": "alice@example.com", "username": "alice"})
+    response = _post(
+        client, "/api/marketplace/customers", {"email": "alice@example.com", "username": "alice"}
+    )
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["email"] == "alice@example.com"
@@ -47,13 +52,13 @@ def test_create_customer_success(tmp_path, monkeypatch):
     assert "created_at" in body
 
 
-def test_create_customer_invalid_email(tmp_path, monkeypatch):
+def test_create_customer_invalid_email(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
     response = _post(client, "/api/marketplace/customers", {"email": "not-an-email"})
     assert response.status_code == 400, response.text
 
 
-def test_get_customer_ok_and_not_found(tmp_path, monkeypatch):
+def test_get_customer_ok_and_not_found(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
     created = _post(client, "/api/marketplace/customers", {"email": "bob@example.com"}).json()
     customer_id = created["id"]
@@ -71,7 +76,7 @@ def test_get_customer_ok_and_not_found(tmp_path, monkeypatch):
 # --------------------------------------------------------------------------- #
 
 
-def test_create_subscription_active(tmp_path, monkeypatch):
+def test_create_subscription_active(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
     customer = _post(client, "/api/marketplace/customers", {"email": "carol@example.com"}).json()
     response = _post(
@@ -88,7 +93,7 @@ def test_create_subscription_active(tmp_path, monkeypatch):
     assert body["current_period_end"] is not None
 
 
-def test_create_subscription_trialing(tmp_path, monkeypatch):
+def test_create_subscription_trialing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
     customer = _post(client, "/api/marketplace/customers", {"email": "dave@example.com"}).json()
     response = _post(
@@ -104,7 +109,7 @@ def test_create_subscription_trialing(tmp_path, monkeypatch):
     assert abs(delta.total_seconds() - 14 * 86400) < 2 * 3600
 
 
-def test_create_subscription_unknown_customer(tmp_path, monkeypatch):
+def test_create_subscription_unknown_customer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
     response = _post(
         client,
@@ -114,7 +119,7 @@ def test_create_subscription_unknown_customer(tmp_path, monkeypatch):
     assert response.status_code == 400, response.text
 
 
-def test_create_subscription_unknown_plan(tmp_path, monkeypatch):
+def test_create_subscription_unknown_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
     customer = _post(client, "/api/marketplace/customers", {"email": "erin@example.com"}).json()
     response = _post(
@@ -125,7 +130,7 @@ def test_create_subscription_unknown_plan(tmp_path, monkeypatch):
     assert response.status_code == 400, response.text
 
 
-def test_cancel_subscription_at_period_end(tmp_path, monkeypatch):
+def test_cancel_subscription_at_period_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
     customer = _post(client, "/api/marketplace/customers", {"email": "frank@example.com"}).json()
     sub = _post(
@@ -140,7 +145,7 @@ def test_cancel_subscription_at_period_end(tmp_path, monkeypatch):
     assert body["status"] == "active"
 
 
-def test_cancel_subscription_immediate(tmp_path, monkeypatch):
+def test_cancel_subscription_immediate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
     customer = _post(client, "/api/marketplace/customers", {"email": "grace@example.com"}).json()
     sub = _post(
@@ -155,7 +160,7 @@ def test_cancel_subscription_immediate(tmp_path, monkeypatch):
     assert body["canceled_at"] is not None
 
 
-def test_update_subscription_plan_upgrade(tmp_path, monkeypatch):
+def test_update_subscription_plan_upgrade(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
     customer = _post(client, "/api/marketplace/customers", {"email": "heidi@example.com"}).json()
     sub = _post(
@@ -175,10 +180,12 @@ def test_update_subscription_plan_upgrade(tmp_path, monkeypatch):
     assert any(inv["metadata"].get("type") == "proration_credit" for inv in invoices), invoices
 
 
-def test_list_customer_subscriptions(tmp_path, monkeypatch):
+def test_list_customer_subscriptions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
     customer = _post(client, "/api/marketplace/customers", {"email": "ivan@example.com"}).json()
-    _post(client, "/api/marketplace/subscriptions", {"customer_id": customer["id"], "plan_id": "pro"})
+    _post(
+        client, "/api/marketplace/subscriptions", {"customer_id": customer["id"], "plan_id": "pro"}
+    )
     response = client.get(f"/api/marketplace/customers/{customer['id']}/subscriptions")
     assert response.status_code == 200
     assert len(response.json()) == 1
@@ -189,7 +196,7 @@ def test_list_customer_subscriptions(tmp_path, monkeypatch):
 # --------------------------------------------------------------------------- #
 
 
-def test_record_and_pay_invoice(tmp_path, monkeypatch):
+def test_record_and_pay_invoice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
     customer = _post(client, "/api/marketplace/customers", {"email": "judy@example.com"}).json()
     invoice = _post(
@@ -206,7 +213,7 @@ def test_record_and_pay_invoice(tmp_path, monkeypatch):
     assert body["paid_at"] is not None
 
 
-def test_generate_receipt(tmp_path, monkeypatch):
+def test_generate_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
     customer = _post(client, "/api/marketplace/customers", {"email": "karl@example.com"}).json()
     invoice = _post(
@@ -226,7 +233,7 @@ def test_generate_receipt(tmp_path, monkeypatch):
     assert any(p.name == f"{invoice['id']}.json" for p in receipts_dir.iterdir())
 
 
-def test_receipt_requires_paid_invoice(tmp_path, monkeypatch):
+def test_receipt_requires_paid_invoice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
     customer = _post(client, "/api/marketplace/customers", {"email": "larry@example.com"}).json()
     invoice = _post(
@@ -243,7 +250,7 @@ def test_receipt_requires_paid_invoice(tmp_path, monkeypatch):
 # --------------------------------------------------------------------------- #
 
 
-def test_entitlement_active_subscription_entitled(tmp_path, monkeypatch):
+def test_entitlement_active_subscription_entitled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
     customer = _post(client, "/api/marketplace/customers", {"email": "mallory@example.com"}).json()
     sub = _post(
@@ -258,7 +265,7 @@ def test_entitlement_active_subscription_entitled(tmp_path, monkeypatch):
     assert body["expires_at"] == sub["current_period_end"]
 
 
-def test_entitlement_no_subscription(tmp_path, monkeypatch):
+def test_entitlement_no_subscription(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
     customer = _post(client, "/api/marketplace/customers", {"email": "nobody@example.com"}).json()
     response = client.get(f"/api/marketplace/entitlements/{customer['id']}/premium_plugin")
@@ -268,16 +275,18 @@ def test_entitlement_no_subscription(tmp_path, monkeypatch):
     assert body["reason"] == "no_active_entitlement"
 
 
-def test_entitlement_plan_does_not_cover_plugin(tmp_path, monkeypatch):
+def test_entitlement_plan_does_not_cover_plugin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
     customer = _post(client, "/api/marketplace/customers", {"email": "olga@example.com"}).json()
-    _post(client, "/api/marketplace/subscriptions", {"customer_id": customer["id"], "plan_id": "free"})
+    _post(
+        client, "/api/marketplace/subscriptions", {"customer_id": customer["id"], "plan_id": "free"}
+    )
     response = client.get(f"/api/marketplace/entitlements/{customer['id']}/premium_plugin")
     assert response.status_code == 200
     assert response.json()["entitled"] is False
 
 
-def test_entitlement_expired_trial_is_past_due(tmp_path, monkeypatch):
+def test_entitlement_expired_trial_is_past_due(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
     customer = _post(client, "/api/marketplace/customers", {"email": "pat@example.com"}).json()
     sub = _post(
@@ -303,7 +312,7 @@ def test_entitlement_expired_trial_is_past_due(tmp_path, monkeypatch):
     assert updated["status"] == "past_due"
 
 
-def test_entitlement_unknown_customer(tmp_path, monkeypatch):
+def test_entitlement_unknown_customer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
     response = client.get("/api/marketplace/entitlements/cust_missing/premium_plugin")
     assert response.status_code == 200

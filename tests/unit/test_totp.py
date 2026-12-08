@@ -8,6 +8,8 @@ import time
 
 import pytest
 
+from modelbridge.api.server import LocalAPIServer
+from modelbridge.auth import Principal
 from modelbridge.auth.totp import (
     TOTPConfig,
     TOTPError,
@@ -20,8 +22,6 @@ from modelbridge.auth.totp import (
     secret_to_base32,
     verify_totp,
 )
-from modelbridge.api.server import LocalAPIServer
-from modelbridge.auth import Principal
 from modelbridge.security.token_rotation import TokenMetadata
 
 
@@ -82,7 +82,7 @@ class TestTOTPSecretGeneration:
         secret = generate_secret()
         b32 = secret_to_base32(secret)
         # Add spaces every 4 chars
-        spaced = " ".join(b32[i:i+4] for i in range(0, len(b32), 4))
+        spaced = " ".join(b32[i : i + 4] for i in range(0, len(b32), 4))
         recovered = base32_to_secret(spaced)
         assert recovered == secret
 
@@ -224,14 +224,13 @@ class TestTOTPServerIntegration:
             host="192.168.1.100",  # Non-loopback IP
             port=0,
             allow_remote=True,
-            auth_token="test-token-123",
+            auth_token="test-token-123",  # noqa: S106
             production_mode=False,
             totp_enabled=True,
             totp_secrets={},  # Will be set after we know the hash
         )
         # Set up a known token in the token manager
         test_token_bytes = b"test-token-123"
-        test_token_b64 = base64.b64encode(test_token_bytes).decode()
         test_hash = hashlib.sha256(test_token_bytes).hexdigest()[:16]
 
         server._token_manager._tokens = {
@@ -259,7 +258,7 @@ class TestTOTPServerIntegration:
             host="127.0.0.1",
             port=0,
             allow_remote=True,
-            auth_token="test-token-123",
+            auth_token="test-token-123",  # noqa: S106
             production_mode=False,
             totp_enabled=True,
             totp_secrets={},
@@ -270,14 +269,20 @@ class TestTOTPServerIntegration:
         assert principal.source == "loopback"
         assert error is None
 
-    def test_authenticate_remote_without_token_fails(self, server_with_totp: LocalAPIServer) -> None:
+    def test_authenticate_remote_without_token_fails(
+        self, server_with_totp: LocalAPIServer
+    ) -> None:
         """Remote requests without token should fail."""
         invalid_token = base64.b64encode(b"invalid-token").decode()
-        principal, error = server_with_totp.authenticate({"Authorization": f"Bearer {invalid_token}"})
+        principal, error = server_with_totp.authenticate(
+            {"Authorization": f"Bearer {invalid_token}"}
+        )
         assert principal is None
         assert error is not None
 
-    def test_authenticate_remote_with_token_but_no_totp_fails(self, server_with_totp: LocalAPIServer) -> None:
+    def test_authenticate_remote_with_token_but_no_totp_fails(
+        self, server_with_totp: LocalAPIServer
+    ) -> None:
         """Remote requests with valid token but no TOTP should fail when TOTP enabled."""
         test_token_b64 = base64.b64encode(b"test-token-123").decode()
         principal, error = server_with_totp.authenticate(
@@ -287,7 +292,9 @@ class TestTOTPServerIntegration:
         assert error is not None
         assert "TOTP required" in error
 
-    def test_authenticate_remote_with_invalid_totp_fails(self, server_with_totp: LocalAPIServer) -> None:
+    def test_authenticate_remote_with_invalid_totp_fails(
+        self, server_with_totp: LocalAPIServer
+    ) -> None:
         """Remote requests with invalid TOTP should fail."""
         test_token_b64 = base64.b64encode(b"test-token-123").decode()
         principal, error = server_with_totp.authenticate(
@@ -300,7 +307,9 @@ class TestTOTPServerIntegration:
         assert error is not None
         assert "invalid totp code" in error.lower()
 
-    def test_authenticate_remote_with_valid_totp_succeeds(self, server_with_totp: LocalAPIServer) -> None:
+    def test_authenticate_remote_with_valid_totp_succeeds(
+        self, server_with_totp: LocalAPIServer
+    ) -> None:
         """Remote requests with valid TOTP should succeed."""
         test_token_b64 = base64.b64encode(b"test-token-123").decode()
         # Get the actual key (format: token:<hash>)
@@ -326,14 +335,14 @@ class TestTOTPServerIntegration:
             host="192.168.1.100",  # Non-loopback IP
             port=0,
             allow_remote=True,
-            auth_token="test-token-123",
+            auth_token="test-token-123",  # noqa: S106
             production_mode=False,
             totp_enabled=False,
             totp_secrets={},
         )
         # Set up a known token
         test_token_bytes = b"test-token-123"
-        test_token_b64 = base64.b64encode(test_token_bytes).decode()
+        _test_token_b64 = base64.b64encode(test_token_bytes).decode()
         test_hash = hashlib.sha256(test_token_bytes).hexdigest()[:16]
 
         server._token_manager._tokens = {
@@ -349,7 +358,7 @@ class TestTOTPServerIntegration:
         }
         server._token_manager._current_token_hash = test_hash
 
-        principal, error = server.authenticate({"Authorization": f"Bearer {test_token_b64}"})
+        principal, error = server.authenticate({"Authorization": f"Bearer {_test_token_b64}"})
         assert principal is not None
         assert error is None
         assert principal.totp_verified is False

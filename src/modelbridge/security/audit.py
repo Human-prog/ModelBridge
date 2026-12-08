@@ -191,7 +191,7 @@ class AuditLog:
             return 0
 
         cutoff = datetime.now(UTC) - timedelta(days=self._retention_days)
-        events: list[AuditEvent] = []
+        events: list[AuditEvent | str] = []
         removed = 0
 
         for line in self._path.read_text(encoding="utf-8").splitlines():
@@ -205,7 +205,7 @@ class AuditLog:
                     removed += 1
             except ValidationError:
                 # Keep unreadable lines (they might be recoverable)
-                events.append(line)  # type: ignore[list-item]
+                events.append(line)
 
         if removed == 0:
             return 0
@@ -213,12 +213,14 @@ class AuditLog:
         # Write back only retained events
         self._path.parent.mkdir(parents=True, exist_ok=True)
         with self._path.open("w", encoding="utf-8", newline="\n") as handle:
-            for event in events:
-                if isinstance(event, AuditEvent):
-                    payload = json.dumps(event.model_dump(mode="json"), ensure_ascii=False, separators=(",", ":"))
+            for raw_event in events:
+                if isinstance(raw_event, AuditEvent):
+                    payload = json.dumps(
+                        raw_event.model_dump(mode="json"), ensure_ascii=False, separators=(",", ":")
+                    )
                 else:
                     # Preserve invalid lines as-is
-                    payload = event
+                    payload = raw_event
                 handle.write(payload + "\n")
                 handle.flush()
                 os.fsync(handle.fileno())

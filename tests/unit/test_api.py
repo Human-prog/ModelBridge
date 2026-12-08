@@ -25,6 +25,7 @@ from modelbridge.api.server import (
     LocalAPIServer,
     ModelListResponse,
 )
+from modelbridge.persistence.services import NotFoundError
 
 
 @pytest.fixture
@@ -458,7 +459,7 @@ class TestM46IntegrationAPI:
         assert meta_new["rotated_at"] is None  # new ref not yet rotated
 
         # Old reference metadata was moved to the new reference
-        with pytest.raises(Exception):
+        with pytest.raises(NotFoundError):
             running_server.credential_metadata(ref)
 
     def test_integration_register_and_list(self, running_server: LocalAPIServer) -> None:
@@ -608,7 +609,7 @@ class TestM46IntegrationAPI:
                 "input": {"message": "hello"},
             }
         ).encode()
-        status, body = _post(
+        _status, body = _post(
             f"http://127.0.0.1:{running_server.port}/api/capabilities/execute",
             payload,
         )

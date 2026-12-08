@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
-import typer
 import qrcode
-from rich.console import Console
+import typer
 from rich.panel import Panel
 from rich.table import Table
 
@@ -29,8 +27,10 @@ def totp_generate(
     issuer: str = typer.Option("ModelBridge", "--issuer", help="Issuer name for the TOTP entry."),
     digits: int = typer.Option(6, "--digits", help="Number of digits in TOTP code."),
     period: int = typer.Option(30, "--period", help="Time period in seconds."),
-    algorithm: str = typer.Option("SHA1", "--algorithm", help="Hash algorithm (SHA1, SHA256, SHA512)."),
-    output_qr: Path | None = typer.Option(None, "--qr", help="Output QR code as PNG file."),
+    algorithm: str = typer.Option(
+        "SHA1", "--algorithm", help="Hash algorithm (SHA1, SHA256, SHA512)."
+    ),
+    output_qr: Path | None = typer.Option(None, "--qr", help="Output QR code as PNG file."),  # noqa: B008
     output_uri: bool = typer.Option(False, "--uri", help="Print otpauth:// URI to stdout."),
     output_secret: bool = typer.Option(False, "--secret", help="Print Base32 secret to stdout."),
 ) -> None:
@@ -95,13 +95,15 @@ def totp_generate(
     console.print(table)
 
     # Print principal_id format for --totp-secret
-    console.print(Panel(
-        f"To enable TOTP for this token, use:\n"
-        f"[cyan]--totp-secret token:<hash>={secret_b32}[/cyan]\n\n"
-        f"Where [bold]token:<hash>[/bold] is the principal ID shown in API responses.",
-        title="Next Steps",
-        border_style="yellow",
-    ))
+    console.print(
+        Panel(
+            f"To enable TOTP for this token, use:\n"
+            f"[cyan]--totp-secret token:<hash>={secret_b32}[/cyan]\n\n"
+            f"Where [bold]token:<hash>[/bold] is the principal ID shown in API responses.",
+            title="Next Steps",
+            border_style="yellow",
+        )
+    )
 
 
 @totp_app.command("verify")
@@ -117,13 +119,13 @@ def totp_verify(
 
     Returns exit code 0 if valid, 1 if invalid.
     """
-    from modelbridge.auth.totp import verify_totp, base32_to_secret
+    from modelbridge.auth.totp import base32_to_secret, verify_totp
 
     try:
         secret = base32_to_secret(secret_b32)
     except Exception as e:
         console.print(f"[red]Invalid Base32 secret: {e}[/red]")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
     config = TOTPConfig(digits=digits, period=period, algorithm=algorithm)
     valid = verify_totp(secret, code, config=config, window=window)
@@ -147,13 +149,13 @@ def totp_current(
 
     Useful for testing or manual verification.
     """
-    from modelbridge.auth.totp import compute_totp, base32_to_secret
+    from modelbridge.auth.totp import base32_to_secret, compute_totp
 
     try:
         secret = base32_to_secret(secret_b32)
     except Exception as e:
         console.print(f"[red]Invalid Base32 secret: {e}[/red]")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
     config = TOTPConfig(digits=digits, period=period, algorithm=algorithm)
     code = compute_totp(secret, config=config)

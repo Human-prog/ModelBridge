@@ -3,65 +3,51 @@
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from modelbridge.providers.sandboxed_adapter import (
+    SandboxedAdapterConfig,
+    SandboxedAdapterRegistry,
+    SandboxedProviderAdapter,
+    create_sandboxed_adapter_registry,
+)
+from modelbridge.security.adapter_sandbox import (
+    AdapterCapability,
+    AdapterClient,
+    AdapterErrorCode,
+    AdapterException,
+    AdapterRequest,
+    AdapterSandboxProtocol,
+)
+from modelbridge.security.credential_broker import (
+    CredentialAccessDeniedError,
+    CredentialBroker,
+    CredentialNotFoundError,
+    CredentialPolicy,
+    CredentialRequest,
+    CredentialType,
+    InMemoryVaultBackend,
+)
 from modelbridge.security.sandbox import (
     Capability,
     InProcessTestBackend,
     ResourceLimit,
     RestartPolicy,
     SandboxInfo,
-    SandboxManager,
     SandboxPolicy,
     SandboxStatus,
-    SandboxError,
-    SandboxLaunchError,
     create_sandbox_manager,
     get_default_policy,
 )
-from modelbridge.security.adapter_sandbox import (
-    AdapterClient,
-    AdapterErrorCode,
-    AdapterException,
-    AdapterMethod,
-    AdapterSandboxProtocol,
-    AdapterRequest,
-    AdapterResponse,
-    AdapterCapability,
-    SandboxedAdapterBase,
-)
-from modelbridge.security.credential_broker import (
-    CredentialBroker,
-    CredentialBrokerClient,
-    CredentialType,
-    CredentialPolicy,
-    CredentialRequest,
-    CredentialResponse,
-    CredentialError,
-    CredentialNotFoundError,
-    CredentialAccessDeniedError,
-    InMemoryVaultBackend,
-    create_credential_broker,
-)
 from modelbridge.security.sandbox_policy import (
-    SandboxPolicyManager,
     ComponentPolicy,
     PolicyRule,
     create_policy_manager,
-)
-from modelbridge.providers.sandboxed_adapter import (
-    SandboxedAdapterConfig,
-    AdapterProcess,
-    SandboxedAdapterRegistry,
-    SandboxedProviderAdapter,
-    create_sandboxed_adapter_registry,
 )
 
 
@@ -96,7 +82,7 @@ class TestSandboxPolicy:
         policy = SandboxPolicy(
             component_id="test",
             capabilities=frozenset([Capability.NETWORK]),
-            allowed_paths=frozenset(["/tmp"]),
+            allowed_paths=frozenset(["/tmp"]),  # noqa: S108
         )
         # These should be frozen
         assert isinstance(policy.capabilities, frozenset)
@@ -141,7 +127,9 @@ class TestInProcessTestBackend:
         backend = InProcessTestBackend()
         policy = SandboxPolicy(component_id="test", environment={"TEST_VAR": "value"})
 
-        info = backend.launch(policy, [sys.executable, "-c", "import os; print(os.getenv('TEST_VAR'))"], {})
+        info = backend.launch(
+            policy, [sys.executable, "-c", "import os; print(os.getenv('TEST_VAR'))"], {}
+        )
         time.sleep(0.1)
 
         # Process should have run with the environment
@@ -194,8 +182,8 @@ class TestSandboxManager:
         manager = create_sandbox_manager(test_mode=True)
         policy = SandboxPolicy(component_id="test")
 
-        info1 = manager.launch_sandbox(policy, [sys.executable, "-c", "pass"], {})
-        info2 = manager.launch_sandbox(policy, [sys.executable, "-c", "pass"], {})
+        manager.launch_sandbox(policy, [sys.executable, "-c", "pass"], {})
+        manager.launch_sandbox(policy, [sys.executable, "-c", "pass"], {})
 
         sandboxes = manager.list_sandboxes()
         assert len(sandboxes) == 2
@@ -293,14 +281,19 @@ class TestAdapterSandboxProtocol:
         protocol = AdapterSandboxProtocol(send_fn, recv_fn)
 
         # Invalid params type (not a dict) should cause INVALID_REQUEST
-        response = protocol.handle_request({"jsonrpc": "2.0", "id": "1", "method": "test", "params": "not_a_dict"})
+        response = protocol.handle_request(
+            {"jsonrpc": "2.0", "id": "1", "method": "test", "params": "not_a_dict"}
+        )
 
         assert not response.success
         # The current implementation doesn't validate param types in request construction
         # So it falls through to method validation
-        assert response.error_code in (AdapterErrorCode.INVALID_REQUEST.value, AdapterErrorCode.METHOD_NOT_FOUND.value)
+        assert response.error_code in (
+            AdapterErrorCode.INVALID_REQUEST.value,
+            AdapterErrorCode.METHOD_NOT_FOUND.value,
+        )
 
-    def test_protocol_method_not_found(self) -> None:
+    def test_protocol_method_not_allowed(self) -> None:
         def send_fn(msg: dict) -> None:
             pass
 
@@ -357,11 +350,7 @@ class TestAdapterClient:
 
         def send_fn(msg: dict) -> None:
             # Simulate server responding immediately
-            response_queue.append({
-                "jsonrpc": "2.0",
-                "id": msg["id"],
-                "result": {"status": "ok"}
-            })
+            response_queue.append({"jsonrpc": "2.0", "id": msg["id"], "result": {"status": "ok"}})
 
         def recv_fn(timeout: float | None = None) -> dict | None:
             # Return response if available
@@ -383,6 +372,7 @@ class TestAdapterClient:
 
     def test_client_call_timeout(self) -> None:
         """Test client call timeout."""
+
         def send_fn(msg: dict) -> None:
             pass
 
@@ -405,11 +395,9 @@ class TestAdapterClient:
         response_queue: list[dict] = []
 
         def send_fn(msg: dict) -> None:
-            response_queue.append({
-                "jsonrpc": "2.0",
-                "id": msg["id"],
-                "result": {"initialized": True}
-            })
+            response_queue.append(
+                {"jsonrpc": "2.0", "id": msg["id"], "result": {"initialized": True}}
+            )
 
         def recv_fn(timeout: float | None = None) -> dict | None:
             if response_queue:
@@ -647,7 +635,7 @@ class TestSandboxedAdapterRegistry:
         )
 
         # Mock the AdapterProcess entirely to avoid subprocess and IPC
-        with patch('modelbridge.providers.sandboxed_adapter.AdapterProcess') as mock_adapter_class:
+        with patch("modelbridge.providers.sandboxed_adapter.AdapterProcess") as mock_adapter_class:
             mock_adapter = MagicMock()
             mock_adapter.is_running = True
             mock_adapter.start.return_value = SandboxInfo(
@@ -679,7 +667,7 @@ class TestSandboxedAdapterRegistry:
             test_mode=True,
         )
 
-        with patch('modelbridge.providers.sandboxed_adapter.AdapterProcess') as mock_adapter_class:
+        with patch("modelbridge.providers.sandboxed_adapter.AdapterProcess") as mock_adapter_class:
             mock_adapter = MagicMock()
             mock_adapter.is_running = True
             mock_adapter.start.return_value = SandboxInfo(
@@ -695,20 +683,22 @@ class TestSandboxedAdapterRegistry:
 
             registry.register(config)
 
-        with pytest.raises(ValueError):
-            with patch('modelbridge.providers.sandboxed_adapter.AdapterProcess') as mock_adapter_class2:
-                mock_adapter2 = MagicMock()
-                mock_adapter2.is_running = True
-                mock_adapter2.start.return_value = SandboxInfo(
-                    sandbox_id="test_sandbox2",
-                    component_id="test_adapter",
-                    pid=12346,
-                    started_at=time.time(),
-                    policy=get_default_policy("http"),
-                    status=SandboxStatus.RUNNING,
-                )
-                mock_adapter2.stop.return_value = True
-                mock_adapter_class2.return_value = mock_adapter2
+        with patch(
+            "modelbridge.providers.sandboxed_adapter.AdapterProcess"
+        ) as mock_adapter_class2:
+            mock_adapter2 = MagicMock()
+            mock_adapter2.is_running = True
+            mock_adapter2.start.return_value = SandboxInfo(
+                sandbox_id="test_sandbox2",
+                component_id="test_adapter",
+                pid=12346,
+                started_at=time.time(),
+                policy=get_default_policy("http"),
+                status=SandboxStatus.RUNNING,
+            )
+            mock_adapter2.stop.return_value = True
+            mock_adapter_class2.return_value = mock_adapter2
+            with pytest.raises(ValueError, match="already registered"):
                 registry.register(config)
 
     def test_health_check_all(self) -> None:
@@ -721,7 +711,7 @@ class TestSandboxedAdapterRegistry:
             test_mode=True,
         )
 
-        with patch('modelbridge.providers.sandboxed_adapter.AdapterProcess') as mock_adapter_class:
+        with patch("modelbridge.providers.sandboxed_adapter.AdapterProcess") as mock_adapter_class:
             mock_adapter = MagicMock()
             mock_adapter.is_running = True
             mock_adapter.health_check.return_value = {"healthy": True}
@@ -759,7 +749,7 @@ class TestSandboxedAdapterRegistry:
             test_mode=True,
         )
 
-        with patch('modelbridge.providers.sandboxed_adapter.AdapterProcess') as mock_adapter_class:
+        with patch("modelbridge.providers.sandboxed_adapter.AdapterProcess") as mock_adapter_class:
             mock_adapter = MagicMock()
             mock_adapter.is_running = True
             mock_adapter.start.return_value = SandboxInfo(
@@ -775,7 +765,7 @@ class TestSandboxedAdapterRegistry:
 
             registry.register(config1)
 
-        with patch('modelbridge.providers.sandboxed_adapter.AdapterProcess') as mock_adapter_class2:
+        with patch("modelbridge.providers.sandboxed_adapter.AdapterProcess") as mock_adapter_class2:
             mock_adapter2 = MagicMock()
             mock_adapter2.is_running = True
             mock_adapter2.start.return_value = SandboxInfo(

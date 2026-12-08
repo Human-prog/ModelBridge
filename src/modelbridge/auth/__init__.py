@@ -21,6 +21,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from modelbridge.auth.oidc import (
+    IDTokenClaims,
+    OIDCClient,
+    OIDCConfig,
+    OIDCError,
+    OIDCProviderRegistry,
+    PKCEState,
+    TokenResponse,
+)
 from modelbridge.auth.totp import (
     TOTPConfig,
     TOTPError,
@@ -32,52 +41,43 @@ from modelbridge.auth.totp import (
     secret_to_base32,
     verify_totp,
 )
-from modelbridge.auth.oidc import (
-    OIDCClient,
-    OIDCConfig,
-    OIDCError,
-    OIDCProviderRegistry,
-    PKCEState,
-    TokenResponse,
-    IDTokenClaims,
-)
 from modelbridge.auth.webauthn import (
+    AuthenticationState,
+    RegistrationState,
     WebAuthnConfig,
     WebAuthnCredential,
     WebAuthnError,
     WebAuthnManager,
     WebAuthnUser,
-    RegistrationState,
-    AuthenticationState,
     principal_from_webauthn_user,
 )
 
 __all__ = [
-    "Principal",
-    "TOTPConfig",
-    "TOTPError",
-    "TOTPState",
-    "build_provisioning_uri",
-    "compute_totp",
-    "create_totp_state",
-    "generate_secret",
-    "secret_to_base32",
-    "verify_totp",
+    "AuthenticationState",
+    "IDTokenClaims",
     "OIDCClient",
     "OIDCConfig",
     "OIDCError",
     "OIDCProviderRegistry",
     "PKCEState",
+    "Principal",
+    "RegistrationState",
+    "TOTPConfig",
+    "TOTPError",
+    "TOTPState",
     "TokenResponse",
-    "IDTokenClaims",
     "WebAuthnConfig",
     "WebAuthnCredential",
     "WebAuthnError",
     "WebAuthnManager",
     "WebAuthnUser",
-    "RegistrationState",
-    "AuthenticationState",
+    "build_provisioning_uri",
+    "compute_totp",
+    "create_totp_state",
+    "generate_secret",
     "principal_from_webauthn_user",
+    "secret_to_base32",
+    "verify_totp",
 ]
 
 
@@ -97,9 +97,9 @@ class Principal:
     id: str
     source: str  # "loopback" | "remote" | "mtls" | "oidc" | "webauthn"
     totp_verified: bool = False
-    metadata: dict[str, Any] = None
+    metadata: dict[str, Any] | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.metadata is None:
             object.__setattr__(self, "metadata", {})
 

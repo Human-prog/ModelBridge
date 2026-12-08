@@ -13,7 +13,7 @@ business rules are violated.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar
 
 from modelbridge.core.errors import ModelBridgeError
 from modelbridge.persistence.repositories import Repositories
@@ -108,9 +108,7 @@ class AgentService:
                 raise NotFoundError(f"Project {project_id!r} not found")
         return self._repos.agents.list_agents(project_id)
 
-    def update_agent(
-        self, agent_id: str, fields: dict[str, Any]
-    ) -> dict[str, Any]:
+    def update_agent(self, agent_id: str, fields: dict[str, Any]) -> dict[str, Any]:
         agent = self._repos.agents.get(agent_id)
         if agent is None:
             raise NotFoundError(f"Agent {agent_id!r} not found")
@@ -184,7 +182,7 @@ class ExecutionService:
       failed -> (terminal)
     """
 
-    _ALLOWED_TRANSITIONS: dict[str, set[str]] = {
+    _ALLOWED_TRANSITIONS: ClassVar[dict[str, set[str]]] = {
         "queued": {"running"},
         "running": {"completed", "failed"},
         "completed": set(),
@@ -249,9 +247,7 @@ class ExecutionService:
             raise NotFoundError(f"Execution {execution_id!r} not found")
         return result
 
-    def complete_execution(
-        self, execution_id: str, output: dict[str, Any]
-    ) -> dict[str, Any]:
+    def complete_execution(self, execution_id: str, output: dict[str, Any]) -> dict[str, Any]:
         return self.transition_execution(execution_id, "completed", output=output)
 
     def fail_execution(self, execution_id: str, error: str) -> dict[str, Any]:
@@ -274,9 +270,7 @@ class AuditService:
     ) -> dict[str, Any]:
         if not action or not action.strip():
             raise ValidationError("Audit action must not be blank")
-        return self._repos.audits.log(
-            action.strip(), actor, target_type, target_id, metadata
-        )
+        return self._repos.audits.log(action.strip(), actor, target_type, target_id, metadata)
 
     def list_audits(
         self,

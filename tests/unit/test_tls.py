@@ -5,15 +5,14 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
-import pytest
+from cryptography import x509
 
 from modelbridge.security.tls import (
+    CACredentials,
     CertificateAuthority,
     CertificateConfig,
-    CACredentials,
     MTLSConfig,
     TLSCertificateStore,
-    TLSCredentials,
     create_certificate_authority,
     create_client_credentials,
     create_server_credentials,
@@ -56,9 +55,10 @@ class TestCertificateAuthority:
         assert ca.certificate is not None
         assert ca.private_key is not None
         assert ca.certificate.subject == ca.certificate.issuer  # Self-signed
-        assert ca.certificate.extensions.get_extension_for_class(
-            x509.BasicConstraints
-        ).value.ca is True
+        assert (
+            ca.certificate.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
+            is True
+        )
 
     def test_load_existing_ca(self) -> None:
         config = CertificateConfig(common_name="Test CA", validity_days=3650)
@@ -97,9 +97,7 @@ class TestCertificateAuthority:
         assert server_creds.certificate.issuer == ca.certificate.subject
 
         # Check extensions
-        ext = server_creds.certificate.extensions.get_extension_for_class(
-            x509.ExtendedKeyUsage
-        )
+        ext = server_creds.certificate.extensions.get_extension_for_class(x509.ExtendedKeyUsage)
         assert x509.oid.ExtendedKeyUsageOID.SERVER_AUTH in ext.value
 
         # Check SANs
@@ -124,9 +122,7 @@ class TestCertificateAuthority:
         assert client_creds.certificate.issuer == ca.certificate.subject
 
         # Check extensions
-        ext = client_creds.certificate.extensions.get_extension_for_class(
-            x509.ExtendedKeyUsage
-        )
+        ext = client_creds.certificate.extensions.get_extension_for_class(x509.ExtendedKeyUsage)
         assert x509.oid.ExtendedKeyUsageOID.CLIENT_AUTH in ext.value
 
         # Check subject CN includes client ID
@@ -324,11 +320,11 @@ class TestMTLSConfig:
         config = MTLSConfig(
             enabled=True,
             require_client_cert=False,
-            host="0.0.0.0",
+            host="0.0.0.0",  # noqa: S104
         )
         assert config.enabled is True
         assert config.require_client_cert is False
-        assert config.host == "0.0.0.0"
+        assert config.host == "0.0.0.0"  # noqa: S104
 
     def test_to_ssl_context_args_disabled(self) -> None:
         config = MTLSConfig(enabled=False)
@@ -359,5 +355,4 @@ class TestMTLSConfig:
             assert args["keyfile"] == str(server_key)
 
 
-# Import x509 for extension checks
-from cryptography import x509
+

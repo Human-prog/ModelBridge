@@ -24,12 +24,10 @@ from pathlib import Path
 import pytest
 
 from modelbridge.api.server import LocalAPIServer
-from modelbridge.auth import Principal
 from modelbridge.capability import BuiltinCapability
 from modelbridge.contracts.connector_v1 import Scope
 from modelbridge.contracts.operation_v1 import OperationOutcome, OperationPhase
 from modelbridge.integrations.registry import IntegrationDescriptor, IntegrationRegistry
-from modelbridge.permissions import AuthorizationEngine, Permission
 
 ECHO_CAPABILITY = "echo.v1"
 CREDENTIAL_CAPABILITY = "credentials.read.v1"
@@ -59,7 +57,7 @@ def running_server(isolated_home: Path) -> Iterator[LocalAPIServer]:
 def _post_json(server: LocalAPIServer, path: str, payload: dict) -> tuple[int, dict]:
     url = f"http://127.0.0.1:{server.port}{path}"
     data = json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(  # noqa: S310 - verified loopback HTTP
+    request = urllib.request.Request(
         url,
         data=data,
         headers={"Content-Type": "application/json"},
@@ -68,7 +66,7 @@ def _post_json(server: LocalAPIServer, path: str, payload: dict) -> tuple[int, d
     try:
         with urllib.request.urlopen(request, timeout=5) as response:  # noqa: S310 - verified loopback HTTP
             return response.status, json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:  # noqa: S310 - verified loopback HTTP
+    except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8")
         try:
             return exc.code, json.loads(body)
@@ -208,9 +206,7 @@ def _build_scenario(server: LocalAPIServer) -> _Scenario:
 
 
 class TestAuthorizedExecution:
-    def test_authorized_execution_succeeds(
-        self, running_server: LocalAPIServer
-    ) -> None:
+    def test_authorized_execution_succeeds(self, running_server: LocalAPIServer) -> None:
         scenario = _build_scenario(running_server)
 
         status, body = scenario.execute(
@@ -225,9 +221,7 @@ class TestAuthorizedExecution:
         assert body["phase_reached"] == "complete"
         assert body["message"] == "capability echo.v1 executed successfully"
 
-    def test_authorized_execution_reaches_handler(
-        self, running_server: LocalAPIServer
-    ) -> None:
+    def test_authorized_execution_reaches_handler(self, running_server: LocalAPIServer) -> None:
         scenario = _build_scenario(running_server)
 
         status, body = scenario.execute(
@@ -287,9 +281,7 @@ class TestCrossProjectExecution:
         assert body["outcome"] == OperationOutcome.REFUSED.value
         assert "not authorized" in body["message"].lower() or "not found" in body["message"].lower()
 
-    def test_unknown_agent_is_refused(
-        self, running_server: LocalAPIServer
-    ) -> None:
+    def test_unknown_agent_is_refused(self, running_server: LocalAPIServer) -> None:
         scenario = _build_scenario(running_server)
 
         status, body = scenario.execute(
@@ -338,13 +330,14 @@ class TestUnauthorizedHandlers:
 
         assert status == 201
         assert body["outcome"] == OperationOutcome.REFUSED.value
-        assert "no handler" in body["message"].lower() or "no executable handler" in body["message"].lower()
+        assert (
+            "no handler" in body["message"].lower()
+            or "no executable handler" in body["message"].lower()
+        )
 
 
 class TestSecurityRefusalsAreAudited:
-    def test_refusal_is_recorded_in_audit_log(
-        self, running_server: LocalAPIServer
-    ) -> None:
+    def test_refusal_is_recorded_in_audit_log(self, running_server: LocalAPIServer) -> None:
         scenario = _build_scenario(running_server)
 
         # Trigger a refusal: cross-project execution.
@@ -361,9 +354,7 @@ class TestSecurityRefusalsAreAudited:
 
 
 class TestDisabledIntegration:
-    def test_disabled_integration_cannot_execute(
-        self, running_server: LocalAPIServer
-    ) -> None:
+    def test_disabled_integration_cannot_execute(self, running_server: LocalAPIServer) -> None:
         scenario = _build_scenario(running_server)
 
         # SEALED_CAPABILITY is provided by integration-disabled (enabled=False).
@@ -380,9 +371,7 @@ class TestDisabledIntegration:
 
 
 class TestActorRequired:
-    def test_missing_actor_is_refused(
-        self, running_server: LocalAPIServer
-    ) -> None:
+    def test_missing_actor_is_refused(self, running_server: LocalAPIServer) -> None:
         """A missing authenticated actor (principal) is refused before the gateway."""
         body = {
             "capability": ECHO_CAPABILITY,
@@ -398,9 +387,7 @@ class TestActorRequired:
 
 
 class TestUnknownCapability:
-    def test_unknown_capability_is_refused(
-        self, running_server: LocalAPIServer
-    ) -> None:
+    def test_unknown_capability_is_refused(self, running_server: LocalAPIServer) -> None:
         scenario = _build_scenario(running_server)
 
         status, body = scenario.execute(

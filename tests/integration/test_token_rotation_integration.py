@@ -2,16 +2,11 @@
 
 from __future__ import annotations
 
-import base64
-import json
-import threading
-import time
-
 import pytest
 import requests
 
 from modelbridge.api.server import LocalAPIServer
-from modelbridge.security.token_rotation import RequestSigner, create_request_signer
+from modelbridge.security.token_rotation import create_request_signer
 
 
 class TestServerTokenRotation:
@@ -65,7 +60,7 @@ class TestServerRequestSigning:
             token_rotation_interval_seconds=3600,
             token_grace_period_seconds=60,
             require_request_signing=True,
-            signing_secret="test-signing-secret",
+            signing_secret="test-signing-secret-min-32-chars!!",  # noqa: S106
         )
         return server
 
@@ -101,7 +96,9 @@ class TestServerRequestSigning:
         assert error is None
 
         # Sign a NEW request for the correct body (different nonce) - simulate client
-        signed_headers2 = signer.sign_request(method, path, query, headers, body, nonce="test-nonce-2")
+        signed_headers2 = signer.sign_request(
+            method, path, query, headers, body, nonce="test-nonce-2"
+        )
         verify_headers2 = {**headers, **signed_headers2}
 
         # Now try to verify the NEW headers (for correct body) with WRONG body - should fail signature

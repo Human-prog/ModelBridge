@@ -23,13 +23,17 @@ agent/project before anything is executed.
 
 from __future__ import annotations
 
+import contextlib
+from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any, Callable
+from typing import Any
 from uuid import uuid4
 
 from modelbridge.capability import (
     BuiltinCapability,
     CapabilityCatalog,
+)
+from modelbridge.capability import (
     catalog as default_catalog,
 )
 from modelbridge.contracts.connector_v1 import CapabilityState
@@ -116,17 +120,6 @@ class CapabilityExecutionService:
 
         if input_data is None:
             input_data = {}
-        if not isinstance(input_data, dict):
-            return self._build_refused(
-                request_id,
-                started_at,
-                actor,
-                project_id,
-                agent_id,
-                capability_name,
-                "input must be a JSON object",
-                error_category="invalid_input",
-            )
 
         # Identity enforcement: the actor is trusted context supplied by the
         # caller (API authentication layer), never by the request body.
@@ -314,9 +307,7 @@ class CapabilityExecutionService:
 
     # -- internal helpers ---------------------------------------------------
 
-    def _validate_context(
-        self, project_id: str | None, agent_id: str | None
-    ) -> str | None:
+    def _validate_context(self, project_id: str | None, agent_id: str | None) -> str | None:
         """Validate project/agent context and association.
 
         Returns an error message or None when the context is valid.
@@ -375,10 +366,8 @@ class CapabilityExecutionService:
         ``authorize`` raises PermissionError for ASK/DENY; the record has
         already been appended by then, so we swallow the expected exception.
         """
-        try:
+        with contextlib.suppress(PermissionError):
             self._engine.authorize(request)
-        except PermissionError:
-            pass
 
     def _audit(
         self,
