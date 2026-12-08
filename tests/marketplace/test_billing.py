@@ -1,0 +1,311 @@
+"""Billing lifecycle tests: customers, subscriptions, invoices, receipts, entitlements.
+
+Runs the real FastAPI app (including the billing router) against a temporary
+``MODELBRIDGE_MARKETPLACE_DIR`` so stores are isolated per test.
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+import os
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+import modelbridge.plugins.marketplace.api as api_module
+
+
+def _client(tmp_path, monkeypatch):
+    os.environ["MODELBRIDGE_MARKETPLACE_DIR"] = str(tmp_path / "marketplace")
+    os.environ["MODELBRIDGE_MARKETPLACE_SECRET"] = "test-billing-secret-min-32-bytes!!"
+    import modelbridge.plugins.marketplace.billing as _billing_mod
+    importlib.reload(_billing_mod)
+    importlib.reload(api_module)  # bind the freshly reloaded billing module into the app
+    return TestClient(api_module.app)
+
+
+def _post(client, path, payload):
+    return client.post(path, json=payload)
+
+
+# --------------------------------------------------------------------------- #
+# Customers
+# --------------------------------------------------------------------------- #
+
+
+def test_create_customer_success(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    response = _post(client, "/api/marketplace/customers", {"email": "alice@example.com", "username": "alice"})
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["email"] == "alice@example.com"
+    assert body["username"] == "alice"
+    assert body["status"] == "active"
+    assert body["id"].startswith("cust_")
+    assert "created_at" in body
+
+
+def test_create_customer_invalid_email(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    response = _post(client, "/api/marketplace/customers", {"email": "not-an-email"})
+    assert response.status_code == 400, response.text
+
+
+def test_get_customer_ok_and_not_found(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    created = _post(client, "/api/marketplace/customers", {"email": "bob@example.com"}).json()
+    customer_id = created["id"]
+
+    response = client.get(f"/api/marketplace/customers/{customer_id}")
+    assert response.status_code == 200
+    assert response.json()["id"] == customer_id
+
+    response = client.get("/api/marketplace/customers/cust_missing")
+    assert response.status_code == 404
+
+
+# --------------------------------------------------------------------------- #
+# Subscriptions
+# --------------------------------------------------------------------------- #
+
+
+def test_create_subscription_active(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    customer = _post(client, "/api/marketplace/customers", {"email": "carol@example.com"}).json()
+    response = _post(
+        client,
+        "/api/marketplace/subscriptions",
+        {"customer_id": customer["id"], "plan_id": "pro"},
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["customer_id"] == customer["id"]
+    assert body["plan_id"] == "pro"
+    assert body["status"] == "active"
+    assert body["price_cents"] == 1999
+    assert body["current_period_end"] is not None
+
+
+def test_create_subscription_trialing(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    customer = _post(client, "/api/marketplace/customers", {"email": "dave@example.com"}).json()
+    response = _post(
+        client,
+        "/api/marketplace/subscriptions",
+        {"customer_id": customer["id"], "plan_id": "pro", "trial_days": 14},
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["status"] == "trialing"
+    trial_end = datetime.fromisoformat(body["trial_end"])
+    delta = trial_end - datetime.now(UTC)
+    assert abs(delta.total_seconds() - 14 * 86400) < 2 * 3600
+
+
+def test_create_subscription_unknown_customer(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    response = _post(
+        client,
+        "/api/marketplace/subscriptions",
+        {"customer_id": "cust_missing", "plan_id": "pro"},
+    )
+    assert response.status_code == 400, response.text
+
+
+def test_create_subscription_unknown_plan(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    customer = _post(client, "/api/marketplace/customers", {"email": "erin@example.com"}).json()
+    response = _post(
+        client,
+        "/api/marketplace/subscriptions",
+        {"customer_id": customer["id"], "plan_id": "nope"},
+    )
+    assert response.status_code == 400, response.text
+
+
+def test_cancel_subscription_at_period_end(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    customer = _post(client, "/api/marketplace/customers", {"email": "frank@example.com"}).json()
+    sub = _post(
+        client, "/api/marketplace/subscriptions", {"customer_id": customer["id"], "plan_id": "pro"}
+    ).json()
+    response = client.post(
+        f"/api/marketplace/subscriptions/{sub['id']}/cancel", json={"at_period_end": True}
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["cancel_at_period_end"] is True
+    assert body["status"] == "active"
+
+
+def test_cancel_subscription_immediate(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    customer = _post(client, "/api/marketplace/customers", {"email": "grace@example.com"}).json()
+    sub = _post(
+        client, "/api/marketplace/subscriptions", {"customer_id": customer["id"], "plan_id": "pro"}
+    ).json()
+    response = client.post(
+        f"/api/marketplace/subscriptions/{sub['id']}/cancel", json={"at_period_end": False}
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "canceled"
+    assert body["canceled_at"] is not None
+
+
+def test_update_subscription_plan_upgrade(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    customer = _post(client, "/api/marketplace/customers", {"email": "heidi@example.com"}).json()
+    sub = _post(
+        client, "/api/marketplace/subscriptions", {"customer_id": customer["id"], "plan_id": "pro"}
+    ).json()
+    response = client.post(
+        f"/api/marketplace/subscriptions/{sub['id']}/plan", json={"new_plan_id": "enterprise"}
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["plan_id"] == "enterprise"
+    assert body["price_cents"] == 9999
+    assert body["status"] == "active"
+
+    # A proration credit invoice should have been recorded.
+    invoices = client.get(f"/api/marketplace/customers/{customer['id']}/invoices").json()
+    assert any(inv["metadata"].get("type") == "proration_credit" for inv in invoices), invoices
+
+
+def test_list_customer_subscriptions(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    customer = _post(client, "/api/marketplace/customers", {"email": "ivan@example.com"}).json()
+    _post(client, "/api/marketplace/subscriptions", {"customer_id": customer["id"], "plan_id": "pro"})
+    response = client.get(f"/api/marketplace/customers/{customer['id']}/subscriptions")
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+
+
+# --------------------------------------------------------------------------- #
+# Invoices and receipts
+# --------------------------------------------------------------------------- #
+
+
+def test_record_and_pay_invoice(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    customer = _post(client, "/api/marketplace/customers", {"email": "judy@example.com"}).json()
+    invoice = _post(
+        client,
+        "/api/marketplace/invoices",
+        {"customer_id": customer["id"], "amount_cents": 1500, "status": "open"},
+    ).json()
+    assert invoice["status"] == "open"
+
+    response = client.post(f"/api/marketplace/invoices/{invoice['id']}/pay")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "paid"
+    assert body["paid_at"] is not None
+
+
+def test_generate_receipt(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    customer = _post(client, "/api/marketplace/customers", {"email": "karl@example.com"}).json()
+    invoice = _post(
+        client,
+        "/api/marketplace/invoices",
+        {"customer_id": customer["id"], "amount_cents": 2000, "status": "open"},
+    ).json()
+    client.post(f"/api/marketplace/invoices/{invoice['id']}/pay")
+
+    response = client.post(f"/api/marketplace/invoices/{invoice['id']}/receipt")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "issued"
+    assert body["amount_cents"] == 2000
+
+    receipts_dir = Path(os.environ["MODELBRIDGE_MARKETPLACE_DIR"]) / "receipts"
+    assert any(p.name == f"{invoice['id']}.json" for p in receipts_dir.iterdir())
+
+
+def test_receipt_requires_paid_invoice(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    customer = _post(client, "/api/marketplace/customers", {"email": "larry@example.com"}).json()
+    invoice = _post(
+        client,
+        "/api/marketplace/invoices",
+        {"customer_id": customer["id"], "amount_cents": 1000, "status": "open"},
+    ).json()
+    response = client.post(f"/api/marketplace/invoices/{invoice['id']}/receipt")
+    assert response.status_code == 400, response.text
+
+
+# --------------------------------------------------------------------------- #
+# Entitlements + trial expiry enforcement
+# --------------------------------------------------------------------------- #
+
+
+def test_entitlement_active_subscription_entitled(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    customer = _post(client, "/api/marketplace/customers", {"email": "mallory@example.com"}).json()
+    sub = _post(
+        client, "/api/marketplace/subscriptions", {"customer_id": customer["id"], "plan_id": "pro"}
+    ).json()
+
+    response = client.get(f"/api/marketplace/entitlements/{customer['id']}/premium_plugin")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["entitled"] is True
+    assert body["reason"] == "active_subscription"
+    assert body["expires_at"] == sub["current_period_end"]
+
+
+def test_entitlement_no_subscription(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    customer = _post(client, "/api/marketplace/customers", {"email": "nobody@example.com"}).json()
+    response = client.get(f"/api/marketplace/entitlements/{customer['id']}/premium_plugin")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["entitled"] is False
+    assert body["reason"] == "no_active_entitlement"
+
+
+def test_entitlement_plan_does_not_cover_plugin(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    customer = _post(client, "/api/marketplace/customers", {"email": "olga@example.com"}).json()
+    _post(client, "/api/marketplace/subscriptions", {"customer_id": customer["id"], "plan_id": "free"})
+    response = client.get(f"/api/marketplace/entitlements/{customer['id']}/premium_plugin")
+    assert response.status_code == 200
+    assert response.json()["entitled"] is False
+
+
+def test_entitlement_expired_trial_is_past_due(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    customer = _post(client, "/api/marketplace/customers", {"email": "pat@example.com"}).json()
+    sub = _post(
+        client,
+        "/api/marketplace/subscriptions",
+        {"customer_id": customer["id"], "plan_id": "pro", "trial_days": 14},
+    ).json()
+    assert sub["status"] == "trialing"
+
+    # Force the trial into the past directly in the store.
+    store_path = Path(os.environ["MODELBRIDGE_MARKETPLACE_DIR"]) / "subscriptions.json"
+    store = json.loads(store_path.read_text())
+    store[sub["id"]]["trial_end"] = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    store_path.write_text(json.dumps(store))
+
+    response = client.get(f"/api/marketplace/entitlements/{customer['id']}/premium_plugin")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["entitled"] is False
+
+    # The store should reflect the enforced past_due status.
+    updated = json.loads(store_path.read_text())[sub["id"]]
+    assert updated["status"] == "past_due"
+
+
+def test_entitlement_unknown_customer(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    response = client.get("/api/marketplace/entitlements/cust_missing/premium_plugin")
+    assert response.status_code == 200
+    assert response.json()["entitled"] is False
+    assert response.json()["reason"] == "customer_not_found"

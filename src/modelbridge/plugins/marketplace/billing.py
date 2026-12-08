@@ -1,0 +1,740 @@
+"""Customer accounts, subscriptions, and billing lifecycle for the marketplace.
+
+Persistent JSON stores (atomic write via tmp + os.replace) under
+``MODELBRIDGE_MARKETPLACE_DIR`` (default ``~/.modelbridge/marketplace``):
+
+* ``accounts.json``        - Customer records
+* ``subscriptions.json``   - Subscription records
+* ``invoices.json``        - Invoice records
+* ``receipts/``            - One receipt JSON per paid invoice
+
+All timestamps are UTC ISO-8601 strings. Subscription/trial expiry is enforced
+lazily: an expired trialing subscription is reported as ``past_due`` and
+denied entitlement the next time it is inspected.
+
+Limitations documented here (not hidden):
+- No payment processor integration beyond Stripe checkout (P0). Invoices are
+  marked paid via the /pay endpoint or Stripe webhook reconciliation.
+- Receipts are stored as JSON files; email delivery is a logged stub. Wire an
+  SMTP/SendGrid/SES sender at P5 when a delivery provider is configured.
+- Single-process file store; no cross-process locking. Deploy one worker.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel, Field
+
+_LOGGER = logging.getLogger(__name__)
+
+MARKETPLACE_DIR = Path(
+    os.environ.get(
+        "MODELBRIDGE_MARKETPLACE_DIR",
+        str(Path.home() / ".modelbridge" / "marketplace"),
+    )
+)
+ACCOUNTS_PATH = MARKETPLACE_DIR / "accounts.json"
+SUBSCRIPTIONS_PATH = MARKETPLACE_DIR / "subscriptions.json"
+INVOICES_PATH = MARKETPLACE_DIR / "invoices.json"
+RECEIPTS_DIR = MARKETPLACE_DIR / "receipts"
+
+for _path in (MARKETPLACE_DIR, RECEIPTS_DIR):
+    _path.mkdir(parents=True, exist_ok=True)
+
+router = APIRouter(prefix="/api/marketplace", tags=["billing"])
+
+# Plan catalog. price_cents in minor units of currency. ``plugins`` lists the
+# premium plugin names entitled under this plan (aligned with packages.PREMIUM_PLUGINS).
+PLANS: dict[str, dict[str, Any]] = {
+    "free": {
+        "name": "Free",
+        "price_cents": 0,
+        "currency": "usd",
+        "interval": "month",
+        "plugins": [],
+    },
+    "pro": {
+        "name": "Pro",
+        "price_cents": 1999,
+        "currency": "usd",
+        "interval": "month",
+        "plugins": ["premium_plugin"],
+    },
+    "enterprise": {
+        "name": "Enterprise",
+        "price_cents": 9999,
+        "currency": "usd",
+        "interval": "month",
+        "plugins": ["premium_plugin", "premium_plugin_a"],
+    },
+}
+
+DEFAULT_TRIAL_DAYS = int(os.environ.get("MODELBRIDGE_TRIAL_DAYS", "14"))
+
+SUBSCRIPTION_STATUSES = {
+    "incomplete",
+    "active",
+    "trialing",
+    "past_due",
+    "canceled",
+    "unpaid",
+    "incomplete_expired",
+}
+INVOICE_STATUSES = {"draft", "open", "paid", "voided", "uncollectible"}
+
+
+class BillingError(RuntimeError):
+    """Raised for billing domain violations (unknown customer/plan, etc.)."""
+
+
+# --------------------------------------------------------------------------- #
+# Stores
+# --------------------------------------------------------------------------- #
+
+
+def _iso_now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _load_json(path: Path, default: Any) -> Any:
+    try:
+        with path.open("r", encoding="utf-8") as fh:
+            return json.load(fh)
+    except FileNotFoundError:
+        return default
+    except json.JSONDecodeError as exc:
+        _LOGGER.error("Corrupt store %s: %s", path, exc)
+        return default
+
+
+def _save_json(path: Path, data: Any) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with tmp.open("w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2, sort_keys=True)
+        fh.write("\n")
+    os.replace(tmp, path)
+
+
+def _load_store(path: Path, default: Any) -> Any:
+    return _load_json(path, default)
+
+
+def _save_store(path: Path, data: Any) -> None:
+    _save_json(path, data)
+
+
+# --------------------------------------------------------------------------- #
+# Models
+# --------------------------------------------------------------------------- #
+
+
+class Customer(BaseModel):
+    id: str
+    email: str
+    username: str | None = None
+    created_at: str
+    status: str = "active"  # active | suspended
+    license_ids: list[str] = Field(default_factory=list)
+    subscription_ids: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return self.model_dump()
+
+
+class Subscription(BaseModel):
+    id: str
+    customer_id: str
+    plan_id: str
+    status: str = "incomplete"  # incomplete | active | trialing | past_due | canceled | unpaid | incomplete_expired
+    price_cents: int = 0
+    currency: str = "usd"
+    interval: str = "month"  # month | year
+    current_period_start: str | None = None
+    current_period_end: str | None = None
+    trial_start: str | None = None
+    trial_end: str | None = None
+    cancel_at_period_end: bool = False
+    canceled_at: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return self.model_dump()
+
+
+class Invoice(BaseModel):
+    id: str
+    customer_id: str
+    subscription_id: str | None = None
+    amount_cents: int
+    currency: str = "usd"
+    status: str = "open"  # draft | open | paid | voided | uncollectible
+    issued_at: str
+    due_at: str | None = None
+    paid_at: str | None = None
+    receipt_url: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return self.model_dump()
+
+
+# --------------------------------------------------------------------------- #
+# Customer store
+# --------------------------------------------------------------------------- #
+
+
+def _customers() -> dict[str, dict[str, Any]]:
+    raw = _load_store(ACCOUNTS_PATH, {})
+    return raw if isinstance(raw, dict) else {}
+
+
+def _save_customers(data: dict[str, dict[str, Any]]) -> None:
+    _save_store(ACCOUNTS_PATH, data)
+
+
+def create_customer(email: str, username: str | None = None) -> Customer:
+    if "@" not in email or not email.strip():
+        raise BillingError("invalid email")
+    customer = Customer(
+        id=f"cust_{uuid4().hex[:16]}",
+        email=email.strip().lower(),
+        username=username.strip() if username else None,
+        created_at=_iso_now(),
+    )
+    data = _customers()
+    data[customer.id] = customer.to_dict()
+    _save_customers(data)
+    _LOGGER.info("Created customer %s (%s)", customer.id, customer.email)
+    return customer
+
+
+def get_customer(customer_id: str) -> Customer | None:
+    data = _customers()
+    if customer_id not in data:
+        return None
+    return Customer(**data[customer_id])
+
+
+def list_customers() -> list[Customer]:
+    return [Customer(**c) for c in _customers().values()]
+
+
+def set_customer_status(customer_id: str, status: str) -> Customer:
+    customer = get_customer(customer_id)
+    if customer is None:
+        raise BillingError(f"customer {customer_id} not found")
+    customer.status = status
+    data = _customers()
+    data[customer.id] = customer.to_dict()
+    _save_customers(data)
+    return customer
+
+
+# --------------------------------------------------------------------------- #
+# Subscription store
+# --------------------------------------------------------------------------- #
+
+
+def _subscriptions() -> dict[str, dict[str, Any]]:
+    raw = _load_store(SUBSCRIPTIONS_PATH, {})
+    return raw if isinstance(raw, dict) else {}
+
+
+def _save_subscriptions(data: dict[str, dict[str, Any]]) -> None:
+    _save_store(SUBSCRIPTIONS_PATH, data)
+
+
+def _interval_delta(interval: str) -> timedelta:
+    if interval == "year":
+        return timedelta(days=365)
+    return timedelta(days=30)
+
+
+def create_subscription(
+    customer_id: str,
+    plan_id: str,
+    trial_days: int | None = None,
+) -> Subscription:
+    if get_customer(customer_id) is None:
+        raise BillingError(f"customer {customer_id} not found")
+    plan = PLANS.get(plan_id)
+    if plan is None:
+        raise BillingError(f"unknown plan {plan_id}")
+
+    now = datetime.now(UTC)
+    price_cents = int(plan.get("price_cents", 0) or 0)
+    interval = str(plan.get("interval", "month"))
+
+    if trial_days and int(trial_days) > 0:
+        trial_start = now
+        trial_end = now + timedelta(days=int(trial_days))
+        status = "trialing"
+        period_end = trial_end
+    else:
+        trial_start = None
+        trial_end = None
+        status = "active"
+        period_end = now + _interval_delta(interval)
+
+    subscription = Subscription(
+        id=f"sub_{uuid4().hex[:16]}",
+        customer_id=customer_id,
+        plan_id=plan_id,
+        status=status,
+        price_cents=price_cents,
+        currency=str(plan.get("currency", "usd")),
+        interval=interval,
+        current_period_start=_iso_now(),
+        current_period_end=period_end.isoformat(),
+        trial_start=trial_start.isoformat() if trial_start else None,
+        trial_end=trial_end.isoformat() if trial_end else None,
+    )
+    data = _subscriptions()
+    data[subscription.id] = subscription.to_dict()
+    _save_subscriptions(data)
+    _attach_subscription_to_customer(customer_id, subscription.id)
+    _LOGGER.info(
+        "Created subscription %s for customer %s plan %s status %s",
+        subscription.id,
+        customer_id,
+        plan_id,
+        status,
+    )
+    return subscription
+
+
+def get_subscription(subscription_id: str) -> Subscription | None:
+    data = _subscriptions()
+    if subscription_id not in data:
+        return None
+    return Subscription(**data[subscription_id])
+
+
+def list_subscriptions() -> list[Subscription]:
+    return [Subscription(**s) for s in _subscriptions().values()]
+
+
+def list_customer_subscriptions(customer_id: str) -> list[Subscription]:
+    return [
+        Subscription(**s)
+        for s in _subscriptions().values()
+        if s.get("customer_id") == customer_id
+    ]
+
+
+def _attach_subscription_to_customer(customer_id: str, subscription_id: str) -> None:
+    customer = get_customer(customer_id)
+    if customer is None:
+        return
+    ids = list(customer.subscription_ids)
+    if subscription_id not in ids:
+        ids.append(subscription_id)
+    customer.subscription_ids = ids
+    data = _customers()
+    data[customer.id] = customer.to_dict()
+    _save_customers(data)
+
+
+def cancel_subscription(subscription_id: str, at_period_end: bool = True) -> Subscription:
+    subscription = get_subscription(subscription_id)
+    if subscription is None:
+        raise BillingError(f"subscription {subscription_id} not found")
+    now = datetime.now(UTC)
+    if at_period_end:
+        subscription.cancel_at_period_end = True
+    else:
+        subscription.status = "canceled"
+        subscription.canceled_at = _iso_now()
+        subscription.current_period_end = now.isoformat()
+        subscription.cancel_at_period_end = False
+    data = _subscriptions()
+    data[subscription.id] = subscription.to_dict()
+    _save_subscriptions(data)
+    _LOGGER.info(
+        "Canceled subscription %s at_period_end=%s",
+        subscription_id,
+        at_period_end,
+    )
+    return subscription
+
+
+def update_subscription_plan(subscription_id: str, new_plan_id: str) -> Subscription:
+    subscription = get_subscription(subscription_id)
+    if subscription is None:
+        raise BillingError(f"subscription {subscription_id} not found")
+    old_plan = PLANS.get(subscription.plan_id)
+    new_plan = PLANS.get(new_plan_id)
+    if old_plan is None or new_plan is None:
+        raise BillingError("unknown plan")
+
+    now = datetime.now(UTC)
+    # Proration credit for unused time on the old plan, applied as an invoice line item.
+    credit_cents = 0
+    period_end = subscription.current_period_end
+    period_start = subscription.current_period_start
+    if period_end is not None and period_start is not None:
+        period_end_dt = datetime.fromisoformat(period_end)
+        if period_end_dt > now:
+            total_days = max((period_end_dt - datetime.fromisoformat(period_start)).days, 1)
+            remaining_days = max((period_end_dt - now).days, 0)
+            credit_cents = int(
+                round((remaining_days / total_days) * int(old_plan.get("price_cents", 0) or 0))
+            )
+
+    interval = str(new_plan.get("interval", "month"))
+    subscription.plan_id = new_plan_id
+    subscription.price_cents = int(new_plan.get("price_cents", 0) or 0)
+    subscription.interval = interval
+    subscription.status = "active"
+    subscription.cancel_at_period_end = False
+    subscription.current_period_start = _iso_now()
+    subscription.current_period_end = (now + _interval_delta(interval)).isoformat()
+    data = _subscriptions()
+    data[subscription.id] = subscription.to_dict()
+    _save_subscriptions(data)
+
+    if credit_cents > 0:
+        record_invoice(
+            subscription.customer_id,
+            subscription.id,
+            -credit_cents,
+            metadata={"type": "proration_credit", "from_plan": subscription.plan_id},
+        )
+    _LOGGER.info(
+        "Updated subscription %s to plan %s (proration credit %d cents)",
+        subscription_id,
+        new_plan_id,
+        credit_cents,
+    )
+    return subscription
+
+
+# --------------------------------------------------------------------------- #
+# Trial expiry enforcement
+# --------------------------------------------------------------------------- #
+
+
+def enforce_trial_expiry(subscription: Subscription) -> Subscription:
+    """Mark an expired trialing subscription as past_due and deny entitlement."""
+    if subscription.status != "trialing" or not subscription.trial_end:
+        return subscription
+    trial_end = datetime.fromisoformat(subscription.trial_end)
+    if datetime.now(UTC) > trial_end:
+        subscription.status = "past_due"
+        data = _subscriptions()
+        data[subscription.id] = subscription.to_dict()
+        _save_subscriptions(data)
+        _LOGGER.info(
+            "Trial expired for subscription %s -> past_due", subscription.id
+        )
+    return subscription
+
+
+# --------------------------------------------------------------------------- #
+# Invoice store
+# --------------------------------------------------------------------------- #
+
+
+def _invoices() -> dict[str, dict[str, Any]]:
+    raw = _load_store(INVOICES_PATH, {})
+    return raw if isinstance(raw, dict) else {}
+
+
+def _save_invoices(data: dict[str, dict[str, Any]]) -> None:
+    _save_store(INVOICES_PATH, data)
+
+
+def record_invoice(
+    customer_id: str,
+    subscription_id: str | None,
+    amount_cents: int,
+    status: str = "open",
+    metadata: dict[str, Any] | None = None,
+) -> Invoice:
+    if get_customer(customer_id) is None:
+        raise BillingError(f"customer {customer_id} not found")
+    if status not in INVOICE_STATUSES:
+        raise BillingError(f"invalid invoice status {status}")
+    invoice = Invoice(
+        id=f"inv_{uuid4().hex[:16]}",
+        customer_id=customer_id,
+        subscription_id=subscription_id,
+        amount_cents=int(amount_cents),
+        status=status,
+        issued_at=_iso_now(),
+        due_at=(datetime.now(UTC) + timedelta(days=30)).isoformat(),
+        metadata=metadata or {},
+    )
+    data = _invoices()
+    data[invoice.id] = invoice.to_dict()
+    _save_invoices(data)
+    _LOGGER.info("Recorded invoice %s for customer %s (%d cents)", invoice.id, customer_id, amount_cents)
+    return invoice
+
+
+def get_invoice(invoice_id: str) -> Invoice | None:
+    data = _invoices()
+    if invoice_id not in data:
+        return None
+    return Invoice(**data[invoice_id])
+
+
+def list_customer_invoices(customer_id: str) -> list[Invoice]:
+    return [
+        Invoice(**inv)
+        for inv in _invoices().values()
+        if inv.get("customer_id") == customer_id
+    ]
+
+
+def pay_invoice(invoice_id: str) -> Invoice:
+    invoice = get_invoice(invoice_id)
+    if invoice is None:
+        raise BillingError(f"invoice {invoice_id} not found")
+    invoice.status = "paid"
+    invoice.paid_at = _iso_now()
+    data = _invoices()
+    data[invoice.id] = invoice.to_dict()
+    _save_invoices(data)
+    return invoice
+
+
+# --------------------------------------------------------------------------- #
+# Receipts
+# --------------------------------------------------------------------------- #
+
+
+def generate_receipt(invoice_id: str) -> dict[str, Any]:
+    invoice = get_invoice(invoice_id)
+    if invoice is None:
+        raise BillingError(f"invoice {invoice_id} not found")
+    if invoice.status != "paid":
+        raise BillingError(f"invoice {invoice_id} is not paid")
+    receipt = {
+        "receipt_id": f"rcpt_{uuid4().hex[:16]}",
+        "invoice_id": invoice_id,
+        "customer_id": invoice.customer_id,
+        "amount_cents": invoice.amount_cents,
+        "currency": invoice.currency,
+        "issued_at": invoice.paid_at or invoice.issued_at,
+        "status": "issued",
+    }
+    RECEIPTS_DIR.mkdir(parents=True, exist_ok=True)
+    receipt_path = RECEIPTS_DIR / f"{invoice_id}.json"
+    _save_json(receipt_path, receipt)
+    invoice.receipt_url = f"/api/marketplace/invoices/{invoice_id}/receipt"
+    data = _invoices()
+    data[invoice_id] = invoice.to_dict()
+    _save_invoices(data)
+    _LOGGER.info("Issued receipt %s for invoice %s", receipt["receipt_id"], invoice_id)
+    return receipt
+
+
+# --------------------------------------------------------------------------- #
+# Entitlements
+# --------------------------------------------------------------------------- #
+
+
+def customer_entitlement(customer_id: str, plugin_name: str) -> dict[str, Any]:
+    if get_customer(customer_id) is None:
+        return {
+            "entitled": False,
+            "reason": "customer_not_found",
+            "customer_id": customer_id,
+            "plugin_name": plugin_name,
+        }
+
+    for subscription in list_customer_subscriptions(customer_id):
+        enforce_trial_expiry(subscription)
+        if subscription.status not in ("active", "trialing"):
+            continue
+        plan = PLANS.get(subscription.plan_id, {})
+        if plugin_name not in plan.get("plugins", []):
+            continue
+        period_end = subscription.current_period_end
+        if period_end is not None and datetime.now(UTC) > datetime.fromisoformat(
+            period_end
+        ):
+            continue
+        trial_end = subscription.trial_end
+        if (
+            subscription.status == "trialing"
+            and trial_end is not None
+            and datetime.now(UTC) > datetime.fromisoformat(trial_end)
+        ):
+            continue
+        return {
+            "entitled": True,
+            "reason": "active_subscription",
+            "customer_id": customer_id,
+            "plugin_name": plugin_name,
+            "subscription": subscription.to_dict(),
+            "expires_at": subscription.current_period_end or subscription.trial_end,
+        }
+
+    return {
+        "entitled": False,
+        "reason": "no_active_entitlement",
+        "customer_id": customer_id,
+        "plugin_name": plugin_name,
+    }
+
+
+# --------------------------------------------------------------------------- #
+# API
+# --------------------------------------------------------------------------- #
+
+
+class CreateCustomerRequest(BaseModel):
+    email: str
+    username: str | None = None
+
+
+class CreateSubscriptionRequest(BaseModel):
+    customer_id: str
+    plan_id: str
+    trial_days: int | None = None
+
+
+class CancelSubscriptionRequest(BaseModel):
+    at_period_end: bool = True
+
+
+class UpdatePlanRequest(BaseModel):
+    new_plan_id: str
+
+
+class RecordInvoiceRequest(BaseModel):
+    customer_id: str
+    subscription_id: str | None = None
+    amount_cents: int
+    status: str = "open"
+
+
+class EntitlementResponse(BaseModel):
+    entitled: bool
+    reason: str
+    customer_id: str
+    plugin_name: str
+    subscription: dict[str, Any] | None = None
+    expires_at: str | None = None
+
+
+@router.post("/customers", status_code=status.HTTP_201_CREATED)
+def create_customer_endpoint(request: CreateCustomerRequest) -> dict[str, Any]:
+    try:
+        customer = create_customer(request.email, request.username)
+    except BillingError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return customer.to_dict()
+
+
+@router.get("/customers/{customer_id}")
+def get_customer_endpoint(customer_id: str) -> dict[str, Any]:
+    customer = get_customer(customer_id)
+    if customer is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="customer not found")
+    return customer.to_dict()
+
+
+@router.post("/subscriptions", status_code=status.HTTP_201_CREATED)
+def create_subscription_endpoint(request: CreateSubscriptionRequest) -> dict[str, Any]:
+    try:
+        subscription = create_subscription(
+            request.customer_id, request.plan_id, request.trial_days
+        )
+    except BillingError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return subscription.to_dict()
+
+
+@router.post("/subscriptions/{subscription_id}/cancel")
+def cancel_subscription_endpoint(
+    subscription_id: str, request: CancelSubscriptionRequest
+) -> dict[str, Any]:
+    try:
+        subscription = cancel_subscription(subscription_id, request.at_period_end)
+    except BillingError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return subscription.to_dict()
+
+
+@router.post("/subscriptions/{subscription_id}/plan")
+def update_plan_endpoint(
+    subscription_id: str, request: UpdatePlanRequest
+) -> dict[str, Any]:
+    try:
+        subscription = update_subscription_plan(subscription_id, request.new_plan_id)
+    except BillingError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return subscription.to_dict()
+
+
+@router.get("/subscriptions/{subscription_id}")
+def get_subscription_endpoint(subscription_id: str) -> dict[str, Any]:
+    subscription = get_subscription(subscription_id)
+    if subscription is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="subscription not found")
+    return subscription.to_dict()
+
+
+@router.get("/customers/{customer_id}/subscriptions")
+def list_customer_subscriptions_endpoint(customer_id: str) -> list[dict[str, Any]]:
+    if get_customer(customer_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="customer not found")
+    return [s.to_dict() for s in list_customer_subscriptions(customer_id)]
+
+
+@router.post("/invoices", status_code=status.HTTP_201_CREATED)
+def record_invoice_endpoint(request: RecordInvoiceRequest) -> dict[str, Any]:
+    try:
+        invoice = record_invoice(
+            request.customer_id,
+            request.subscription_id,
+            request.amount_cents,
+            request.status,
+        )
+    except BillingError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return invoice.to_dict()
+
+
+@router.post("/invoices/{invoice_id}/pay")
+def pay_invoice_endpoint(invoice_id: str) -> dict[str, Any]:
+    try:
+        invoice = pay_invoice(invoice_id)
+    except BillingError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return invoice.to_dict()
+
+
+@router.get("/customers/{customer_id}/invoices")
+def list_customer_invoices_endpoint(customer_id: str) -> list[dict[str, Any]]:
+    if get_customer(customer_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="customer not found")
+    return [inv.to_dict() for inv in list_customer_invoices(customer_id)]
+
+
+@router.post("/invoices/{invoice_id}/receipt")
+def generate_receipt_endpoint(invoice_id: str) -> dict[str, Any]:
+    try:
+        receipt = generate_receipt(invoice_id)
+    except BillingError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return receipt
+
+
+@router.get(
+    "/entitlements/{customer_id}/{plugin_name}", response_model=EntitlementResponse
+)
+def entitlement_endpoint(customer_id: str, plugin_name: str) -> dict[str, Any]:
+    return customer_entitlement(customer_id, plugin_name)

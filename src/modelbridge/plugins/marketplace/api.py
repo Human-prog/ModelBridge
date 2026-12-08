@@ -1,8 +1,8 @@
-"""Marketplace API endpoint for ModelBridge plugin commerce.
+"""Commercial marketplace API for ModelBridge plugin commerce.
 
-Provides real API endpoints for plugin listing, license management,
-trial tracking, and purchase flows. Replaces placeholder URLs with
-production-ready endpoints integrated with the ModelBridge ecosystem.
+Provides production-ready endpoints for plugin listing, license issuance,
+verification, revocation, Stripe checkout with webhook-gated license
+delivery, and entitlement enforcement on premium plugin downloads.
 """
 
 from __future__ import annotations
@@ -12,361 +12,475 @@ import logging
 import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, cast
 from uuid import uuid4
 
 import jwt
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 
 _LOGGER = logging.getLogger(__name__)
 
-# Configuration
-MARKETPLACE_JWT_SECRET = os.environ.get(
-    "MODELBRIDGE_MARKETPLACE_SECRET",
-    "dev-marketplace-secret-change-in-production",
-)
-MARKETPLACE_LICENSE_STORE = Path(
+_JWT_SECRET = os.environ.get("MODELBRIDGE_MARKETPLACE_SECRET")
+_MIN_JWT_SECRET_BYTES=32
+if not _JWT_SECRET:
+    _LOGGER.warning(
+        "MODELBRIDGE_MARKETPLACE_SECRET is not set; license verification "
+        "will be unavailable until it is configured"
+    )
+
+STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY", "")
+STRIPE_PUBLIC_KEY = os.environ.get("STRIPE_PUBLIC_KEY", "")
+STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
+
+try:
+    import stripe
+
+    if STRIPE_SECRET_KEY:
+        stripe.api_key = STRIPE_SECRET_KEY
+    _STRIPE_AVAILABLE = True
+except ImportError:  # pragma: no cover - stripe is an optional dependency
+    stripe = None  # type: ignore[assignment]
+    _STRIPE_AVAILABLE = False
+
+
+def _stripe_configured() -> bool:
+    return _STRIPE_AVAILABLE and bool(STRIPE_SECRET_KEY)
+
+
+LICENSE_DB_PATH = Path(
     os.environ.get(
         "MODELBRIDGE_LICENSE_DB",
         str(Path.home() / ".modelbridge" / "licenses.json"),
     )
 )
-MARKETPLACE_TRIAL_DAYS = int(os.environ.get("MODELBRIDGE_TRIAL_DAYS", "14"))
-MARKETPLACE_AAD = b"marketplace"
+MARKETPLACE_DIR = Path(
+    os.environ.get(
+        "MODELBRIDGE_MARKETPLACE_DIR",
+        str(LICENSE_DB_PATH.parent),
+    )
+)
+PENDING_PURCHASES_PATH = MARKETPLACE_DIR / "pending_purchases.json"
 
-# Create data directory if needed
-MARKETPLACE_LICENSE_STORE.parent.mkdir(parents=True, exist_ok=True)
+LICENSE_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+MARKETPLACE_DIR.mkdir(parents=True, exist_ok=True)
 
-# Initialize Stripe if key is available
-_STRIPE_AVAILABLE = False
-_STRIPE_PUBLIC_KEY = ""
-_STRIPE_SECRET_KEY = ""
-
-try:
-    import stripe
-
-    _STRIPE_AVAILABLE = True
-    _STRIPE_PUBLIC_KEY = os.environ.get("STRIPE_PUBLIC_KEY", "")
-    _STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY", "")
-    if _STRIPE_SECRET_KEY:
-        stripe.api_key = _STRIPE_SECRET_KEY
-except ImportError:
-    pass
-
-# In-memory plugin database (replace with persistent store in production)
-_PLUMBING_DB: dict[str, dict[str, Any]] = {
-    "premium-filters": {
-        "name": "premium-filters",
-        "version": "1.0.0",
-        "description": "Advanced UI filter components",
-        "price_cents": 2990,
-        "is_subscription": False,
-        "trial_days": 14,
-        "features": ["gradient-filters", "blur-effects", "border-radius"],
-    },
-    "admin-dashboard": {
-        "name": "admin-dashboard",
-        "version": "2.0.0",
-        "description": "Full admin dashboard with analytics",
-        "price_cents": 9990,
-        "is_subscription": True,
-        "trial_days": 30,
-        "features": ["real-time-metrics", "user-management", "export"],
-    },
-}
+DEFAULT_TRIAL_DAYS = int(os.environ.get("MODELBRIDGE_TRIAL_DAYS", "14"))
+PERPETUAL_TTL_DAYS = 3650
 
 
-# ── License Store ──────────────────────────────────────────────────────
+class MarketplaceConfigError(RuntimeError):
+    """Raised when the marketplace is not configured (e.g. missing JWT secret)."""
+
+
+def _require_jwt_configured() -> None:
+    if not _JWT_SECRET:
+        raise MarketplaceConfigError(
+            "MODELBRIDGE_MARKETPLACE_SECRET is not set; marketplace is unavailable"
+        )
+
+
+def _iso_now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _parse_instant(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except (ValueError, TypeError):
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+_SUBSCRIPTION_PLUGINS = {"admin-dashboard", "plumbing-pro"}
+
+
+def _catalog() -> dict[str, dict[str, Any]]:
+    try:
+        from modelbridge.plugins.marketplace.packages import (
+            PREMIUM_PLUGINS,
+            _PLUMBING_DB,
+        )
+    except Exception:
+        PREMIUM_PLUGINS = {}
+        _PLUMBING_DB = {}
+
+    catalog: dict[str, dict[str, Any]] = {}
+    for name, meta in PREMIUM_PLUGINS.items():
+        catalog[name] = {
+            **meta,
+            "price_cents": int(meta.get("price_cents", 0) or 0),
+            "is_subscription": bool(meta.get("is_subscription", False)),
+            "trial_days": int(meta.get("trial_days", 0) or 0),
+        }
+    for name, meta in _PLUMBING_DB.items():
+        catalog[name] = {
+            **meta,
+            "price_cents": int(meta.get("price_cents", 0) or 0),
+            "is_subscription": bool(meta.get("is_subscription", False)),
+            "trial_days": int(meta.get("trial_days", 0) or 0),
+        }
+    return catalog
 
 
 def _load_licenses() -> dict[str, dict[str, Any]]:
-    """Load license keys from persistent store."""
     try:
-        with open(MARKETPLACE_LICENSE_STORE, encoding="utf-8") as f:
-            return json.load(f)
+        with open(LICENSE_DB_PATH, encoding="utf-8") as f:
+            data = json.load(f)
     except (FileNotFoundError, json.JSONDecodeError):
         return {}
+    licenses = data.get("licenses", data) if isinstance(data, dict) else {}
+    return licenses if isinstance(licenses, dict) else {}
 
 
 def _save_licenses(licenses: dict[str, dict[str, Any]]) -> None:
-    """Save license keys to persistent store."""
-    with open(MARKETPLACE_LICENSE_STORE, "w", encoding="utf-8") as f:
-        json.dump(licenses, f, indent=2)
+    tmp_path = LICENSE_DB_PATH.with_suffix(".json.tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump({"licenses": licenses}, f, indent=2)
+        f.write("\n")
+    os.replace(tmp_path, LICENSE_DB_PATH)
 
 
-# ── JWT License Key Functions ──────────────────────────────────────────
-
-
-def create_license_key(plugin_name: str, trial: bool = False) -> str:
-    """Create a signed JWT license key.
-
-    Args:
-        plugin_name: Name of the plugin.
-        trial: Whether this is a trial license.
-
-    Returns:
-        Encoded JWT license key.
-    """
-    now = datetime.now(UTC)
-    now_str = now.isoformat()
-    expires_days = MARKETPLACE_TRIAL_DAYS if trial else None
-    expires_str = (now + timedelta(days=expires_days)).isoformat() if expires_days else None
-
-    payload = {
-        "plugin_name": plugin_name,
-        "issued_at": now_str,
-        "expires_at": expires_str,
-        "trial": trial,
-        "type": "trial" if trial else "full",
-        "jti": str(uuid4()),  # JWT ID for revocation
-    }
-
-    key = (
-        MARKETPLACE_JWT_SECRET.encode("utf-8")
-        if isinstance(MARKETPLACE_JWT_SECRET, str)
-        else MARKETPLACE_JWT_SECRET
-    )
-    return jwt.encode(payload, key, algorithm="HS256")
-
-
-def verify_license_key(license_key: str) -> dict[str, Any]:
-    """Verify and decode a JWT license key.
-
-    Args:
-        license_key: The license key to verify.
-
-    Returns:
-        Dictionary with verification results.
-    """
+def _load_pending() -> dict[str, dict[str, Any]]:
     try:
-        key = (
-            MARKETPLACE_JWT_SECRET.encode("utf-8")
-            if isinstance(MARKETPLACE_JWT_SECRET, str)
-            else MARKETPLACE_JWT_SECRET
-        )
-        payload = jwt.decode(license_key, key, algorithms=["HS256"])
-
-        # Check expiration
-        expires_at = payload.get("expires_at")
-        if expires_at:
-            now = datetime.now(UTC)
-            # Handle both datetime objects and ISO format strings
-            if isinstance(expires_at, datetime):
-                if expires_at.tzinfo is None:
-                    expires_at = expires_at.replace(tzinfo=UTC)
-                if now > expires_at:
-                    return {
-                        "valid": False,
-                        "error": "expired",
-                        "plugin_name": payload.get("plugin_name"),
-                    }
-            elif isinstance(expires_at, str):
-                try:
-                    expires_dt = datetime.fromisoformat(expires_at)
-                    if expires_dt.tzinfo is None:
-                        expires_dt = expires_dt.replace(tzinfo=UTC)
-                    if now > expires_dt:
-                        return {
-                            "valid": False,
-                            "error": "expired",
-                            "plugin_name": payload.get("plugin_name"),
-                        }
-                except (ValueError, TypeError):
-                    pass  # Can't parse date, skip expiration check
-
-        trial = payload.get("trial", False)
-        return {
-            "valid": True,
-            "plugin_name": payload.get("plugin_name"),
-            "issued_at": payload.get("issued_at"),
-            "expires_at": payload.get("expires_at"),
-            "trial": trial,
-            "type": payload.get("type", "full"),
-            "jti": payload.get("jti"),
-        }
-
-    except jwt.ExpiredSignatureError:
-        return {"valid": False, "error": "expired", "plugin_name": None}
-    except jwt.InvalidTokenError as exc:
-        return {"valid": False, "error": f"invalid_token: {exc}", "plugin_name": None}
+        with open(PENDING_PURCHASES_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
-# ── Trial Status Check ────────────────────────────────────────────────
+def _save_pending(pending: dict[str, dict[str, Any]]) -> None:
+    tmp_path = PENDING_PURCHASES_PATH.with_suffix(".json.tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(pending, f, indent=2)
+        f.write("\n")
+    os.replace(tmp_path, PENDING_PURCHASES_PATH)
 
 
-def check_trial_status(license_data: dict[str, Any]) -> dict[str, Any]:
-    """Check trial status and remaining days.
+def create_license_key(
+    user_id: str,
+    plugin_name: str,
+    *,
+    trial: bool = False,
+    license_type: str | None = None,
+    expires_at: datetime | None = None,
+    checkout_session: str | None = None,
+    amount_cents: int | None = None,
+    currency: str | None = None,
+) -> str:
+    _require_jwt_configured()
 
-    Args:
-        license_data: Result from verify_license_key.
+    catalog = _catalog()
+    if plugin_name not in catalog:
+        raise ValueError(f"Unknown plugin: {plugin_name}")
 
-    Returns:
-        Trial status information.
-    """
-    if not license_data.get("valid"):
-        return {"status": "invalid", "remaining_days": None, "expired": True}
+    now = datetime.now(UTC)
+    if license_type is None:
+        license_type = "trial" if trial else "perpetual"
 
-    trial = license_data.get("trial", False)
-    if not trial:
-        return {"status": "full", "remaining_days": None, "expired": False}
-
-    expires_at = license_data.get("expires_at")
     if expires_at is None:
-        return {"status": "full", "remaining_days": None, "expired": False}
+        plugin = catalog[plugin_name]
+        if license_type == "trial":
+            days = plugin.get("trial_days", 0) or DEFAULT_TRIAL_DAYS
+            expires_at = now + timedelta(days=days)
+        elif license_type == "subscription":
+            expires_at = now + timedelta(days=30)
+        else:
+            expires_at = now + timedelta(days=PERPETUAL_TTL_DAYS)
 
-    from datetime import datetime
+    jti = uuid4().hex
+    payload = {
+        "jti": jti,
+        "sub": user_id,
+        "plugin": plugin_name,
+        "typ": license_type,
+        "trial": bool(trial),
+        "iat": int(datetime.now(UTC).timestamp()),
+        "exp": expires_at,
+    }
+    token = jwt.encode(payload, cast(str, _JWT_SECRET), algorithm="HS256")
 
-    if isinstance(expires_at, datetime):
-        now = datetime.now(UTC)
-        if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=UTC)
-        delta = expires_at - now
-        remaining_days = max(delta.days, 0)
-        expired = delta.total_seconds() <= 0
-    else:
-        # Timestamp integer
-        now_ts = datetime.now(UTC).timestamp()
-        expires_ts = (
-            expires_at
-            if isinstance(expires_at, int)
-            else datetime.fromisoformat(expires_at).timestamp()
-        )
-        delta_days = (expires_ts - now_ts) / 86400
-        remaining_days = max(int(delta_days), 0)
-        expired = delta_days <= 0
+    entry = {
+        "key": token,
+        "jti": jti,
+        "user_id": user_id,
+        "plugin_name": plugin_name,
+        "type": license_type,
+        "trial": bool(trial),
+        "issued_at": _iso_now(),
+        "expires_at": expires_at.isoformat(),
+        "revoked": False,
+        "revoked_at": None,
+        "checkout_session": checkout_session,
+        "amount_cents": amount_cents,
+        "currency": currency,
+    }
+    licenses = _load_licenses()
+    licenses[token] = entry
+    _save_licenses(licenses)
+    _LOGGER.info(
+        "Issued %s license for %s -> %s (jti=%s)",
+        license_type,
+        plugin_name,
+        user_id,
+        jti,
+    )
+    return token
 
-    status = "trial" if not expired else "expired"
 
-    return {
-        "status": status,
-        "remaining_days": remaining_days if not expired else 0,
-        "expired": expired,
+def verify_license_key(
+    license_key: str, plugin_name: str | None = None
+) -> dict[str, Any]:
+    result: dict[str, Any] = {
+        "valid": False,
+        "jti": None,
+        "user_id": None,
+        "plugin_name": None,
+        "type": None,
+        "trial": False,
+        "expires_at": None,
+        "error": None,
     }
 
+    if not _JWT_SECRET:
+        result["error"] = "marketplace not configured"
+        return result
 
-# ── Persistent License Management ──────────────────────────────────────
+    try:
+        payload = jwt.decode(license_key, _JWT_SECRET, algorithms=["HS256"])
+    except jwt.ExpiredSignatureError:
+        result["error"] = "expired"
+        return result
+    except jwt.InvalidTokenError as exc:
+        result["error"] = f"invalid_token: {exc}"
+        return result
 
+    exp = _parse_instant(payload.get("exp"))
+    if exp is not None and datetime.now(UTC) > exp:
+        result["error"] = "expired"
+        return result
 
-def store_license(plugin_name: str, license_key: str, user_id: str | None = None) -> None:
-    """Store a verified license key persistently.
-
-    Args:
-        plugin_name: Name of the plugin.
-        license_key: The verified JWT license key.
-        user_id: Optional user identifier.
-    """
     licenses = _load_licenses()
+    entry = licenses.get(license_key)
+    if entry is None:
+        result["error"] = "license not found"
+        return result
+    if entry.get("revoked"):
+        result["error"] = "revoked"
+        return result
+
+    if plugin_name is not None and entry.get("plugin_name") != plugin_name:
+        result["error"] = "plugin mismatch"
+        return result
+
+    result.update(
+        {
+            "valid": True,
+            "jti": entry.get("jti") or payload.get("jti"),
+            "user_id": entry.get("user_id") or payload.get("sub"),
+            "plugin_name": entry.get("plugin_name") or payload.get("plugin"),
+            "type": entry.get("type") or payload.get("typ"),
+            "trial": bool(entry.get("trial", payload.get("trial", False))),
+            "expires_at": entry.get("expires_at")
+            or (exp.isoformat() if exp else None),
+        }
+    )
+    return result
+
+
+def revoke_license(license_key: str) -> bool:
+    if not _JWT_SECRET:
+        return False
+    licenses = _load_licenses()
+    entry = licenses.get(license_key)
+    if entry is None:
+        try:
+            payload = jwt.decode(license_key, _JWT_SECRET, algorithms=["HS256"])
+            jti = payload.get("jti")
+            if jti:
+                for key, ent in licenses.items():
+                    if ent.get("jti") == jti:
+                        entry = ent
+                        license_key = key
+                        break
+        except jwt.InvalidTokenError:
+            return False
+        if entry is None:
+            return False
+    entry["revoked"] = True
+    entry["revoked_at"] = _iso_now()
+    _save_licenses(licenses)
+    _LOGGER.info(
+        "Revoked license for %s (jti=%s)", entry.get("plugin_name"), entry.get("jti")
+    )
+    return True
+
+
+def store_license(
+    plugin_name: str, license_key: str, user_id: str | None = None
+) -> None:
+    _require_jwt_configured()
     verification = verify_license_key(license_key)
-
     if not verification.get("valid"):
-        _LOGGER.warning("Attempted to store invalid license key for %s", plugin_name)
+        _LOGGER.warning(
+            "Attempted to store invalid license key for %s", plugin_name
+        )
         return
-
+    licenses = _load_licenses()
     licenses[license_key] = {
+        "key": license_key,
+        "jti": verification.get("jti"),
+        "user_id": user_id,
         "plugin_name": plugin_name,
+        "type": verification.get("type", "full"),
+        "trial": bool(verification.get("trial", False)),
         "issued_at": verification.get("issued_at"),
         "expires_at": verification.get("expires_at"),
-        "trial": verification.get("trial", False),
-        "user_id": user_id,
-        "created": datetime.now(UTC).isoformat(),
+        "revoked": False,
+        "revoked_at": None,
+        "checkout_session": None,
+        "amount_cents": None,
+        "currency": None,
     }
-
     _save_licenses(licenses)
-    _LOGGER.info("Stored license for %s (keys now: %d)", plugin_name, len(licenses))
 
 
 def get_license_info(license_key: str) -> dict[str, Any]:
-    """Get license information from stored keys.
-
-    Args:
-        license_key: The license key to look up.
-
-    Returns:
-        License information dict.
-    """
-    licenses = _load_licenses()
-
-    for key, info in licenses.items():
-        if key == license_key:
-            return info
-
-    return {}
+    return _load_licenses().get(license_key, {})
 
 
-# ── Stripe Payment Integration ────────────────────────────────────────
-
-
-def create_stripe_checkout_session(
+def create_checkout_session(
     plugin_name: str,
+    customer_email: str,
     success_url: str,
     cancel_url: str,
-    metadata: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Create a Stripe checkout session for plugin purchase.
+    if not _stripe_configured():
+        raise RuntimeError("Stripe is not configured")
 
-    Args:
-        plugin_name: Name of the plugin to purchase.
-        success_url: URL to redirect after successful payment.
-        cancel_url: URL to redirect if payment is cancelled.
-        metadata: Additional metadata to attach to the session.
+    catalog = _catalog()
+    if plugin_name not in catalog:
+        raise ValueError(f"Unknown plugin: {plugin_name}")
+    plugin = catalog[plugin_name]
+    amount = int(plugin.get("price_cents", 0) or 0)
+    if amount <= 0:
+        raise ValueError(f"Plugin '{plugin_name}' has no purchase price")
 
-    Returns:
-        Dictionary with session information.
-
-    Raises:
-        RuntimeError: If Stripe is not configured.
-        Exception: If Stripe API call fails.
-    """
-    if not _STRIPE_AVAILABLE:
-        raise RuntimeError("Stripe not configured. Set STRIPE_SECRET_KEY environment variable.")
-
-    price_map: dict[str, int] = {
-        "premium-filters": 2990,  # $29.90
-        "admin-dashboard": 9990,  # $99.90
-    }
-
-    amount = price_map.get(plugin_name, 0)
+    mode = "subscription" if plugin.get("is_subscription") else "payment"
 
     try:
-        line_items = [
-            {
-                "price_data": {
-                    "currency": "usd",
-                    "product_data": {
-                        "name": plugin_name.replace("-", " ").title(),
-                        "description": _PLUMBING_DB.get(plugin_name, {}).get("description", ""),
-                    },
-                    "unit_amount": amount,
-                },
-                "quantity": 1,
-            }
-        ]
-
-        metadata_prefix = {"plugin_name": plugin_name}
-        if metadata:
-            metadata_prefix.update(metadata)
-
         session = stripe.checkout.Session.create(
-            payment_method_types=["card"],
-            line_items=line_items,
-            mode="payment",
+            mode=mode,
+            line_items=[
+                {
+                    "price_data": {
+                        "currency": "usd",
+                        "unit_amount": amount,
+                        "product_data": {
+                            "name": plugin_name.replace("-", " ").title(),
+                            "description": plugin.get("description", ""),
+                        },
+                    },
+                    "quantity": 1,
+                }
+            ],
+            customer_email=customer_email,
             success_url=success_url,
             cancel_url=cancel_url,
-            metadata=metadata_prefix,
+            metadata={
+                "plugin_name": plugin_name,
+                "customer_email": customer_email,
+            },
         )
-
-        return {
-            "status": "success",
-            "session_id": session.id,
-            "url": session.url,
-            "amount_total": amount,
-            "amount_total_dollars": amount / 100,
-        }
-
     except Exception:
-        _LOGGER.exception("Stripe checkout session creation failed")
+        _LOGGER.exception("Stripe checkout session creation failed for %s", plugin_name)
         raise
+
+    pending = {
+        session.id: {
+            "checkout_session_id": session.id,
+            "plugin_name": plugin_name,
+            "customer_email": customer_email,
+            "amount_cents": amount,
+            "currency": "usd",
+            "mode": mode,
+            "status": "pending",
+            "created_at": _iso_now(),
+            "fulfilled_at": None,
+        }
+    }
+    pending_store = _load_pending()
+    pending_store.update(pending)
+    _save_pending(pending_store)
+
+    return {
+        "status": "pending",
+        "session_id": session.id,
+        "checkout_url": session.url,
+        "amount_cents": amount,
+        "currency": "usd",
+        "mode": mode,
+    }
+
+
+def issue_license_for_session(
+    checkout_session_id: str,
+) -> dict[str, Any] | None:
+    if not _JWT_SECRET:
+        return None
+    pending_store = _load_pending()
+    pending = pending_store.get(checkout_session_id)
+    if pending is None:
+        return None
+    if pending.get("status") == "fulfilled":
+        for key, ent in _load_licenses().items():
+            if ent.get("checkout_session") == checkout_session_id:
+                return {"status": "already_fulfilled", "license_key": key}
+        return {"status": "already_fulfilled", "license_key": None}
+
+    if not _stripe_configured():
+        return None
+    try:
+        session = stripe.checkout.Session.retrieve(checkout_session_id)
+    except Exception:
+        _LOGGER.exception("Failed to retrieve Stripe session %s", checkout_session_id)
+        return None
+
+    if (session.get("payment_status") if hasattr(session, "get") else getattr(session, "payment_status", None)) != "paid":
+        return None
+
+    plugin_name = pending["plugin_name"]
+    catalog = _catalog()
+    plugin = catalog.get(plugin_name, {})
+    mode = pending.get("mode", "payment")
+    license_type = "subscription" if mode == "subscription" else "perpetual"
+    trial = bool(mode == "payment" and plugin.get("trial_days", 0) > 0)
+
+    license_key = create_license_key(
+        user_id=pending["customer_email"],
+        plugin_name=plugin_name,
+        trial=trial,
+        license_type=license_type,
+        checkout_session=checkout_session_id,
+        amount_cents=pending.get("amount_cents"),
+        currency=pending.get("currency", "usd"),
+    )
+
+    pending["status"] = "fulfilled"
+    pending["fulfilled_at"] = _iso_now()
+    _save_pending(pending_store)
+    return {
+        "status": "fulfilled",
+        "plugin_name": plugin_name,
+        "license_key": license_key,
+        "trial": trial,
+        "type": license_type,
+    }
 
 
 def handle_stripe_webhook(
@@ -374,189 +488,354 @@ def handle_stripe_webhook(
     signature: str,
     endpoint_secret: str,
 ) -> dict[str, Any]:
-    """Handle Stripe webhook events for license delivery.
+    if not endpoint_secret:
+        raise MarketplaceConfigError("STRIPE_WEBHOOK_SECRET is not configured")
 
-    Args:
-        payload: Raw request body.
-        signature: Stripe signature header.
-        endpoint_secret: Stripe webhook endpoint secret.
+    if stripe is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Stripe library unavailable",
+        )
 
-    Returns:
-        Processed event result.
-    """
     try:
         event = stripe.Webhook.construct_event(payload, signature, endpoint_secret)
-    except ValueError:
+    except ValueError as exc:
         _LOGGER.exception("Invalid webhook payload")
-        raise HTTPException(status_code=400, detail="Invalid payload") from None
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid payload"
+        ) from exc
+    except stripe.error.SignatureVerificationError as exc:
+        _LOGGER.exception("Invalid webhook signature")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid signature"
+        ) from exc
 
-    if event.type == "checkout.session.completed":
-        session = event["data"]["object"]
-        plugin_name = session.get("metadata", {}).get("plugin_name", "")
+    event_type = getattr(event, "type", None)
+    if event_type is None and isinstance(event, dict):
+        event_type = event.get("type")
 
-        if plugin_name and plugin_name in _PLUMBING_DB:
-            plugin = _PLUMBING_DB[plugin_name]
-            trial = plugin.get("trial_days", 0) > 0 and not plugin.get("is_subscription", False)
-
-            # Generate license key
-            license_key = create_license_key(plugin_name, trial=trial)
-
-            # Store license persistently
-            store_license(plugin_name, license_key, user_id=session.get("customer_email", ""))
-
+    if event_type == "checkout.session.completed":
+        data = getattr(event, "data", None)
+        if data is None and isinstance(event, dict):
+            data = event.get("data", {})
+        session = getattr(data, "object", None)
+        if session is None and isinstance(data, dict):
+            session = data.get("object", {})
+        session_id = getattr(session, "id", None)
+        if session_id is None and isinstance(session, dict):
+            session_id = session.get("id")
+        result = issue_license_for_session(session_id) if session_id else None
+        if result is None:
             return {
-                "status": "license_delivered",
-                "plugin_name": plugin_name,
-                "license_key": license_key,
-                "trial": trial,
-                "message": f"License key generated for {plugin_name}",
+                "status": "ignored",
+                "event_type": event_type,
+                "reason": "no pending purchase or unpaid",
             }
+        if result.get("status") == "already_fulfilled":
+            return {
+                "status": "already_fulfilled",
+                "event_type": event_type,
+                "license_key": result.get("license_key"),
+            }
+        return {
+            "status": "license_delivered",
+            "plugin_name": result.get("plugin_name"),
+            "license_key": result.get("license_key"),
+            "trial": result.get("trial"),
+            "type": result.get("type"),
+        }
 
-    return {"status": "ignored", "event_type": event.type}
+    return {"status": "ignored", "event_type": event_type}
 
-
-# ── FastAPI Application ──────────────────────────────────────────────
 
 app = FastAPI(
     title="ModelBridge Plugin Marketplace API",
-    version="0.1.0",
-    description="API for plugin listing, licensing, and purchase flows",
+    version="1.0.0",
+    description="Plugin listing, licensing, and purchase flows with Stripe.",
 )
 
 
-@app.get("/api/marketplace/plugins", response_model=list[dict[str, Any]])
-async def list_plugins() -> list[dict[str, Any]]:
-    """List all available plugins from the marketplace.
-
-    Returns:
-        List of plugin dictionaries with pricing and feature info.
-    """
-    plugins = []
-    for _plugin_name, plugin_data in _PLUMBING_DB.items():
-        trial = plugin_data.get("trial_days", 0) > 0 and not plugin_data.get(
-            "is_subscription", False
+def _authorization_token(authorization: str | None) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or invalid Authorization header (expected: Bearer <license_key>)",
         )
-        plugins.append(
+    return authorization.split(" ", 1)[1].strip()
+
+
+def require_license(plugin_name: str) -> Callable[[str | None], dict[str, Any]]:
+    def dependency(authorization: str | None = None) -> dict[str, Any]:
+        _require_jwt_configured()
+        token = _authorization_token(authorization)
+        result = verify_license_key(token, plugin_name=plugin_name)
+        if not result["valid"]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=result["error"] or "invalid license",
+            )
+        return result
+
+    return dependency
+
+
+@app.get("/health")
+def health() -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "jwt_configured": bool(_JWT_SECRET),
+        "jwt_secret_adequate": bool(
+            _JWT_SECRET
+            and len(_JWT_SECRET.encode("utf-8")) >= _MIN_JWT_SECRET_BYTES
+        ),
+        "stripe_configured": _stripe_configured(),
+        "webhook_configured": bool(STRIPE_WEBHOOK_SECRET),
+        "license_store": str(LICENSE_DB_PATH),
+    }
+
+
+@app.get("/api/marketplace/plugins", response_model=list[dict[str, Any]])
+def list_plugins() -> list[dict[str, Any]]:
+    out = []
+    for name, plugin in _catalog().items():
+        trial = bool(plugin.get("trial_days", 0) > 0 and not plugin.get("is_subscription"))
+        out.append(
             {
-                "name": plugin_data["name"],
-                "version": plugin_data["version"],
-                "description": plugin_data["description"],
-                "price_cents": plugin_data["price_cents"],
-                "is_subscription": plugin_data.get("is_subscription", False),
-                "trial_days": plugin_data.get("trial_days", 0) if trial else None,
-                "features": plugin_data.get("features", []),
+                "name": name,
+                "version": plugin["version"],
+                "description": plugin.get("description", ""),
+                "category": plugin.get("category", "unknown"),
+                "price_cents": int(plugin.get("price_cents", 0) or 0),
+                "is_subscription": bool(plugin.get("is_subscription", False)),
+                "trial_days": int(plugin.get("trial_days", 0) or 0) if trial else None,
+                "features": plugin.get("features", []),
                 "is_trial": trial,
             }
         )
-    return plugins
+    return out
+
+
+@app.get("/api/marketplace/plugins/{plugin_name}/metadata")
+def plugin_metadata(plugin_name: str) -> dict[str, Any]:
+    try:
+        from modelbridge.plugins.marketplace.packages import get_plugin_metadata
+
+        metadata = get_plugin_metadata(plugin_name)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Plugin '{plugin_name}' not found",
+        ) from exc
+    catalog_entry = _catalog().get(plugin_name, {})
+    return {
+        **metadata,
+        "price_cents": int(catalog_entry.get("price_cents", 0) or 0),
+        "is_subscription": bool(catalog_entry.get("is_subscription", False)),
+        "trial_days": int(catalog_entry.get("trial_days", 0) or 0),
+    }
 
 
 @app.post("/api/marketplace/purchase")
-async def purchase_plugin(request: Request) -> JSONResponse:
-    """Process a plugin purchase with license key generation.
-
-    Expected JSON body:
-    {
-        "plugin_name": "premium-filters",
-        "license_key": "<optional - if providing existing key>",
-        "payment_method": "stripe" | "manual"
-    }
-    """
-    body = await request.json()
+def purchase_plugin(body: dict[str, Any]) -> JSONResponse:
+    _require_jwt_configured()
     plugin_name = body.get("plugin_name")
-    existing_license = body.get("license_key")
-
-    if not plugin_name:
-        raise HTTPException(status_code=400, detail="plugin_name is required")
-
-    if plugin_name not in _PLUMBING_DB:
-        raise HTTPException(status_code=404, detail=f"Plugin '{plugin_name}' not found")
-
-    plugin = _PLUMBING_DB[plugin_name]
-
-    # If providing existing license key, verify and return
-    if existing_license:
-        verification = verify_license_key(existing_license)
-        if verification.get("valid"):
-            trial_status = check_trial_status(verification)
-            return JSONResponse(
-                content={
-                    "status": "success",
-                    "plugin_name": plugin_name,
-                    "version": plugin["version"],
-                    "license": verification,
-                    "trial_status": trial_status,
-                    "message": "License key verified",
-                }
-            )
-        raise HTTPException(
-            status_code=400, detail=f"Invalid license key: {verification.get('error')}"
-        )
-
-    # Otherwise, process new purchase
-    trial = plugin.get("trial_days", 0) > 0 and not plugin.get("is_subscription", False)
-
-    # Generate license key
-    license_key = create_license_key(plugin_name, trial=trial)
-
-    # Store license persistently
-    store_license(plugin_name, license_key)
-
-    trial_status = check_trial_status(
-        verification={"valid": True, "trial": trial, "expires_at": None}
+    customer_email = body.get("customer_email", "")
+    success_url = body.get(
+        "success_url", "http://127.0.0.1:8765/marketplace/success"
+    )
+    cancel_url = body.get(
+        "cancel_url", "http://127.0.0.1:8765/marketplace/cancel"
     )
 
+    if not plugin_name:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="plugin_name is required"
+        )
+
+    catalog = _catalog()
+    if plugin_name not in catalog:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Plugin '{plugin_name}' not found",
+        )
+
+    plugin = catalog[plugin_name]
+    amount = int(plugin.get("price_cents", 0) or 0)
+
+    if amount <= 0:
+        license_type = "subscription" if plugin.get("is_subscription") else "perpetual"
+        trial = bool(plugin.get("trial_days", 0) > 0 and not plugin.get("is_subscription"))
+        license_key = create_license_key(
+            user_id=customer_email or "anonymous",
+            plugin_name=plugin_name,
+            trial=trial,
+            license_type=license_type,
+        )
+        return JSONResponse(
+            status_code=status.HTTP_200_OK,
+            content={
+                "status": "issued",
+                "plugin_name": plugin_name,
+                "license_key": license_key,
+                "type": license_type,
+                "trial": trial,
+                "message": "License issued (free plugin)",
+            },
+        )
+
+    if not _stripe_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Stripe is not configured",
+        )
+    try:
+        result = create_checkout_session(
+            plugin_name=plugin_name,
+            customer_email=customer_email,
+            success_url=success_url,
+            cancel_url=cancel_url,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return JSONResponse(status_code=status.HTTP_200_OK, content=result)
+
+
+@app.post("/api/marketplace/stripe-webhook")
+async def stripe_webhook(request: Request) -> JSONResponse:
+    _require_jwt_configured()
+    if not STRIPE_WEBHOOK_SECRET:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="STRIPE_WEBHOOK_SECRET is not configured",
+        )
+    signature = request.headers.get("stripe-signature", "")
+    body = await request.body()
+    result = handle_stripe_webhook(body, signature, STRIPE_WEBHOOK_SECRET)
+    return JSONResponse(status_code=status.HTTP_200_OK, content=result)
+
+
+@app.post("/api/marketplace/license/verify")
+def verify_license_endpoint(body: dict[str, Any]) -> JSONResponse:
+    _require_jwt_configured()
+    license_key = body.get("license_key")
+    if not license_key:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="license_key is required"
+        )
+    result = verify_license_key(license_key, plugin_name=body.get("plugin_name"))
+    return JSONResponse(content=result)
+
+
+@app.post("/api/marketplace/license/revoke")
+def revoke_license_endpoint(body: dict[str, Any]) -> JSONResponse:
+    _require_jwt_configured()
+    license_key = body.get("license_key")
+    if not license_key:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="license_key is required"
+        )
+    revoked = revoke_license(license_key)
+    return JSONResponse(content={"revoked": revoked})
+
+
+@app.get("/api/marketplace/verify-license")
+def verify_license_endpoint_get(
+    license_key: str, plugin_name: str | None = None
+) -> JSONResponse:
+    _require_jwt_configured()
+    result = verify_license_key(license_key, plugin_name=plugin_name)
+    return JSONResponse(content=result)
+
+
+@app.get("/api/marketplace/trial-status")
+def trial_status_endpoint(license_key: str) -> JSONResponse:
+    _require_jwt_configured()
+    verification = verify_license_key(license_key)
+    if not verification.get("valid"):
+        return JSONResponse(content={"status": "invalid", "error": verification.get("error")})
+    trial = bool(verification.get("trial"))
+    expires = _parse_instant(verification.get("expires_at"))
+    if not trial or expires is None:
+        return JSONResponse(
+            content={"status": "full", "remaining_days": None, "expired": False}
+        )
+    remaining = (expires - datetime.now(UTC)).total_seconds() / 86400
+    expired = remaining <= 0
     return JSONResponse(
         content={
-            "status": "success",
-            "plugin_name": plugin_name,
-            "version": plugin["version"],
-            "license": verification if "verification" in dir() else {"valid": True, "trial": trial},
-            "trial_status": trial_status,
-            "message": "License key generated",
+            "status": "expired" if expired else "trial",
+            "remaining_days": max(int(remaining), 0),
+            "expired": expired,
         }
     )
 
 
-@app.get("/api/marketplace/trial-status")
-async def trial_status_endpoint(license_key: str) -> JSONResponse:
-    """Check trial status for a license key.
+@app.get("/api/marketplace/plugins/{plugin_name}/download")
+def download_plugin(
+    plugin_name: str,
+    authorization: str | None = Header(None),
+) -> JSONResponse:
+    catalog_entry = _catalog().get(plugin_name)
+    if catalog_entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Plugin '{plugin_name}' not found",
+        )
 
-    Args:
-        license_key: The JWT license key to check.
+    amount = int(catalog_entry.get("price_cents", 0) or 0)
+    is_subscription = bool(catalog_entry.get("is_subscription", False))
 
-    Returns:
-        Trial status information.
-    """
-    verification = verify_license_key(license_key)
-    trial_status = check_trial_status(verification)
+    if amount <= 0 and not is_subscription:
+        return JSONResponse(
+            content={
+                "name": plugin_name,
+                "download_url": f"/api/marketplace/plugins/{plugin_name}/download",
+                "encrypted": False,
+                "license_required": False,
+            }
+        )
 
-    return JSONResponse(content={"status": trial_status})
-
-
-@app.post("/api/marketplace/verify-license")
-async def verify_license_endpoint(license_key: str) -> JSONResponse:
-    """Verify a license key and return detailed info.
-
-    Args:
-        license_key: The JWT license key to verify.
-
-    Returns:
-        Verification results.
-    """
-    verification = verify_license_key(license_key)
-    trial_status = (
-        check_trial_status(verification) if verification.get("valid") else {"status": "invalid"}
+    _require_jwt_configured()
+    token = _authorization_token(authorization)
+    result = verify_license_key(token, plugin_name=plugin_name)
+    if not result["valid"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=result["error"] or "invalid license",
+        )
+    return JSONResponse(
+        content={
+            "name": plugin_name,
+            "download_url": f"/api/marketplace/plugins/{plugin_name}/download",
+            "encrypted": True,
+            "license_required": True,
+            "license_valid": True,
+            "user_id": result.get("user_id"),
+            "type": result.get("type"),
+            "trial": result.get("trial"),
+        }
     )
 
-    return JSONResponse(content={"verification": verification, "trial_status": trial_status})
 
-
-# ── Startup: Load prior licenses ──────────────────────────────────────
+def _validate_jwt_secret() -> None:
+    if _JWT_SECRET:
+        n_bytes = len(_JWT_SECRET.encode("utf-8"))
+        if n_bytes < _MIN_JWT_SECRET_BYTES:
+            raise MarketplaceConfigError(
+                "MODELBRIDGE_MARKETPLACE_SECRET is "
+                f"{n_bytes} bytes; HS256 requires at least "
+                f"{_MIN_JWT_SECRET_BYTES} bytes (RFC 7518 §3.2)"
+            )
 
 
 @app.on_event("startup")
-async def startup_event() -> None:
-    """Load prior licenses on server startup."""
+def startup_event() -> None:
     _load_licenses()
-    _LOGGER.info("Marketplace API started with license store at %s", MARKETPLACE_LICENSE_STORE)
+    _validate_jwt_secret()
+    _LOGGER.info("Marketplace API started; license store at %s", LICENSE_DB_PATH)
+    _LOGGER.info("Billing store at %s", MARKETPLACE_DIR)
+
+
+from modelbridge.plugins.marketplace import billing as _billing  # noqa: E402
+
+app.include_router(_billing.router)

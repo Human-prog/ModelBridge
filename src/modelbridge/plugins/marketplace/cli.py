@@ -11,7 +11,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
-from typing import Annotated
+from typing import Annotated, Any, cast
 
 import typer
 from rich.console import Console
@@ -23,16 +23,16 @@ app = typer.Typer(name="marketplace", help="ModelBridge plugin marketplace comma
 console = Console()
 
 
-def _fetch_plugins() -> list[dict]:
+def _fetch_plugins() -> list[dict[str, Any]]:
     """Fetch plugins from the API, fall back to local DB."""
     try:
         req = urllib.request.urlopen("http://127.0.0.1:8765/api/marketplace/plugins")
-        return json.loads(req.read().decode())
+        return cast(list[dict[str, Any]], json.loads(req.read().decode()))
     except Exception:
         return list(_PLUMBING_DB.values())
 
 
-def _print_plugins(plugins: list[dict]) -> None:
+def _print_plugins(plugins: list[dict[str, Any]]) -> None:
     """Print plugin list in a table."""
     if not plugins:
         console.print("No plugins found. The marketplace API may be unreachable.")
@@ -130,9 +130,9 @@ def purchase_plugin(
         # Generate new license key via API
         try:
             req = urllib.request.urlopen(
-                url="http://127.0.0.1:8765/api/marketplace/purchase",
-                data=json.dumps({"plugin_name": plugin_name}).encode(),
-                timeout=5.0,
+                "http://127.0.0.1:8765/api/marketplace/purchase",
+                json.dumps({"plugin_name": plugin_name}).encode(),
+                5.0,
             )
             result = json.loads(req.read().decode())
         except Exception as e:
@@ -200,6 +200,30 @@ def buy_plugin(
         console.print(f"  modelbridge marketplace purchase {plugin_name} <license_key>")
     except Exception as e:
         console.print(f"[red]Payment setup error: {e}[/red]")
+        raise typer.Exit(code=1)
+
+
+@app.command("revoke")
+def revoke_license_cmd(
+    license_key: Annotated[str, typer.Argument(help="License key to revoke")],
+) -> None:
+    """Revoke a license key via the marketplace API."""
+    try:
+        req = urllib.request.Request(
+            "http://127.0.0.1:8765/api/marketplace/license/revoke",
+            data=json.dumps({"license_key": license_key}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5.0) as resp:
+            result = json.loads(resp.read().decode())
+    except Exception as e:
+        console.print(f"[red]Revoke failed: {e}[/red]")
+        raise typer.Exit(code=1)
+    if result.get("revoked"):
+        console.print(f"[green]✅ License {license_key} revoked.[/green]")
+    else:
+        console.print(f"[red]License {license_key} not found or could not be revoked.[/red]")
         raise typer.Exit(code=1)
 
 
