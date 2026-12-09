@@ -99,7 +99,11 @@ jobs:
           for bundle in dist/*.bundle; do
             if [[ -f "$bundle" ]]; then
               artifact="${bundle%.bundle}"
-              cosign verify-blob --bundle "$bundle" "$artifact"
+              cosign verify-blob \
+                --bundle "$bundle" \
+                --certificate-identity-regexp ".*" \
+                --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+                "$artifact"
             fi
           done
 
