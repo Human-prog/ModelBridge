@@ -1,0 +1,496 @@
+"""Authentication service for signup, login, verification, and session management.
+
+Phase 1: Local password-based authentication integrated with the existing
+JSON persistence layer and SecureCore credential model.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import UTC, datetime, timedelta
+
+from modelbridge.auth.account import Account
+from modelbridge.core.errors import ModelBridgeError, NotFoundError
+from modelbridge.persistence.storage import StorageEngine
+from modelbridge.config.paths import resolve_paths
+
+from modelbridge.auth.account import (
+    _FREE_PLAN,
+    _PRO_PLAN,
+    _ENTERPRISE_PLAN,
+    plan_tier,
+    can_use_feature,
+    is_trial_active,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class AuthService:
+    """Local authentication service with password-based accounts."""
+
+    def __init__(self, storage_engine: StorageEngine | None = None) -> None:
+        self._storage = storage_engine or StorageEngine()
+        self._paths = resolve_paths()
+
+    # ---- Account management ----
+
+    def signup(self, email: str, password: str) -> tuple[Account, str]:
+        """Create a new user account.
+
+        Args:
+            email: User's email address (unique identifier).
+            password: Clear-text password (hashed immediately).
+
+        Returns:
+            Tuple of (Account instance, verification_token).
+
+        Raises:
+            AccountAlreadyExistsError: If email already registered.
+            AccountError: If account creation fails.
+        """
+        # Check if account already exists
+        existing = self._find_account_by_email(email)
+        if existing is not None:
+            raise AccountAlreadyExistsError(
+                f"Account already exists with email: {email}"
+            )
+
+        # Create the account
+        account = create_account(email, password)
+
+        # Persist the account
+        storage_account = account.to_storage_dict()
+        self._storage.upsert_account(storage_account)
+
+        # Generate email verification token
+        verification_token = self._generate_verification_token(email)
+
+        _LOGGER.info("New account signed up: %s", email)
+
+        return account, verification_token
+
+    def _find_account_by_email(self, email: str) -> Account | None:
+        """Find an account by email address."""
+        try:
+            accounts = self._storage.list_accounts()
+            for acc_data in accounts:
+                acc = Account.model_validate_storage(acc_data)
+                if acc.email == email.lower().strip():
+                    return acc
+            return None
+        except Exception as exc:
+            _LOGGER.warning("Failed to lookup account by email: %s", exc)
+            return None
+
+    def _generate_verification_token(self, email: str) -> str:
+        """Generate a time-limited email verification token."""
+        token_data = {
+            "email": email,
+            "issued_at": datetime.now(UTC).isoformat(),
+            "expires_at": (
+                (datetime.now(UTC) + timedelta(hours=24)).isoformat()
+            ),
+        }
+        # In a full implementation, this would be a signed JWT
+        # For Phase 1, we use a base64-encoded JSON token
+        return base64.urlsafe_b64encode(
+            json.dumps(token_data).encode("utf-8")
+        ).decode("utf-8")
+
+    def verify_email(self, token: str) -> bool:
+        """Verify a user's email address using a verification token.
+
+        Args:
+            token: Verification token received via email.
+
+        Returns:
+            True if verification successful, False otherwise.
+        """
+        try:
+            decoded = base64.urlsafe_b64decode(token.encode("utf-8")).decode(
+                "utf-8"
+            )
+            data = json.loads(decoded)
+            issued_str = data.get("issued_at")
+            expires_str = data.get("expires_at")
+
+            if not issued_str or not expires_str:
+                _LOGGER.warning("Invalid verification token: missing claims")
+                return False
+
+            issued_at = datetime.fromisoformat(issued_str)
+            expires_at = datetime.fromisoformat(expires_str)
+
+            # Check expiration (24-hour validity)
+            if datetime.now(UTC) > expires_at:
+                _LOGGER.warning("Verification token expired")
+                return False
+
+            # Mark account as verified
+            email = data["email"]
+            account = self._find_account_by_email(email)
+            if account is None:
+                _LOGGER.warning("Cannot verify: account not found %s", email)
+                return False
+
+            # Update account verification status
+            account.is_verified = True
+            account.login_attempts = 0  # Reset on successful verification
+            account.locked_until = None
+
+            # Persist updated account
+            storage_account = account.to_storage_dict()
+            self._storage.upsert_account(storage_account)
+
+            _LOGGER.info("Email verified for account: %s", email)
+            return True
+
+        except Exception as exc:
+            _LOGGER.error("Email verification failed: %s", exc)
+            return False
+
+    # ---- Authentication ----
+
+    def login(self, email: str, password: str) -> tuple[Account | None, str | None]:
+        """Authenticate a user and return account + session token.
+
+        Args:
+            email: User's email address.
+            password: Clear-text password.
+
+        Returns:
+            Tuple of (Account, session_token) on success,
+            (None, error_message) on failure.
+        """
+        account = self._find_account_by_email(email)
+        if account is None:
+            return None, "Invalid email or password"
+
+        # Check if account is locked
+        if self.is_account_locked(account.login_attempts, account.locked_until):
+            return None, "Account locked due to too many failed login attempts. Try again later."
+
+        # Verify password
+        if not verify_password(password, account.password_hash):
+            # Increment login attempts
+            account.login_attempts += 1
+
+            # Check if we need to lock the account
+            if account.login_attempts >= _MAX_LOGIN_ATTEMPTS:
+                account.locked_until = self.compute_lockout_until()
+
+            # Persist updated attempt count
+            storage_account = account.to_storage_dict()
+            self._storage.upsert_account(storage_account)
+
+            return None, "Invalid email or password"
+
+        # Login successful - reset attempts
+        account.login_attempts = 0
+        account.locked_until = None
+        account.last_login = datetime.now(UTC).isoformat()
+
+        # Persist updated account
+        storage_account = account.to_storage_dict()
+        self._storage.upsert_account(storage_account)
+
+        # Generate session token
+        session_token = self._generate_session_token(account)
+
+        _LOGGER.info("User logged in: %s", account.email)
+
+        return account, session_token
+
+    @staticmethod
+    def is_account_locked(login_attempts: int, locked_until) -> bool:
+        """Check if an account is currently locked out."""
+        if login_attempts < _MAX_LOGIN_ATTEMPTS:
+            return False
+        if locked_until is None:
+            return False
+        return datetime.now(UTC) < locked_until
+
+    @staticmethod
+    def compute_lockout_until() -> datetime | None:
+        """Compute the lockout expiration time after max attempts reached."""
+        return datetime.now(UTC) + timedelta(seconds=_LOCKOUT_SECONDS)
+
+    def _generate_session_token(self, account: Account) -> str:
+        """Generate a time-limited session token for the account."""
+        token_data = {
+            "account_id": account.id,
+            "email": account.email,
+            "issued_at": datetime.now(UTC).isoformat(),
+            "expires_at": (
+                (datetime.now(UTC) + timedelta(hours=12)).isoformat()
+            ),
+            "verified": account.is_verified,
+        }
+        return base64.urlsafe_b64encode(
+            json.dumps(token_data).encode("utf-8")
+        ).decode("utf-8")
+
+    def validate_session(self, token: str) -> Account | None:
+        """Validate a session token and return the associated account.
+
+        Args:
+            token: Session token (base64-encoded JSON).
+
+        Returns:
+            Account if token is valid, None otherwise.
+        """
+        try:
+            decoded = base64.urlsafe_b64decode(token.encode("utf-8")).decode(
+                "utf-8"
+            )
+            data = json.loads(decoded)
+
+            # Check expiration
+            issued_str = data.get("issued_at")
+            expires_str = data.get("expires_at")
+            if not issued_str or not expires_str:
+                return None
+
+            issued_at = datetime.fromisoformat(issued_str)
+            expires_at = datetime.fromisoformat(expires_str)
+
+            if datetime.now(UTC) > expires_at:
+                _LOGGER.warning("Session token expired")
+                return None
+
+            account_id = data.get("account_id")
+            if not account_id:
+                return None
+
+            # Look up the account
+            account = self._find_account_by_id(account_id)
+            if account is None:
+                return None
+
+            # Check if account is still verified
+            if not account.is_verified:
+                return None
+
+            return account
+
+        except Exception as exc:
+            _LOGGER.warning("Session validation failed: %s", exc)
+            return None
+
+    def _find_account_by_id(self, account_id: str) -> Account | None:
+        """Find an account by its internal ID."""
+        try:
+            accounts = self._storage.list_accounts()
+            for acc_data in accounts:
+                acc = Account.model_validate_storage(acc_data)
+                if acc.id == account_id:
+                    return acc
+            return None
+        except Exception as exc:
+            _LOGGER.warning("Failed to lookup account by ID: %s", exc)
+            return None
+
+    # ---- Password reset ----
+
+    def request_password_reset(self, email: str) -> str | None:
+        """Request a password reset link.
+
+        Args:
+            email: User's email address.
+
+        Returns:
+            Reset token if account exists, None otherwise.
+        """
+        account = self._find_account_by_email(email)
+        if account is None:
+            # Don't reveal whether account exists (fail-closed)
+            return None
+
+        # Generate reset token
+        reset_token = self._generate_password_reset_token(account)
+
+        _LOGGER.info("Password reset requested for: %s", email)
+
+        return reset_token
+
+    def _generate_password_reset_token(self, account: Account) -> str:
+        """Generate a time-limited password reset token."""
+        token_data = {
+            "account_id": account.id,
+            "email": account.email,
+            "issued_at": datetime.now(UTC).isoformat(),
+            "expires_at": (
+                (datetime.now(UTC) + timedelta(hours=24)).isoformat()
+            ),
+        }
+        return base64.urlsafe_b64encode(
+            json.dumps(token_data).encode("utf-8")
+        ).decode("utf-8")
+
+    def reset_password(self, token: str, new_password: str) -> bool:
+        """Reset password using a reset token.
+
+        Args:
+            token: Password reset token.
+            new_password: New clear-text password.
+
+        Returns:
+            True if reset successful, False otherwise.
+        """
+        try:
+            decoded = base64.urlsafe_b64decode(token.encode("utf-8")).decode(
+                "utf-8"
+            )
+            data = json.loads(decoded)
+
+            # Check expiration
+            issued_str = data.get("issued_at")
+            expires_str = data.get("expires_at")
+            if not issued_str or not expires_str:
+                return False
+
+            issued_at = datetime.fromisoformat(issued_str)
+            expires_at = datetime.fromisoformat(expires_str)
+
+            if datetime.now(UTC) > expires_at:
+                _LOGGER.warning("Password reset token expired")
+                return False
+
+            account_id = data.get("account_id")
+            if not account_id:
+                return False
+
+            # Find and update the account
+            account = self._find_account_by_id(account_id)
+            if account is None:
+                return False
+
+            # Create new account with new password
+            new_account = create_account(account.email, new_password)
+
+            # Copy over verified status and other metadata
+            new_account.is_verified = account.is_verified
+            new_account.login_attempts = account.login_attempts
+            new_account.locked_until = account.locked_until
+            new_account.created_at = datetime.now(UTC).isoformat()
+
+            # Persist the new account
+            storage_account = new_account.to_storage_dict()
+            self._storage.upsert_account(storage_account)
+
+            _LOGGER.info("Password reset completed for account: %s", account_id)
+            return True
+
+        except Exception as exc:
+            _LOGGER.error("Password reset failed: %s", exc)
+            return False
+
+    # ---- Billing & Subscription ---
+
+    def update_plan(self, email: str, new_plan: str) -> Account:
+        """Update a user's subscription plan.
+
+        Args:
+            email: User's email address.
+            new_plan: New plan name (free, pro, enterprise).
+
+        Returns:
+            Updated Account instance.
+
+        Raises:
+            AccountNotFoundError: If the account doesn't exist.
+            ValueError: If the plan name is invalid.
+        """
+        if new_plan not in [_FREE_PLAN, _PRO_PLAN, _ENTERPRISE_PLAN]:
+            raise ValueError(f"Invalid plan: {new_plan}. Must be one of: {_FREE_PLAN}, {_PRO_PLAN}, {_ENTERPRISE_PLAN}")
+
+        account = self._find_account_by_email(email)
+        if account is None:
+            raise NotFoundError(f"Account not found: {email}")
+
+        # Update the plan and status
+        account.plan = new_plan
+        account.status = "active"
+        # Clear trial ends if moving to a paid plan
+        if new_plan != _FREE_PLAN:
+            account.trial_ends_at = None
+
+        # Persist the updated account
+        storage_account = account.to_storage_dict()
+        self._storage.upsert_account(storage_account)
+
+        _LOGGER.info("Plan updated for %s: %s -> %s", email, account.plan, new_plan)
+        return account
+
+    def get_plan(self, email: str) -> dict[str, Any]:
+        """Get a user's current subscription plan and status.
+
+        Args:
+            email: User's email address.
+
+        Returns:
+            Dictionary with plan details, or None if account not found.
+        """
+        account = self._find_account_by_email(email)
+        if account is None:
+            return None
+
+        return {
+            "email": account.email,
+            "plan": account.plan or _FREE_PLAN,
+            "status": account.status or "active",
+            "trial_ends_at": account.trial_ends_at,
+            "can_use_feature": lambda feature: can_use_feature(account.plan, feature),
+        }
+
+    def check_feature_access(self, email: str, feature: str) -> bool:
+        """Check if a user can access a feature based on their plan.
+
+        Phase 4: Feature-gated access based on subscription plan.
+
+        Args:
+            email: User's email address.
+            feature: The feature name to check.
+
+        Returns:
+            True if the user's plan has access to the feature.
+        """
+        account = self._find_account_by_email(email)
+        if account is None:
+            return False
+
+        return can_use_feature(account.plan, feature)
+
+    def start_trial(self, email: str) -> Account:
+        """Start a trial period for a user account.
+
+        Phase 4: Trial period management.
+
+        Args:
+            email: User's email address.
+
+        Returns:
+            Updated Account instance with trial started.
+
+        Raises:
+            AccountNotFoundError: If the account doesn't exist.
+        """
+        account = self._find_account_by_email(email)
+        if account is None:
+            raise NotFoundError(f"Account not found: {email}")
+
+        from datetime import UTC, datetime
+
+        # Set trial to end in 14 days
+        trial_ends = (datetime.now(UTC) + timedelta(days=14)).isoformat()
+        account.trial_ends_at = trial_ends
+        account.status = "trial"
+
+        # Persist the updated account
+        storage_account = account.to_storage_dict()
+        self._storage.upsert_account(storage_account)
+
+        _LOGGER.info("Trial started for %s, ends at %s", email, trial_ends)
+        return account

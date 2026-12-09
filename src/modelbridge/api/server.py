@@ -431,7 +431,7 @@ class LocalAPIServer:
             local_max_requests=300,
         )
         # Authentication service (Phase 1: password-based accounts)
-        self._auth_service: AuthService = AuthService(storage_engine=self.services)
+        self._auth_service: AuthService = AuthService()
         # Async executor for OIDC operations
         self._async_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="oidc-async")
         # OIDC client (OpenID Connect)
@@ -918,8 +918,8 @@ class LocalAPIServer:
         }
 
     def agent_register(self, agent_id: str, name: str, provider: str,
-                       connection_type: str, permitted_businesses: list,
-                       permitted_projects: list) -> dict[str, Any]:
+                       connection_type: str, permitted_businesses: list[str],
+                       permitted_projects: list[str]) -> dict[str, Any]:
         """Register an external agent with business/project permissions.
 
         GET /api/agent/{agent_id}/register
@@ -946,8 +946,8 @@ class LocalAPIServer:
         }
 
     def agent_update_permissions(self, agent_id: str,
-                                 permitted_businesses: list,
-                                 permitted_projects: list) -> dict[str, Any]:
+                                 permitted_businesses: list[str],
+                                 permitted_projects: list[str]) -> dict[str, Any]:
         """Update an agent's permitted businesses and projects.
 
         PUT /api/agent/{agent_id}/permissions
@@ -1010,7 +1010,7 @@ class LocalAPIServer:
         """
         # In a full implementation, this would query the audit store
         # For now, return the current active context provenance
-        result = {
+        result: dict[str, Any] = {
             "active_business_id": current_business_id,
             "active_project_id": current_project_id,
             "agent_permissions": {},
@@ -2243,100 +2243,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
         # --- WebAuthn/FIDO2 Authentication Endpoints (public) ---
-        # --- Phase 1: Local Authentication Endpoints (public) ---        elif path == "/auth/refresh-session":            try:                payload = json.loads(self._cached_body or b"")                token = payload.get("token", "")                if not token:                    self._send_json(                        HTTPStatus.BAD_REQUEST,                        {"error": "token required"},                    )                    return                account = api._auth_service.validate_session(token)                if account is None:                    self._send_json(                        HTTPStatus.UNAUTHORIZED,                        {"error": "Invalid or expired session"},                    )                    return                # Generate a refreshed session token                session_token = api._auth_service._generate_session_token(account)                self._send_json(                    HTTPStatus.OK,                    {                        "account_id": account.id,                        "email": account.email,                        "verified": account.is_verified,                        "session_token": session_token,                    },                )            except (json.JSONDecodeError, ValueError) as exc:                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})            return        elif path == "/auth/request-password-reset":            try:                payload = json.loads(self._cached_body or b"")                email = payload.get("email", "")                if not email:                    self._send_json(                        HTTPStatus.BAD_REQUEST,                        {"error": "email required"},                    )                    return                reset_token = api._auth_service.request_password_reset(email)                if reset_token is None:                    # Fail-closed: don't reveal if account exists                    self._send_json(                        HTTPStatus.OK,                        {"result": "reset_initiated"},                    )                    return                self._send_json(                    HTTPStatus.OK,                    {"reset_token": reset_token, "result": "reset_initiated"},                )            except (json.JSONDecodeError, ValueError) as exc:                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})            return        elif path == "/auth/reset-password":            try:                payload = json.loads(self._cached_body or b"")                token = payload.get("token", "")                new_password = payload.get("new_password", "")                if not token or not new_password:                    self._send_json(                        HTTPStatus.BAD_REQUEST,                        {"error": "token and new_password required"},                    )                    return                success = api._auth_service.reset_password(token, new_password)                if not success:                    self._send_json(                        HTTPStatus.BAD_REQUEST,                        {"error": "Invalid or expired reset token"},                    )                    return                self._send_json(HTTPStatus.OK, {"result": "password_reset"})            except (json.JSONDecodeError, ValueError) as exc:                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})            return        if path == "/auth/webauthn/register/begin":
-            query = dict(
-                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
-            )
-            from urllib.parse import unquote
-
-            username = unquote(query.get("username", ""))
-            display_name = unquote(query.get("display_name", "")) or None
-            if not username:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
-            else:
-                try:
-                    result = api.webauthn_register_begin(username, display_name)
-                    self._send_json(HTTPStatus.OK, result)
-                except ValueError as exc:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            # --- Business Context Switching Endpoints (GET) ---
-            if path == "/api/business/current":
-                result = api.business_current()
-                api._record_request("/api/business/current", True)
-                self._send_json(HTTPStatus.OK, result)
-                return
-            if path == "/api/context/provenance":
-                result = api.context_provenance()
-                api._record_request("/api/context/provenance", True)
-                self._send_json(HTTPStatus.OK, result)
-                return
-            return
-        if path == "/auth/webauthn/authenticate/begin":
-            query = dict(
-                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
-            )
-            from urllib.parse import unquote
-
-            username = unquote(query.get("username", ""))
-            if not username:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
-            else:
-                try:
-                    result = api.webauthn_authenticate_begin(username)
-                    self._send_json(HTTPStatus.OK, result)
-                except ValueError as exc:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            # --- Business Context Switching Endpoints (GET) ---
-            if path == "/api/business/current":
-                result = api.business_current()
-                api._record_request("/api/business/current", True)
-                self._send_json(HTTPStatus.OK, result)
-                return
-            if path == "/api/context/provenance":
-                result = api.context_provenance()
-                api._record_request("/api/context/provenance", True)
-                self._send_json(HTTPStatus.OK, result)
-                return
-            return
-        if path == "/auth/webauthn/credentials":
-            query = dict(
-                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
-            )
-            from urllib.parse import unquote
-
-            username = unquote(query.get("username", ""))
-            if not username:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
-            else:
-                try:
-                    credentials = api.webauthn_credentials(username)
-                    self._send_json(HTTPStatus.OK, {"credentials": credentials})
-                except ValueError as exc:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            # --- Business Context Switching Endpoints (GET) ---
-            if path == "/api/business/current":
-                result = api.business_current()
-                api._record_request("/api/business/current", True)
-                self._send_json(HTTPStatus.OK, result)
-                return
-            if path == "/api/context/provenance":
-                result = api.context_provenance()
-                api._record_request("/api/context/provenance", True)
-                self._send_json(HTTPStatus.OK, result)
-                return
-            return
-        if path == "/":
-            self._send_json(
-                HTTPStatus.OK,
-                {
-                    "name": "ModelBridge local API",
-                    "status": "/api/status",
-                    "models": "/v1/models",
-                    "chat_completions": "/v1/chat/completions",
-                },
-            )
-            return
-
+        # --- Phase 1: Local Authentication Endpoints (public) ---        elif path == "/auth/refresh-session":            try:                payload = json.loads(self._cached_body or b"")                token = payload.get("token", "")                if not token:                    self._send_json(                        HTTPStatus.BAD_REQUEST,                        {"error": "token required"},                    )                    return                account = api._auth_service.validate_session(token)                if account is None:                    self._send_json(                        HTTPStatus.UNAUTHORIZED,                        {"error": "Invalid or expired session"},                    )                    return                # Generate a refreshed session token                session_token = api._auth_service._generate_session_token(account)                self._send_json(                    HTTPStatus.OK,                    {                        "account_id": account.id,                        "email": account.email,                        "verified": account.is_verified,                        "session_token": session_token,                    },                )            except (json.JSONDecodeError, ValueError) as exc:                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})            return        elif path == "/auth/request-password-reset":            try:                payload = json.loads(self._cached_body or b"")                email = payload.get("email", "")                if not email:                    self._send_json(                        HTTPStatus.BAD_REQUEST,                        {"error": "email required"},                    )                    return                reset_token = api._auth_service.request_password_reset(email)                if reset_token is None:                    # Fail-closed: don't reveal if account exists                    self._send_json(                        HTTPStatus.OK,                        {"result": "reset_initiated"},                    )                    return                self._send_json(                    HTTPStatus.OK,                    {"reset_token": reset_token, "result": "reset_initiated"},                )            except (json.JSONDecodeError, ValueError) as exc:                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})            return        elif path == "/auth/reset-password":            try:                payload = json.loads(self._cached_body or b"")                token = payload.get("token", "")                new_password = payload.get("new_password", "")                if not token or not new_password:                    self._send_json(                        HTTPStatus.BAD_REQUEST,                        {"error": "token and new_password required"},                    )                    return                success = api._auth_service.reset_password(token, new_password)                if not success:                    self._send_json(                        HTTPStatus.BAD_REQUEST,                        {"error": "Invalid or expired reset token"},                    )                    return                self._send_json(HTTPStatus.OK, {"result": "password_reset"})            except (json.JSONDecodeError, ValueError) as exc:                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})            return
         # --- Protected endpoints (authentication required) ---
         auth_headers = self._get_auth_headers()
         principal, error = api.authenticate(auth_headers)
@@ -2545,24 +2452,24 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                         {"error": "email and password required"},
                     )
                     return
-                account, session_token = api._auth_service.login(email, password)
-                if account is None:
+                login_account, session_token = api._auth_service.login(email, password)
+                if login_account is None:
                     self._send_json(
                         HTTPStatus.UNAUTHORIZED,
                         {"error": session_token or "Invalid credentials"},
                     )
                     return
                 # Mark account as verified if not already
-                if not account.is_verified:
-                    account.is_verified = True
-                    storage_account = account.to_storage_dict()
+                if not login_account.is_verified:
+                    login_account.is_verified = True
+                    storage_account = login_account.to_storage_dict()
                     api._auth_service._storage.upsert_account(storage_account)
                 self._send_json(
                     HTTPStatus.OK,
                     {
-                        "account_id": account.id,
-                        "email": account.email,
-                        "verified": account.is_verified,
+                        "account_id": login_account.id,
+                        "email": login_account.email,
+                        "verified": login_account.is_verified,
                         "session_token": session_token,
                     },
                 )
@@ -2579,8 +2486,8 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                         {"error": "token required"},
                     )
                     return
-                account = api._auth_service.validate_session(token)
-                if account is None:
+                session_account = api._auth_service.validate_session(token)
+                if session_account is None:
                     self._send_json(
                         HTTPStatus.UNAUTHORIZED,
                         {"error": "Invalid or expired session"},
@@ -2589,9 +2496,9 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(
                     HTTPStatus.OK,
                     {
-                        "account_id": account.id,
-                        "email": account.email,
-                        "verified": account.is_verified,
+                        "account_id": session_account.id,
+                        "email": session_account.email,
+                        "verified": session_account.is_verified,
                     },
                 )
             except (json.JSONDecodeError, ValueError) as exc:
@@ -2896,19 +2803,6 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             return
 
         # --- Business Context Switching Endpoints (POST) ---
-        if path.startswith("/api/business/"):
-            parts = path.split("/")
-            if len(parts) >= 4 and parts[3]:
-                business_id = parts[3]
-                if path == f"/api/business/{business_id}/projects":
-                    try:
-                        payload = json.loads(self._cached_body or b"")
-                    except (json.JSONDecodeError, ValueError):
-                        payload = {}
-                    result = api.list_business_projects(business_id)
-                    api._record_request(f"/api/business/{business_id}/projects", True)
-                    self._send_json(HTTPStatus.OK, result)
-                    return
 
         if path.startswith("/api/agent/"):
             parts = path.split("/")
@@ -2966,10 +2860,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             "/api/context/transfers": lambda p: api.create_context_transfer(p),
             "/api/business/current": lambda p: api.business_current(),
             "/api/context/provenance": lambda p: api.context_provenance(),
-            "/api/business/{business_id}/projects": lambda p: api.list_business_projects(p, principal=self._principal),
             "/api/agent/register": lambda p: api.register_agent(p, principal=self._principal),
-            "/api/agent/{agent_id}/permissions": lambda p: api.update_agent_permissions(p, principal=self._principal),
-            "/api/agent/{agent_id}/revoke": lambda p: api.revoke_agent_access(p, principal=self._principal),
 
             "/api/workflows": lambda p: api.create_workflow(p),
             "/api/integrations": lambda p: api.register_integration(p),
