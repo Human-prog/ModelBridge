@@ -52,7 +52,7 @@ jobs:
       - name: Install cosign
         uses: sigstore/cosign-installer@main
         with:
-          cosign-release: "latest"
+          cosign-release: "v3.1.5"
 
       - name: Sign artifacts with Sigstore (keyless)
         env:
