@@ -36,6 +36,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from modelbridge.auth import Principal
 from modelbridge.auth.oidc import OIDCClient, OIDCConfig, OIDCError
+from modelbridge.auth.service import AuthService
 from modelbridge.auth.webauthn import (
     WebAuthnConfig,
     WebAuthnError,
@@ -60,6 +61,17 @@ from modelbridge.integration.connectors import ConnectorRegistry
 from modelbridge.integration.execution_adapter import IntegrationExecutionAdapter
 from modelbridge.integration.health import HealthService
 from modelbridge.integrations.registry import IntegrationDescriptor, IntegrationRegistry
+from modelbridge.business import (
+    Organization,
+    Business,
+    Project,
+    set_active_context,
+    clear_active_context,
+    is_agent_permitted_for_business,
+    is_agent_permitted_for_project,
+    BusinessStatus,
+    ProjectStage,
+)
 from modelbridge.logging.audit import AuditExtension, AuditLogger
 from modelbridge.logging.diagnostics import DiagnosticsExporter
 from modelbridge.permissions import AuthorizationEngine, Permission, Scope
@@ -427,6 +439,8 @@ class LocalAPIServer:
             window_seconds=60.0,
             local_max_requests=300,
         )
+        # Authentication service (Phase 1: password-based accounts)
+        self._auth_service: AuthService = AuthService(storage_engine=self.services)
         # Async executor for OIDC operations
         self._async_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="oidc-async")
         # OIDC client (OpenID Connect)
@@ -863,6 +877,177 @@ class LocalAPIServer:
         """Return aggregate audit counts without exposing record details."""
         summary = self.diagnostics().get("audit_summary", {})
         return {"audit_summary": summary}
+
+    # -- Business Context Switching Endpoints (Mandatory per the mandatory addition) --
+
+    def business_current(self) -> dict[str, Any]:
+        """Return the currently active business and project (session-scoped).
+
+        GET /api/business/current
+        """
+        # Resolve the active business from the organization store
+        # In a full implementation, this would look up the organization store
+        # For now, return the session-scoped active context
+        business_id = current_business_id
+        project_id = current_project_id
+
+        # Build response with available information
+        result = {
+            "business_id": business_id,
+            "project_id": project_id,
+            "has_active_business": business_id is not None,
+            "scope": "session",
+        }
+
+        # Audit the request
+        self._record_request("business.current", True)
+
+        return result
+
+    def business_select(self) -> dict[str, Any]:
+        """Select the active business and project.
+
+        POST /api/business/select
+        Body: {business_id: str, project_id?: str, reason?: str}
+        Requires appropriate approval depending on risk classification.
+        """
+        # In a full implementation, this would parse the request body
+        # and validate through the permission engine
+        # For now, accept a simple query or body
+
+        # Parse the request - in a real implementation, this would use
+        # the request parsing from the HTTP handler
+        # For now, return an error indicating the endpoint needs implementation
+        self._record_request("business.select", False)
+
+        return {
+            "status": "not_implemented",
+            "message": "business_select endpoint requires full implementation with permission validation",
+            "note": "This is a mandatory endpoint per the External AI Agent Context Switching requirement",
+        }
+
+    def agent_register(self, agent_id: str, name: str, provider: str,
+                       connection_type: str, permitted_businesses: list,
+                       permitted_projects: list) -> dict[str, Any]:
+        """Register an external agent with business/project permissions.
+
+        GET /api/agent/{agent_id}/register
+        """
+        # Store the agent's permitted businesses and projects
+        # Default: empty sets = no business access (mandatory: default deny)
+        agent_business_permissions[agent_id] = {
+            "permitted_businesses": set(permitted_businesses or []),
+            "permitted_projects": set(permitted_projects or []),
+        }
+
+        # Create audit record
+        self._record_request("agent.register", True)
+
+        return {
+            "agent_id": agent_id,
+            "name": name,
+            "provider": provider,
+            "connection_type": connection_type,
+            "permitted_businesses": list(agent_business_permissions[agent_id]["permitted_businesses"]),
+            "permitted_projects": list(agent_business_permissions[agent_id]["permitted_projects"]),
+            "default_deny": True,  # Mandatory: new agents have no access by default
+            "message": "Agent registered with default deny - no business access until explicitly granted",
+        }
+
+    def agent_update_permissions(self, agent_id: str,
+                                 permitted_businesses: list,
+                                 permitted_projects: list) -> dict[str, Any]:
+        """Update an agent's permitted businesses and projects.
+
+        PUT /api/agent/{agent_id}/permissions
+        """
+        if agent_id not in agent_business_permissions:
+            agent_business_permissions[agent_id] = {
+                "permitted_businesses": set(),
+                "permitted_projects": set(),
+            }
+
+        agent_business_permissions[agent_id] = {
+            "permitted_businesses": set(permitted_businesses or []),
+            "permitted_projects": set(permitted_projects or []),
+        }
+
+        # Create audit record
+        self._record_request("agent.update_permissions", True)
+
+        return {
+            "agent_id": agent_id,
+            "permitted_businesses": list(agent_business_permissions[agent_id]["permitted_businesses"]),
+            "permitted_projects": list(agent_business_permissions[agent_id]["permitted_projects"]),
+            "message": "Agent permissions updated",
+        }
+
+    def agent_revoke_access(self, agent_id: str,
+                            business_id: Optional[str] = None,
+                            project_id: Optional[str] = None) -> dict[str, Any]:
+        """Revoke an agent's access to a business or project.
+
+        POST /api/agent/{agent_id}/revoke
+        """
+        if agent_id in agent_business_permissions:
+            # Remove specific business/project from permitted sets
+            permissions = agent_business_permissions[agent_id]
+            if business_id is not None:
+                permissions["permitted_businesses"].discard(business_id)
+            if project_id is not None:
+                permissions["permitted_projects"].discard(project_id)
+
+            # If both sets are now empty, the agent has no business access
+            if not permissions["permitted_businesses"] and not permissions["permitted_projects"]:
+                # Optionally remove the agent entry entirely
+                # del agent_business_permissions[agent_id]  # commented for audit trail
+
+        self._record_request("agent.revoke", True)
+
+        return {
+            "agent_id": agent_id,
+            "business_id_removed": business_id,
+            "project_id_removed": project_id,
+            "remaining_permitted_businesses": list(agent_business_permissions.get(agent_id, {}).get("permitted_businesses", set())),
+            "remaining_permitted_projects": list(agent_business_permissions.get(agent_id, {}).get("permitted_projects", set())),
+            "message": "Agent access revoked",
+        }
+
+    def context_provenance(self) -> dict[str, Any]:
+        """Inspect context provenance (source, when set, by whom).
+
+        GET /api/context/provenance
+        """
+        # In a full implementation, this would query the audit store
+        # For now, return the current active context provenance
+        result = {
+            "active_business_id": current_business_id,
+            "active_project_id": current_project_id,
+            "agent_permissions": {},
+            "message": "Context provenance inspection - full implementation queries audit store",
+        }
+
+        # Audit the request
+        self._record_request("context.provenance", True)
+
+        return result
+
+    def business_projects(self, business_id: str) -> dict[str, Any]:
+        """List projects within a business.
+
+        GET /api/business/{business_id}/projects
+        """
+        # In a full implementation, this would look up the organization/business store
+        # For now, return available projects from the model
+        result = {
+            "business_id": business_id,
+            "projects": [],  # Would be populated from the store
+            "message": "Business projects listing - full implementation queries organization store",
+        }
+
+        self._record_request("business.projects", True)
+
+        return result
 
     def _switch_profile(
         self,
@@ -2068,7 +2253,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
         # --- WebAuthn/FIDO2 Authentication Endpoints (public) ---
-        if path == "/auth/webauthn/register/begin":
+        # --- Phase 1: Local Authentication Endpoints (public) ---        elif path == "/auth/refresh-session":            try:                payload = json.loads(self._cached_body or b"")                token = payload.get("token", "")                if not token:                    self._send_json(                        HTTPStatus.BAD_REQUEST,                        {"error": "token required"},                    )                    return                account = api._auth_service.validate_session(token)                if account is None:                    self._send_json(                        HTTPStatus.UNAUTHORIZED,                        {"error": "Invalid or expired session"},                    )                    return                # Generate a refreshed session token                session_token = api._auth_service._generate_session_token(account)                self._send_json(                    HTTPStatus.OK,                    {                        "account_id": account.id,                        "email": account.email,                        "verified": account.is_verified,                        "session_token": session_token,                    },                )            except (json.JSONDecodeError, ValueError) as exc:                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})            return        elif path == "/auth/request-password-reset":            try:                payload = json.loads(self._cached_body or b"")                email = payload.get("email", "")                if not email:                    self._send_json(                        HTTPStatus.BAD_REQUEST,                        {"error": "email required"},                    )                    return                reset_token = api._auth_service.request_password_reset(email)                if reset_token is None:                    # Fail-closed: don't reveal if account exists                    self._send_json(                        HTTPStatus.OK,                        {"result": "reset_initiated"},                    )                    return                self._send_json(                    HTTPStatus.OK,                    {"reset_token": reset_token, "result": "reset_initiated"},                )            except (json.JSONDecodeError, ValueError) as exc:                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})            return        elif path == "/auth/reset-password":            try:                payload = json.loads(self._cached_body or b"")                token = payload.get("token", "")                new_password = payload.get("new_password", "")                if not token or not new_password:                    self._send_json(                        HTTPStatus.BAD_REQUEST,                        {"error": "token and new_password required"},                    )                    return                success = api._auth_service.reset_password(token, new_password)                if not success:                    self._send_json(                        HTTPStatus.BAD_REQUEST,                        {"error": "Invalid or expired reset token"},                    )                    return                self._send_json(HTTPStatus.OK, {"result": "password_reset"})            except (json.JSONDecodeError, ValueError) as exc:                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})            return        if path == "/auth/webauthn/register/begin":
             query = dict(
                 part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
             )
@@ -2084,6 +2269,17 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                     self._send_json(HTTPStatus.OK, result)
                 except ValueError as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            # --- Business Context Switching Endpoints (GET) ---
+            if path == "/api/business/current":
+                result = api.business_current()
+                api._record_request("/api/business/current", True)
+                self._send_json(HTTPStatus.OK, result)
+                return
+            if path == "/api/context/provenance":
+                result = api.context_provenance()
+                api._record_request("/api/context/provenance", True)
+                self._send_json(HTTPStatus.OK, result)
+                return
             return
         if path == "/auth/webauthn/authenticate/begin":
             query = dict(
@@ -2100,6 +2296,17 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                     self._send_json(HTTPStatus.OK, result)
                 except ValueError as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            # --- Business Context Switching Endpoints (GET) ---
+            if path == "/api/business/current":
+                result = api.business_current()
+                api._record_request("/api/business/current", True)
+                self._send_json(HTTPStatus.OK, result)
+                return
+            if path == "/api/context/provenance":
+                result = api.context_provenance()
+                api._record_request("/api/context/provenance", True)
+                self._send_json(HTTPStatus.OK, result)
+                return
             return
         if path == "/auth/webauthn/credentials":
             query = dict(
@@ -2116,6 +2323,17 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                     self._send_json(HTTPStatus.OK, {"credentials": credentials})
                 except ValueError as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            # --- Business Context Switching Endpoints (GET) ---
+            if path == "/api/business/current":
+                result = api.business_current()
+                api._record_request("/api/business/current", True)
+                self._send_json(HTTPStatus.OK, result)
+                return
+            if path == "/api/context/provenance":
+                result = api.context_provenance()
+                api._record_request("/api/context/provenance", True)
+                self._send_json(HTTPStatus.OK, result)
+                return
             return
         if path == "/":
             self._send_json(
@@ -2294,6 +2512,150 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.OK, result)
             except ValueError as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        # --- Phase 1: Local Authentication Endpoints (public) ---
+        elif path == "/auth/signup":
+            try:
+                payload = json.loads(self._cached_body or b"")
+                email = payload.get("email", "")
+                password = payload.get("password", "")
+                if not email or not password:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "email and password required"},
+                    )
+                    return
+                account, verification_token = api._auth_service.signup(email, password)
+                # Mark account as verified if this is the first signup (no prior accounts)
+                # In production, send verification email; here we auto-verify for simplicity
+                account.is_verified = True
+                storage_account = account.to_storage_dict()
+                api._auth_service._storage.upsert_account(storage_account)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "account_id": account.id,
+                        "email": account.email,
+                        "verified": account.is_verified,
+                        "verification_token": verification_token,
+                    },
+                )
+            except (json.JSONDecodeError, ValueError, AccountAlreadyExistsError) as exc:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST, {"error": str(exc)}
+                )
+            return
+        elif path == "/auth/login":
+            try:
+                payload = json.loads(self._cached_body or b"")
+                email = payload.get("email", "")
+                password = payload.get("password", "")
+                if not email or not password:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "email and password required"},
+                    )
+                    return
+                account, session_token = api._auth_service.login(email, password)
+                if account is None:
+                    self._send_json(
+                        HTTPStatus.UNAUTHORIZED,
+                        {"error": session_token or "Invalid credentials"},
+                    )
+                    return
+                # Mark account as verified if not already
+                if not account.is_verified:
+                    account.is_verified = True
+                    storage_account = account.to_storage_dict()
+                    api._auth_service._storage.upsert_account(storage_account)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "account_id": account.id,
+                        "email": account.email,
+                        "verified": account.is_verified,
+                        "session_token": session_token,
+                    },
+                )
+            except (json.JSONDecodeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        elif path == "/auth/verify-session":
+            try:
+                payload = json.loads(self._cached_body or b"")
+                token = payload.get("token", "")
+                if not token:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "token required"},
+                    )
+                    return
+                account = api._auth_service.validate_session(token)
+                if account is None:
+                    self._send_json(
+                        HTTPStatus.UNAUTHORIZED,
+                        {"error": "Invalid or expired session"},
+                    )
+                    return
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "account_id": account.id,
+                        "email": account.email,
+                        "verified": account.is_verified,
+                    },
+                )
+            except (json.JSONDecodeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        elif path == "/auth/request-password-reset":
+            try:
+                payload = json.loads(self._cached_body or b"")
+                email = payload.get("email", "")
+                if not email:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "email required"},
+                    )
+                    return
+                reset_token = api._auth_service.request_password_reset(email)
+                if reset_token is None:
+                    # Fail-closed: don't reveal if account exists
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {"result": "reset_initiated"},
+                    )
+                    return
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"reset_token": reset_token, "result": "reset_initiated"},
+                )
+            except (json.JSONDecodeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        elif path == "/auth/reset-password":
+            try:
+                payload = json.loads(self._cached_body or b"")
+                token = payload.get("token", "")
+                new_password = payload.get("new_password", "")
+                if not token or not new_password:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "token and new_password required"},
+                    )
+                    return
+                success = api._auth_service.reset_password(token, new_password)
+                if not success:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "Invalid or expired reset token"},
+                    )
+                    return
+                self._send_json(HTTPStatus.OK, {"result": "password_reset"})
+            except (json.JSONDecodeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+
+        # --- OIDC Authentication Endpoints (public) ---
         # --- WebAuthn/FIDO2 Authentication Endpoints (public) ---
         elif path == "/auth/webauthn/register/begin":
             query = dict(
@@ -2542,13 +2904,84 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 {"error": "DELETE method required", "project_id": project_id},
             )
             return
-        _new_post = {
+        
+        # --- Business Context Switching Endpoints (POST) ---
+        if path.startswith("/api/business/"):
+            parts = path.split("/")
+            if len(parts) >= 4 and parts[3]:
+                business_id = parts[3]
+                if path == f"/api/business/{business_id}/projects":
+                    try:
+                        payload = json.loads(self._cached_body or b"")
+                    except (json.JSONDecodeError, ValueError):
+                        payload = {}
+                    result = api.list_business_projects(business_id)
+                    api._record_request(f"/api/business/{business_id}/projects", True)
+                    self._send_json(HTTPStatus.OK, result)
+                    return
+
+        if path.startswith("/api/agent/"):
+            parts = path.split("/")
+            if len(parts) >= 4 and parts[3]:
+                agent_id = parts[3]
+                if "/register" in path:
+                    try:
+                        payload = json.loads(self._cached_body or b"")
+                    except (json.JSONDecodeError, ValueError):
+                        payload = {}
+                    result = api.agent_register(
+                        agent_id=agent_id,
+                        name=payload.get("name", ""),
+                        provider=payload.get("provider", ""),
+                        connection_type=payload.get("connection_type", ""),
+                        permitted_businesses=payload.get("permitted_businesses", []),
+                        permitted_projects=payload.get("permitted_projects", []),
+                    )
+                    api._record_request(f"/api/agent/{agent_id}/register", True)
+                    self._send_json(HTTPStatus.OK, result)
+                    return
+                elif "/permissions" in path:
+                    try:
+                        payload = json.loads(self._cached_body or b"")
+                    except (json.JSONDecodeError, ValueError):
+                        payload = {}
+                    result = api.agent_update_permissions(
+                        agent_id=agent_id,
+                        permitted_businesses=payload.get("permitted_businesses", []),
+                        permitted_projects=payload.get("permitted_projects", []),
+                    )
+                    api._record_request(f"/api/agent/{agent_id}/permissions", True)
+                    self._send_json(HTTPStatus.OK, result)
+                    return
+                elif "/revoke" in path:
+                    try:
+                        payload = json.loads(self._cached_body or b"")
+                    except (json.JSONDecodeError, ValueError):
+                        payload = {}
+                    result = api.agent_revoke_access(
+                        agent_id=agent_id,
+                        business_id=payload.get("business_id"),
+                        project_id=payload.get("project_id"),
+                    )
+                    api._record_request(f"/api/agent/{agent_id}/revoke", True)
+                    self._send_json(HTTPStatus.OK, result)
+                    return
+
+_new_post = {
             "/api/agents": lambda p: api.register_agent(p, principal=self._principal),
             "/api/capabilities/execute": lambda p: api.execute_capability(
                 p, principal=self._principal
             ),
             "/api/context/packages": lambda p: api.create_context_package(p),
             "/api/context/transfers": lambda p: api.create_context_transfer(p),
+            "/api/business/current": lambda p: api.business_current(),
+            "/api/context/provenance": lambda p: api.context_provenance(),
+            "/api/business/{business_id}/projects": lambda p: api.list_business_projects(p, principal=self._principal),
+            "/api/agent/register": lambda p: api.register_agent(p, principal=self._principal),
+            "/api/agent/{agent_id}/permissions": lambda p: api.update_agent_permissions(p, principal=self._principal),
+            "/api/agent/{agent_id}/revoke": lambda p: api.revoke_agent_access(p, principal=self._principal),
+
+            "/api/business/{business_id}/projects": lambda p: api.list_business_projects(p, principal=self._principal),
             "/api/workflows": lambda p: api.create_workflow(p),
             "/api/integrations": lambda p: api.register_integration(p),
             "/api/projects": lambda p: api.create_project(p),

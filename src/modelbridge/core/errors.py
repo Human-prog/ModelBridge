@@ -168,3 +168,7 @@ class VaultUnavailableError(ModelBridgeError):
 
 class CredentialNotFoundError(ModelBridgeError):
     """A credential reference was not found in the vault."""
+
+
+class NotFoundError(ModelBridgeError):
+    """A requested resource was not found."""

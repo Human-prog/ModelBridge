@@ -17,7 +17,7 @@ import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 # Cross-platform file locking: fcntl on POSIX, msvcrt on Windows
 if sys.platform == "win32":
@@ -38,6 +38,7 @@ from modelbridge.persistence import (
     read_state_document,
     write_state_document,
 )
+from modelbridge.auth.account import Account
 
 
 class FileLockedError(ModelBridgeError):
@@ -253,6 +254,180 @@ class StorageEngine:
         from modelbridge.persistence import doctor_check
 
         return doctor_check(self.state_dir)
+
+    # ------------------------------------------------------------------
+    # Upgrade support
+    # ------------------------------------------------------------------
+
+    # ---- Account storage (Phase 1: authentication) ----
+
+    def upsert_account(self, account_data: dict[str, Any]) -> None:
+        """Upsert an account into the accounts collection.
+
+        Args:
+            account_data: Account dictionary as returned by
+                :meth:`Account.to_storage_dict`.
+        """
+        account_id = account_data.get("id")
+        if not account_id:
+            raise ValueError("Account data must contain 'id' field")
+        self.write_record("accounts", account_id, account_data)
+
+    def _read_accounts_collection(self) -> list[dict[str, Any]]:
+        """Read the accounts collection, returning list of account dicts.
+
+        Returns:
+            List of account storage dictionaries.
+        """
+        raw = self.read_collection("accounts")
+        if not raw:
+            return []
+        # read_collection returns a flat dict: {id: record, ...}
+        return list(raw.values())
+
+    def list_accounts(self) -> list[dict[str, Any]]:
+        """List all accounts as a list of storage dictionaries.
+
+        Returns:
+            List of account dictionaries (password_hash included for internal use).
+        """
+        return self._read_accounts_collection()
+
+    def find_account_by_email(self, email: str) -> Optional[dict[str, Any]]:
+        """Find an account storage record by email address.
+
+        Args:
+            email: Normalized (lowercase, stripped) email address.
+
+        Returns:
+            Account dictionary if found, None otherwise.
+        """
+        accounts = self._read_accounts_collection()
+        for acc in accounts:
+            if acc.get("email", "").lower().strip() == email.lower().strip():
+                return acc
+        return None
+
+    def find_account_by_id(self, account_id: str) -> Optional[dict[str, Any]]:
+        """Find an account storage record by account ID.
+
+        Args:
+            account_id: The account's stable identifier.
+
+        Returns:
+            Account dictionary if found, None otherwise.
+        """
+        accounts = self._read_accounts_collection()
+        for acc in accounts:
+            if acc.get("id") == account_id:
+                return acc
+        return None
+
+    def find_workspace_by_name(self, name: str) -> Optional[dict[str, Any]]:
+        """Find a workspace storage record by workspace name.
+
+        Args:
+            name: The workspace's display name.
+
+        Returns:
+            Workspace dictionary if found, None otherwise.
+        """
+        workspaces = self.list_records("workspaces")
+        for ws in workspaces:
+            if ws.get("name") == name:
+                return ws
+        return None
+
+    # ---- Workspace storage (Phase 2: accounts and workspaces) ----
+
+    def upsert_workspace(self, workspace_data: dict[str, Any]) -> None:
+        """Upsert a workspace into the workspaces collection.
+
+        Args:
+            workspace_data: Workspace dictionary containing workspace metadata.
+        """
+        workspace_id = workspace_data.get("id")
+        if not workspace_id:
+            raise ValueError("Workspace data must contain 'id' field")
+        self.write_record("workspaces", workspace_id, workspace_data)
+
+    def list_workspaces(self) -> list[dict[str, Any]]:
+        """List all workspaces as a list of storage dictionaries.
+
+        Returns:
+            List of workspace dictionaries.
+        """
+        return self.list_records("workspaces")
+
+    def find_workspace_by_id(self, workspace_id: str) -> Optional[dict[str, Any]]:
+        """Find a workspace storage record by workspace ID.
+
+        Args:
+            workspace_id: The workspace's stable identifier.
+
+        Returns:
+            Workspace dictionary if found, None otherwise.
+        """
+        workspaces = self.list_records("workspaces")
+        for ws in workspaces:
+            if ws.get("id") == workspace_id:
+                return ws
+        return None
+
+    # ---- Membership storage (Phase 2: accounts and workspaces) ----
+
+    def upsert_membership(self, membership_data: dict[str, Any]) -> None:
+        """Upsert a membership into the memberships collection.
+
+        Args:
+            membership_data: Membership dictionary containing membership metadata.
+        """
+        membership_id = membership_data.get("id")
+        if not membership_id:
+            raise ValueError("Membership data must contain 'id' field")
+        self.write_record("memberships", membership_id, membership_data)
+
+    def list_memberships(self) -> list[dict[str, Any]]:
+        """List all memberships as a list of storage dictionaries.
+
+        Returns:
+            List of membership dictionaries.
+        """
+        return self.list_records("memberships")
+
+    def find_memberships_by_workspace(self, workspace_id: str) -> list[dict[str, Any]]:
+        """Find all memberships for a given workspace.
+
+        Args:
+            workspace_id: The workspace's stable identifier.
+
+        Returns:
+            List of membership dictionaries matching the workspace.
+        """
+        all_memberships = self.list_records("memberships")
+        return [
+            mem
+            for mem in all_memberships
+            if mem.get("workspace_id") == workspace_id
+        ]
+
+    def find_membership_by_user_and_workspace(
+        self, user_id: str, workspace_id: str
+    ) -> Optional[dict[str, Any]]:
+        """Find a membership for a specific user within a workspace.
+
+        Args:
+            user_id: The user's account ID.
+            workspace_id: The workspace's stable identifier.
+
+        Returns:
+            Membership dictionary if found, None otherwise.
+        """
+        all_memberships = self.list_records("memberships")
+        for mem in all_memberships:
+            if mem.get("user_id") == user_id and mem.get("workspace_id") == workspace_id:
+                return mem
+        return None
 
     # ------------------------------------------------------------------
     # Upgrade support
