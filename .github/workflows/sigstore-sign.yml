@@ -136,13 +136,6 @@ jobs:
           name: signed-artifacts
           path: dist/
 
-      - name: Generate SLSA provenance
-        uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.0.0
-        with:
-          base64-subjects: "${{ toJson(artifact_paths) }}"
-        env:
-          ARTIFACT_PATHS: "${{ toJson(glob('dist/*')) }}"
-
       - name: Upload attestations to release
         uses: actions/upload-release-asset@main
         with:
