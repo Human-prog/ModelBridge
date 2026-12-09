@@ -324,15 +324,18 @@ class CapabilityExecutionService:
             except NotFoundError:
                 return f"project {project_id!r} not found"
         if agent_id is not None:
-
             # -- External AI Agent Context Switching (mandatory addition) --
             # Default deny: if agent has no permitted businesses/projects, they have no access
-            if current_business_id is not None and not is_agent_permitted_for_business(agent_id, current_business_id):
+            if current_business_id is not None and not is_agent_permitted_for_business(
+                agent_id, current_business_id
+            ):
                 return (
                     f"agent {agent_id!r} is not permitted for business "
                     f"{current_business_id!r} (default deny: no business access)"
                 )
-            if current_project_id is not None and not is_agent_permitted_for_project(agent_id, current_project_id):
+            if current_project_id is not None and not is_agent_permitted_for_project(
+                agent_id, current_project_id
+            ):
                 return (
                     f"agent {agent_id!r} is not permitted for project "
                     f"{current_project_id!r} (default deny: no project access)"

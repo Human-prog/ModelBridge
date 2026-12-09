@@ -37,6 +37,7 @@ class InvalidCredentialsError(AccountError):
 class AccountLockedError(AccountError):
     """Raised when an account is locked after too many failed attempts."""
 
+
 _MAX_LOGIN_ATTEMPTS = 5
 _LOCKOUT_SECONDS = 30 * 60  # 30 minutes
 
@@ -98,9 +99,7 @@ class Account:
             "email": self.email,
             "is_verified": self.is_verified,
             "login_attempts": self.login_attempts,
-            "locked_until": (
-                self.locked_until.isoformat() if self.locked_until else None
-            ),
+            "locked_until": (self.locked_until.isoformat() if self.locked_until else None),
             "created_at": self.created_at,
             "last_login": self.last_login,
         }
@@ -113,9 +112,7 @@ class Account:
             "password_hash": self.password_hash,
             "is_verified": self.is_verified,
             "login_attempts": self.login_attempts,
-            "locked_until": (
-                self.locked_until.isoformat() if self.locked_until else None
-            ),
+            "locked_until": (self.locked_until.isoformat() if self.locked_until else None),
             "created_at": self.created_at,
             "last_login": self.last_login,
             "plan": self.plan,
@@ -145,11 +142,7 @@ class Account:
     def verify_password(self, password: str) -> bool:
         """Verify a clear-text password against this account's hash."""
         try:
-            return bool(
-                checkpw(
-                    password.encode("utf-8"), self.password_hash.encode("utf-8")
-                )
-            )
+            return bool(checkpw(password.encode("utf-8"), self.password_hash.encode("utf-8")))
         except (ValueError, Exception):
             return False
 
@@ -176,9 +169,7 @@ def create_account(email: str, password: str) -> Account:
     """
     # Generate a stable account ID from email hash
     account_id = (
-        base64.urlsafe_b64encode(hashlib.sha256(email.encode()).digest())
-        .decode()
-        .rstrip("=")
+        base64.urlsafe_b64encode(hashlib.sha256(email.encode()).digest()).decode().rstrip("=")
     )
 
     # Hash the password immediately
@@ -212,9 +203,7 @@ def verify_password(password: str, password_hash: str) -> bool:
         True if password matches, False otherwise.
     """
     try:
-        return bool(
-            checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
-        )
+        return bool(checkpw(password.encode("utf-8"), password_hash.encode("utf-8")))
     except (ValueError, Exception):
         return False
 
@@ -236,6 +225,7 @@ _ENTERPRISE_PLAN = "enterprise"
 
 _MAX_PLANS = [_FREE_PLAN, _PRO_PLAN, _ENTERPRISE_PLAN]
 
+
 def plan_tier(plan: str | None) -> int:
     """Return the numeric tier of a plan (higher = more features).
 
@@ -253,6 +243,7 @@ def plan_tier(plan: str | None) -> int:
         return 2
     return 0  # Unknown plan defaults to free
 
+
 def can_use_feature(plan: str | None, feature: str) -> bool:
     """Check if a plan has access to a given feature.
 
@@ -267,25 +258,25 @@ def can_use_feature(plan: str | None, feature: str) -> bool:
     """
     # Free plan features
     free_features = {
-        "auth_basic",        # Basic authentication
+        "auth_basic",  # Basic authentication
         "workspace_create",  # Create workspaces
         "workspace_member",  # Join workspaces
     }
 
     # Pro plan features (free + pro extras)
     pro_features = free_features | {
-        "entitlement_engine",     # Full entitlement engine
-        "custom_roles",           # Custom workspace roles
-        "api_access",             # API access
-        "integrations",           # Third-party integrations
+        "entitlement_engine",  # Full entitlement engine
+        "custom_roles",  # Custom workspace roles
+        "api_access",  # API access
+        "integrations",  # Third-party integrations
     }
 
     # Enterprise plan features (everything)
     enterprise_features = pro_features | {
-        "advanced_analytics",     # Advanced analytics
-        "single_sign_on",         # SSO/SAML
-        "custom_branding",        # Custom branding
-        "priority_support",       # Priority support
+        "advanced_analytics",  # Advanced analytics
+        "single_sign_on",  # SSO/SAML
+        "custom_branding",  # Custom branding
+        "priority_support",  # Priority support
     }
 
     tier = plan_tier(plan)
@@ -295,6 +286,7 @@ def can_use_feature(plan: str | None, feature: str) -> bool:
     if tier >= 1:  # Pro
         return feature in pro_features
     return feature in free_features
+
 
 def is_trial_active(trial_ends_at: str | None) -> bool:
     """Check if a trial period is still active.
@@ -308,7 +300,6 @@ def is_trial_active(trial_ends_at: str | None) -> bool:
     if not trial_ends_at:
         return False
     from datetime import datetime
-
 
     try:
         expires = datetime.fromisoformat(trial_ends_at)

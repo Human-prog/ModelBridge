@@ -404,11 +404,7 @@ class StorageEngine:
             List of membership dictionaries matching the workspace.
         """
         all_memberships = self.list_records("memberships")
-        return [
-            mem
-            for mem in all_memberships
-            if mem.get("workspace_id") == workspace_id
-        ]
+        return [mem for mem in all_memberships if mem.get("workspace_id") == workspace_id]
 
     def find_membership_by_user_and_workspace(
         self, user_id: str, workspace_id: str

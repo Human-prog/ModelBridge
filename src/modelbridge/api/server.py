@@ -917,9 +917,15 @@ class LocalAPIServer:
             "note": "This is a mandatory endpoint per the External AI Agent Context Switching requirement",
         }
 
-    def agent_register(self, agent_id: str, name: str, provider: str,
-                       connection_type: str, permitted_businesses: list[str],
-                       permitted_projects: list[str]) -> dict[str, Any]:
+    def agent_register(
+        self,
+        agent_id: str,
+        name: str,
+        provider: str,
+        connection_type: str,
+        permitted_businesses: list[str],
+        permitted_projects: list[str],
+    ) -> dict[str, Any]:
         """Register an external agent with business/project permissions.
 
         GET /api/agent/{agent_id}/register
@@ -939,15 +945,17 @@ class LocalAPIServer:
             "name": name,
             "provider": provider,
             "connection_type": connection_type,
-            "permitted_businesses": list(agent_business_permissions[agent_id]["permitted_businesses"]),
+            "permitted_businesses": list(
+                agent_business_permissions[agent_id]["permitted_businesses"]
+            ),
             "permitted_projects": list(agent_business_permissions[agent_id]["permitted_projects"]),
             "default_deny": True,  # Mandatory: new agents have no access by default
             "message": "Agent registered with default deny - no business access until explicitly granted",
         }
 
-    def agent_update_permissions(self, agent_id: str,
-                                 permitted_businesses: list[str],
-                                 permitted_projects: list[str]) -> dict[str, Any]:
+    def agent_update_permissions(
+        self, agent_id: str, permitted_businesses: list[str], permitted_projects: list[str]
+    ) -> dict[str, Any]:
         """Update an agent's permitted businesses and projects.
 
         PUT /api/agent/{agent_id}/permissions
@@ -968,14 +976,16 @@ class LocalAPIServer:
 
         return {
             "agent_id": agent_id,
-            "permitted_businesses": list(agent_business_permissions[agent_id]["permitted_businesses"]),
+            "permitted_businesses": list(
+                agent_business_permissions[agent_id]["permitted_businesses"]
+            ),
             "permitted_projects": list(agent_business_permissions[agent_id]["permitted_projects"]),
             "message": "Agent permissions updated",
         }
 
-    def agent_revoke_access(self, agent_id: str,
-                            business_id: str | None = None,
-                            project_id: str | None = None) -> dict[str, Any]:
+    def agent_revoke_access(
+        self, agent_id: str, business_id: str | None = None, project_id: str | None = None
+    ) -> dict[str, Any]:
         """Revoke an agent's access to a business or project.
 
         POST /api/agent/{agent_id}/revoke
@@ -998,8 +1008,12 @@ class LocalAPIServer:
             "agent_id": agent_id,
             "business_id_removed": business_id,
             "project_id_removed": project_id,
-            "remaining_permitted_businesses": list(agent_business_permissions.get(agent_id, {}).get("permitted_businesses", set())),
-            "remaining_permitted_projects": list(agent_business_permissions.get(agent_id, {}).get("permitted_projects", set())),
+            "remaining_permitted_businesses": list(
+                agent_business_permissions.get(agent_id, {}).get("permitted_businesses", set())
+            ),
+            "remaining_permitted_projects": list(
+                agent_business_permissions.get(agent_id, {}).get("permitted_projects", set())
+            ),
             "message": "Agent access revoked",
         }
 
@@ -2437,9 +2451,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                     },
                 )
             except (json.JSONDecodeError, ValueError, AccountAlreadyExistsError) as exc:
-                self._send_json(
-                    HTTPStatus.BAD_REQUEST, {"error": str(exc)}
-                )
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
         elif path == "/auth/login":
             try:
@@ -2861,7 +2873,6 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             "/api/business/current": lambda p: api.business_current(),
             "/api/context/provenance": lambda p: api.context_provenance(),
             "/api/agent/register": lambda p: api.register_agent(p, principal=self._principal),
-
             "/api/workflows": lambda p: api.create_workflow(p),
             "/api/integrations": lambda p: api.register_integration(p),
             "/api/projects": lambda p: api.create_project(p),

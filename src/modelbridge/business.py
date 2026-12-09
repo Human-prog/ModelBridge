@@ -13,12 +13,14 @@ from uuid import uuid4
 
 class BusinessStatus:
     """Business status values."""
+
     ACTIVE = "active"
     ARCHIVED = "archived"
 
 
 class ProjectStage:
     """Project lifecycle stages."""
+
     PLAN = "plan"
     DESIGN = "design"
     DEVELOP = "develop"
@@ -29,7 +31,6 @@ class ProjectStage:
 
 
 @dataclass
-
 class Account:
     """Account entity - a user can have multiple organizations.
 
@@ -40,7 +41,9 @@ class Account:
     id: str = field(default_factory=lambda: f"account-{uuid4().hex[:12]}")
     name: str = ""  # User-friendly name
     owner: str = ""  # User ID of the owner
-    organizations: dict[str, Organization] = field(default_factory=dict)  # organization_id -> Organization
+    organizations: dict[str, Organization] = field(
+        default_factory=dict
+    )  # organization_id -> Organization
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     updated_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     status: str = "active"
@@ -224,12 +227,14 @@ def set_organization_context(organization_id: str) -> None:
     current_business_id = None
     current_project_id = None
 
+
 def clear_organization_context() -> None:
     """Clear the active organization context."""
     global current_organization_id, current_business_id, current_project_id
     current_organization_id = None
     current_business_id = None
     current_project_id = None
+
 
 def is_organization_permitted(organization_id: str) -> bool:
     """Check if the current session has permission for an organization.
@@ -240,6 +245,7 @@ def is_organization_permitted(organization_id: str) -> bool:
     if current_organization_id is None:
         return False
     return current_organization_id == organization_id
+
 
 def get_active_organization() -> Organization | None:
     """Get the currently active organization from the session.

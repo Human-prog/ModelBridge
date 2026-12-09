@@ -57,9 +57,7 @@ class AuthService:
         # Check if account already exists
         existing = self._find_account_by_email(email)
         if existing is not None:
-            raise AccountAlreadyExistsError(
-                f"Account already exists with email: {email}"
-            )
+            raise AccountAlreadyExistsError(f"Account already exists with email: {email}")
 
         # Create the account
         account = create_account(email, password)
@@ -93,15 +91,11 @@ class AuthService:
         token_data = {
             "email": email,
             "issued_at": datetime.now(UTC).isoformat(),
-            "expires_at": (
-                (datetime.now(UTC) + timedelta(hours=24)).isoformat()
-            ),
+            "expires_at": ((datetime.now(UTC) + timedelta(hours=24)).isoformat()),
         }
         # In a full implementation, this would be a signed JWT
         # For Phase 1, we use a base64-encoded JSON token
-        return base64.urlsafe_b64encode(
-            json.dumps(token_data).encode("utf-8")
-        ).decode("utf-8")
+        return base64.urlsafe_b64encode(json.dumps(token_data).encode("utf-8")).decode("utf-8")
 
     def verify_email(self, token: str) -> bool:
         """Verify a user's email address using a verification token.
@@ -113,9 +107,7 @@ class AuthService:
             True if verification successful, False otherwise.
         """
         try:
-            decoded = base64.urlsafe_b64decode(token.encode("utf-8")).decode(
-                "utf-8"
-            )
+            decoded = base64.urlsafe_b64decode(token.encode("utf-8")).decode("utf-8")
             data = json.loads(decoded)
             issued_str = data.get("issued_at")
             expires_str = data.get("expires_at")
@@ -227,14 +219,10 @@ class AuthService:
             "account_id": account.id,
             "email": account.email,
             "issued_at": datetime.now(UTC).isoformat(),
-            "expires_at": (
-                (datetime.now(UTC) + timedelta(hours=12)).isoformat()
-            ),
+            "expires_at": ((datetime.now(UTC) + timedelta(hours=12)).isoformat()),
             "verified": account.is_verified,
         }
-        return base64.urlsafe_b64encode(
-            json.dumps(token_data).encode("utf-8")
-        ).decode("utf-8")
+        return base64.urlsafe_b64encode(json.dumps(token_data).encode("utf-8")).decode("utf-8")
 
     def validate_session(self, token: str) -> Account | None:
         """Validate a session token and return the associated account.
@@ -246,9 +234,7 @@ class AuthService:
             Account if token is valid, None otherwise.
         """
         try:
-            decoded = base64.urlsafe_b64decode(token.encode("utf-8")).decode(
-                "utf-8"
-            )
+            decoded = base64.urlsafe_b64decode(token.encode("utf-8")).decode("utf-8")
             data = json.loads(decoded)
 
             # Check expiration
@@ -325,13 +311,9 @@ class AuthService:
             "account_id": account.id,
             "email": account.email,
             "issued_at": datetime.now(UTC).isoformat(),
-            "expires_at": (
-                (datetime.now(UTC) + timedelta(hours=24)).isoformat()
-            ),
+            "expires_at": ((datetime.now(UTC) + timedelta(hours=24)).isoformat()),
         }
-        return base64.urlsafe_b64encode(
-            json.dumps(token_data).encode("utf-8")
-        ).decode("utf-8")
+        return base64.urlsafe_b64encode(json.dumps(token_data).encode("utf-8")).decode("utf-8")
 
     def reset_password(self, token: str, new_password: str) -> bool:
         """Reset password using a reset token.
@@ -344,9 +326,7 @@ class AuthService:
             True if reset successful, False otherwise.
         """
         try:
-            decoded = base64.urlsafe_b64decode(token.encode("utf-8")).decode(
-                "utf-8"
-            )
+            decoded = base64.urlsafe_b64decode(token.encode("utf-8")).decode("utf-8")
             data = json.loads(decoded)
 
             # Check expiration
@@ -408,7 +388,9 @@ class AuthService:
             ValueError: If the plan name is invalid.
         """
         if new_plan not in [_FREE_PLAN, _PRO_PLAN, _ENTERPRISE_PLAN]:
-            raise ValueError(f"Invalid plan: {new_plan}. Must be one of: {_FREE_PLAN}, {_PRO_PLAN}, {_ENTERPRISE_PLAN}")
+            raise ValueError(
+                f"Invalid plan: {new_plan}. Must be one of: {_FREE_PLAN}, {_PRO_PLAN}, {_ENTERPRISE_PLAN}"
+            )
 
         account = self._find_account_by_email(email)
         if account is None:
