@@ -35,6 +35,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, Field, ValidationError
 
 from modelbridge.auth import Principal
+from modelbridge.auth.account import AccountAlreadyExistsError
 from modelbridge.auth.oidc import OIDCClient, OIDCConfig, OIDCError
 from modelbridge.auth.service import AuthService
 from modelbridge.auth.webauthn import (
@@ -43,6 +44,7 @@ from modelbridge.auth.webauthn import (
     WebAuthnManager,
     principal_from_webauthn_user,
 )
+from modelbridge.business import agent_business_permissions, current_business_id, current_project_id
 from modelbridge.capability import BuiltinCapability, CapabilityCatalog
 from modelbridge.config.paths import resolve_paths
 from modelbridge.contracts.operation_v1 import (
@@ -61,17 +63,6 @@ from modelbridge.integration.connectors import ConnectorRegistry
 from modelbridge.integration.execution_adapter import IntegrationExecutionAdapter
 from modelbridge.integration.health import HealthService
 from modelbridge.integrations.registry import IntegrationDescriptor, IntegrationRegistry
-from modelbridge.business import (
-    Organization,
-    Business,
-    Project,
-    set_active_context,
-    clear_active_context,
-    is_agent_permitted_for_business,
-    is_agent_permitted_for_project,
-    BusinessStatus,
-    ProjectStage,
-)
 from modelbridge.logging.audit import AuditExtension, AuditLogger
 from modelbridge.logging.diagnostics import DiagnosticsExporter
 from modelbridge.permissions import AuthorizationEngine, Permission, Scope
@@ -983,8 +974,8 @@ class LocalAPIServer:
         }
 
     def agent_revoke_access(self, agent_id: str,
-                            business_id: Optional[str] = None,
-                            project_id: Optional[str] = None) -> dict[str, Any]:
+                            business_id: str | None = None,
+                            project_id: str | None = None) -> dict[str, Any]:
         """Revoke an agent's access to a business or project.
 
         POST /api/agent/{agent_id}/revoke
@@ -999,8 +990,7 @@ class LocalAPIServer:
 
             # If both sets are now empty, the agent has no business access
             if not permissions["permitted_businesses"] and not permissions["permitted_projects"]:
-                # Optionally remove the agent entry entirely
-                # del agent_business_permissions[agent_id]  # commented for audit trail
+                pass  # Optionally remove the agent entry entirely (commented for audit trail)
 
         self._record_request("agent.revoke", True)
 
@@ -2904,7 +2894,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 {"error": "DELETE method required", "project_id": project_id},
             )
             return
-        
+
         # --- Business Context Switching Endpoints (POST) ---
         if path.startswith("/api/business/"):
             parts = path.split("/")
@@ -2967,7 +2957,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                     self._send_json(HTTPStatus.OK, result)
                     return
 
-_new_post = {
+        _new_post = {
             "/api/agents": lambda p: api.register_agent(p, principal=self._principal),
             "/api/capabilities/execute": lambda p: api.execute_capability(
                 p, principal=self._principal
@@ -2981,7 +2971,6 @@ _new_post = {
             "/api/agent/{agent_id}/permissions": lambda p: api.update_agent_permissions(p, principal=self._principal),
             "/api/agent/{agent_id}/revoke": lambda p: api.revoke_agent_access(p, principal=self._principal),
 
-            "/api/business/{business_id}/projects": lambda p: api.list_business_projects(p, principal=self._principal),
             "/api/workflows": lambda p: api.create_workflow(p),
             "/api/integrations": lambda p: api.register_integration(p),
             "/api/projects": lambda p: api.create_project(p),

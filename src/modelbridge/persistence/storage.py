@@ -17,7 +17,7 @@ import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 # Cross-platform file locking: fcntl on POSIX, msvcrt on Windows
 if sys.platform == "win32":
@@ -38,7 +38,6 @@ from modelbridge.persistence import (
     read_state_document,
     write_state_document,
 )
-from modelbridge.auth.account import Account
 
 
 class FileLockedError(ModelBridgeError):
@@ -293,7 +292,7 @@ class StorageEngine:
         """
         return self._read_accounts_collection()
 
-    def find_account_by_email(self, email: str) -> Optional[dict[str, Any]]:
+    def find_account_by_email(self, email: str) -> dict[str, Any] | None:
         """Find an account storage record by email address.
 
         Args:
@@ -308,7 +307,7 @@ class StorageEngine:
                 return acc
         return None
 
-    def find_account_by_id(self, account_id: str) -> Optional[dict[str, Any]]:
+    def find_account_by_id(self, account_id: str) -> dict[str, Any] | None:
         """Find an account storage record by account ID.
 
         Args:
@@ -323,7 +322,7 @@ class StorageEngine:
                 return acc
         return None
 
-    def find_workspace_by_name(self, name: str) -> Optional[dict[str, Any]]:
+    def find_workspace_by_name(self, name: str) -> dict[str, Any] | None:
         """Find a workspace storage record by workspace name.
 
         Args:
@@ -359,7 +358,7 @@ class StorageEngine:
         """
         return self.list_records("workspaces")
 
-    def find_workspace_by_id(self, workspace_id: str) -> Optional[dict[str, Any]]:
+    def find_workspace_by_id(self, workspace_id: str) -> dict[str, Any] | None:
         """Find a workspace storage record by workspace ID.
 
         Args:
@@ -413,7 +412,7 @@ class StorageEngine:
 
     def find_membership_by_user_and_workspace(
         self, user_id: str, workspace_id: str
-    ) -> Optional[dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """Find a membership for a specific user within a workspace.
 
         Args:

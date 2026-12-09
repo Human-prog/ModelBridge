@@ -29,6 +29,12 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
+from modelbridge.business import (
+    current_business_id,
+    current_project_id,
+    is_agent_permitted_for_business,
+    is_agent_permitted_for_project,
+)
 from modelbridge.capability import (
     BuiltinCapability,
     CapabilityCatalog,
@@ -49,12 +55,6 @@ from modelbridge.permissions import (
     AuthorizationRequest,
     Permission,
     Scope,
-)
-from modelbridge.business import (
-    is_agent_permitted_for_business,
-    is_agent_permitted_for_project,
-    current_business_id,
-    current_project_id,
 )
 from modelbridge.persistence.services import NotFoundError, Services
 from modelbridge.security.redaction import (
@@ -327,18 +327,16 @@ class CapabilityExecutionService:
 
             # -- External AI Agent Context Switching (mandatory addition) --
             # Default deny: if agent has no permitted businesses/projects, they have no access
-            if current_business_id is not None:
-                if not is_agent_permitted_for_business(agent_id, current_business_id):
-                    return (
-                        f"agent {agent_id!r} is not permitted for business "
-                        f"{current_business_id!r} (default deny: no business access)"
-                    )
-            if current_project_id is not None:
-                if not is_agent_permitted_for_project(agent_id, current_project_id):
-                    return (
-                        f"agent {agent_id!r} is not permitted for project "
-                        f"{current_project_id!r} (default deny: no project access)"
-                    )
+            if current_business_id is not None and not is_agent_permitted_for_business(agent_id, current_business_id):
+                return (
+                    f"agent {agent_id!r} is not permitted for business "
+                    f"{current_business_id!r} (default deny: no business access)"
+                )
+            if current_project_id is not None and not is_agent_permitted_for_project(agent_id, current_project_id):
+                return (
+                    f"agent {agent_id!r} is not permitted for project "
+                    f"{current_project_id!r} (default deny: no project access)"
+                )
 
             try:
                 agent = self._services.agents.get_agent(agent_id)
