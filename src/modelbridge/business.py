@@ -6,11 +6,9 @@ Integrated with the mandatory External AI Agent Context Switching requirement.
 
 from __future__ import annotations
 
-from uuid import uuid4
-import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, UTC
-from typing import Dict, Optional, Set
+from datetime import UTC, datetime
+from uuid import uuid4
 
 
 class BusinessStatus:
@@ -42,7 +40,7 @@ class Account:
     id: str = field(default_factory=lambda: f"account-{uuid4().hex[:12]}")
     name: str = ""  # User-friendly name
     owner: str = ""  # User ID of the owner
-    organizations: Dict[str, "Organization"] = field(default_factory=dict)  # organization_id -> Organization
+    organizations: dict[str, Organization] = field(default_factory=dict)  # organization_id -> Organization
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     updated_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     status: str = "active"
@@ -59,8 +57,8 @@ class Organization:
     id: str = field(default_factory=lambda: f"org-{uuid4().hex[:12]}")
     name: str = ""
     owner: str = ""  # user ID
-    businesses: Dict[str, "Business"] = field(default_factory=dict)  # business_id -> Business
-    members: Dict[str, str] = field(default_factory=dict)  # user_id -> role
+    businesses: dict[str, Business] = field(default_factory=dict)  # business_id -> Business
+    members: dict[str, str] = field(default_factory=dict)  # user_id -> role
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     updated_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     status: str = BusinessStatus.ACTIVE
@@ -82,7 +80,7 @@ class Business:
     updated_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     status: str = BusinessStatus.ACTIVE
     # Project scoping within this business
-    projects: Dict[str, "Project"] = field(default_factory=dict)  # project_id -> Project
+    projects: dict[str, Project] = field(default_factory=dict)  # project_id -> Project
 
 
 @dataclass
@@ -121,28 +119,28 @@ class Project:
     updated_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     status: str = BusinessStatus.ACTIVE
     # Resources within the project
-    integrations: Set[str] = field(default_factory=set)  # integration IDs
-    agents: Set[str] = field(default_factory=set)  # agent IDs permitted for this project
+    integrations: set[str] = field(default_factory=set)  # integration IDs
+    agents: set[str] = field(default_factory=set)  # agent IDs permitted for this project
 
 
 # Session-scoped active context (set by API, not persisted permanently)
 # These are resolved at request time from the business/organization hierarchy
-current_business_id: Optional[str] = None
-current_project_id: Optional[str] = None
+current_business_id: str | None = None
+current_project_id: str | None = None
 
 
 # Organization context (set by API, not persisted permanently)
 # These are resolved at request time from the account/organization hierarchy
-current_organization_id: Optional[str] = None
+current_organization_id: str | None = None
 
 # Agent permitted businesses/projects (registered during agent registration)
 # Format: {agent_id: {"permitted_businesses": set[str], "permitted_projects": set[str]}}
 # Default: empty sets = no business access (mandatory: default deny)
 # Module-level dict; each agent_id maps to their permitted businesses/projects sets
-agent_business_permissions: Dict[str, Dict[str, Set[str]]] = {}
+agent_business_permissions: dict[str, dict[str, set[str]]] = {}
 
 
-def set_active_context(business_id: str, project_id: Optional[str] = None) -> None:
+def set_active_context(business_id: str, project_id: str | None = None) -> None:
     """Set the active business/project context for the current session.
 
     This is session-scoped and cleared on session end or explicit switch.
@@ -190,7 +188,7 @@ def is_agent_permitted_for_project(agent_id: str, project_id: str) -> bool:
     return project_id in permitted_projects
 
 
-def get_active_business() -> Optional["Business"]:
+def get_active_business() -> Business | None:
     """Get the currently active business from the organization store.
 
     In a full implementation, this would look up the organization store.
@@ -199,7 +197,7 @@ def get_active_business() -> Optional["Business"]:
     return None
 
 
-def get_active_project() -> Optional["Project"]:
+def get_active_project() -> Project | None:
     """Get the currently active project from the business store.
 
     In a full implementation, this would look up the business/project store.
@@ -243,7 +241,7 @@ def is_organization_permitted(organization_id: str) -> bool:
         return False
     return current_organization_id == organization_id
 
-def get_active_organization() -> Optional["Organization"]:
+def get_active_organization() -> Organization | None:
     """Get the currently active organization from the session.
 
     In a full implementation, this would look up the organization store.
@@ -254,18 +252,18 @@ def get_active_organization() -> Optional["Organization"]:
 
 __all__ = [
     "Account",
-    "Organization",
     "Business",
-    "Project",
     "BusinessStatus",
+    "Organization",
+    "Project",
     "ProjectStage",
-    "set_active_context",
+    "agent_business_permissions",
     "clear_active_context",
-    "set_organization_context",
     "clear_organization_context",
-    "is_organization_permitted",
     "get_active_organization",
     "is_agent_permitted_for_business",
     "is_agent_permitted_for_project",
-    "agent_business_permissions",
+    "is_organization_permitted",
+    "set_active_context",
+    "set_organization_context",
 ]

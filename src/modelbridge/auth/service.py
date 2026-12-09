@@ -6,23 +6,27 @@ JSON persistence layer and SecureCore credential model.
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 from datetime import UTC, datetime, timedelta
-
-from modelbridge.auth.account import Account
-from modelbridge.core.errors import ModelBridgeError, NotFoundError
-from modelbridge.persistence.storage import StorageEngine
-from modelbridge.config.paths import resolve_paths
+from typing import Any
 
 from modelbridge.auth.account import (
-    _FREE_PLAN,
-    _PRO_PLAN,
     _ENTERPRISE_PLAN,
-    plan_tier,
+    _FREE_PLAN,
+    _LOCKOUT_SECONDS,
+    _MAX_LOGIN_ATTEMPTS,
+    _PRO_PLAN,
+    Account,
+    AccountAlreadyExistsError,
     can_use_feature,
-    is_trial_active,
+    create_account,
+    verify_password,
 )
+from modelbridge.config.paths import resolve_paths
+from modelbridge.core.errors import NotFoundError
+from modelbridge.persistence.storage import StorageEngine
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -31,8 +35,8 @@ class AuthService:
     """Local authentication service with password-based accounts."""
 
     def __init__(self, storage_engine: StorageEngine | None = None) -> None:
-        self._storage = storage_engine or StorageEngine()
         self._paths = resolve_paths()
+        self._storage = storage_engine or StorageEngine(state_dir=self._paths.storage_dir)
 
     # ---- Account management ----
 
@@ -120,7 +124,7 @@ class AuthService:
                 _LOGGER.warning("Invalid verification token: missing claims")
                 return False
 
-            issued_at = datetime.fromisoformat(issued_str)
+            datetime.fromisoformat(issued_str)
             expires_at = datetime.fromisoformat(expires_str)
 
             # Check expiration (24-hour validity)
@@ -190,7 +194,7 @@ class AuthService:
         # Login successful - reset attempts
         account.login_attempts = 0
         account.locked_until = None
-        account.last_login = datetime.now(UTC).isoformat()
+        account.last_login = datetime.now(UTC)
 
         # Persist updated account
         storage_account = account.to_storage_dict()
@@ -204,7 +208,7 @@ class AuthService:
         return account, session_token
 
     @staticmethod
-    def is_account_locked(login_attempts: int, locked_until) -> bool:
+    def is_account_locked(login_attempts: int, locked_until: datetime | None) -> bool:
         """Check if an account is currently locked out."""
         if login_attempts < _MAX_LOGIN_ATTEMPTS:
             return False
@@ -253,7 +257,7 @@ class AuthService:
             if not issued_str or not expires_str:
                 return None
 
-            issued_at = datetime.fromisoformat(issued_str)
+            datetime.fromisoformat(issued_str)
             expires_at = datetime.fromisoformat(expires_str)
 
             if datetime.now(UTC) > expires_at:
@@ -351,7 +355,7 @@ class AuthService:
             if not issued_str or not expires_str:
                 return False
 
-            issued_at = datetime.fromisoformat(issued_str)
+            datetime.fromisoformat(issued_str)
             expires_at = datetime.fromisoformat(expires_str)
 
             if datetime.now(UTC) > expires_at:
@@ -424,7 +428,7 @@ class AuthService:
         _LOGGER.info("Plan updated for %s: %s -> %s", email, account.plan, new_plan)
         return account
 
-    def get_plan(self, email: str) -> dict[str, Any]:
+    def get_plan(self, email: str) -> dict[str, Any] | None:
         """Get a user's current subscription plan and status.
 
         Args:

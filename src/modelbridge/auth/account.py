@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
+from typing import Any
 
-from bcrypt import hashpw, gensalt, checkpw
+from bcrypt import checkpw, gensalt, hashpw  # type: ignore[import-not-found]
 
 from modelbridge.core.errors import ModelBridgeError
 
@@ -49,6 +49,7 @@ class Account:
     """
 
     __slots__ = (
+        "cancel_at",
         "created_at",
         "email",
         "id",
@@ -60,7 +61,6 @@ class Account:
         "plan",
         "status",
         "trial_ends_at",
-        "cancel_at",
     )
 
     def __init__(
@@ -70,9 +70,9 @@ class Account:
         password_hash: str,
         is_verified: bool = False,
         login_attempts: int = 0,
-        locked_until=None,
-        created_at=None,
-        last_login=None,
+        locked_until: datetime | None = None,
+        created_at: datetime | None = None,
+        last_login: datetime | None = None,
         plan: str | None = None,
         status: str | None = None,
         trial_ends_at: str | None = None,
@@ -145,8 +145,10 @@ class Account:
     def verify_password(self, password: str) -> bool:
         """Verify a clear-text password against this account's hash."""
         try:
-            return checkpw(
-                password.encode("utf-8"), self.password_hash.encode("utf-8")
+            return bool(
+                checkpw(
+                    password.encode("utf-8"), self.password_hash.encode("utf-8")
+                )
             )
         except (ValueError, Exception):
             return False
@@ -210,12 +212,14 @@ def verify_password(password: str, password_hash: str) -> bool:
         True if password matches, False otherwise.
     """
     try:
-        return checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+        return bool(
+            checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+        )
     except (ValueError, Exception):
         return False
 
 
-def is_account_locked(login_attempts: int, locked_until) -> bool:
+def is_account_locked(login_attempts: int, locked_until: datetime | None) -> bool:
     """Check if an account is currently locked out based on attempt count and lock time."""
     if login_attempts < _MAX_LOGIN_ATTEMPTS:
         return False
@@ -234,10 +238,10 @@ _MAX_PLANS = [_FREE_PLAN, _PRO_PLAN, _ENTERPRISE_PLAN]
 
 def plan_tier(plan: str | None) -> int:
     """Return the numeric tier of a plan (higher = more features).
-    
+
     Args:
         plan: The plan name, or None for free tier.
-        
+
     Returns:
         Integer tier: 0 = free, 1 = pro, 2+ = enterprise
     """
@@ -251,13 +255,13 @@ def plan_tier(plan: str | None) -> int:
 
 def can_use_feature(plan: str | None, feature: str) -> bool:
     """Check if a plan has access to a given feature.
-    
+
     Phase 4: Feature-gated access based on subscription plan.
-    
+
     Args:
         plan: The subscription plan name.
         feature: The feature name to check.
-        
+
     Returns:
         True if the plan has access to the feature.
     """
@@ -267,7 +271,7 @@ def can_use_feature(plan: str | None, feature: str) -> bool:
         "workspace_create",  # Create workspaces
         "workspace_member",  # Join workspaces
     }
-    
+
     # Pro plan features (free + pro extras)
     pro_features = free_features | {
         "entitlement_engine",     # Full entitlement engine
@@ -275,7 +279,7 @@ def can_use_feature(plan: str | None, feature: str) -> bool:
         "api_access",             # API access
         "integrations",           # Third-party integrations
     }
-    
+
     # Enterprise plan features (everything)
     enterprise_features = pro_features | {
         "advanced_analytics",     # Advanced analytics
@@ -283,9 +287,9 @@ def can_use_feature(plan: str | None, feature: str) -> bool:
         "custom_branding",        # Custom branding
         "priority_support",       # Priority support
     }
-    
+
     tier = plan_tier(plan)
-    
+
     if tier >= 2:  # Enterprise
         return feature in enterprise_features
     if tier >= 1:  # Pro
@@ -294,19 +298,18 @@ def can_use_feature(plan: str | None, feature: str) -> bool:
 
 def is_trial_active(trial_ends_at: str | None) -> bool:
     """Check if a trial period is still active.
-    
+
     Args:
         trial_ends_at: ISO format datetime string when trial ends.
-        
+
     Returns:
         True if trial is still valid.
     """
     if not trial_ends_at:
         return False
     from datetime import datetime
-    from modelbridge.config.paths import resolve_paths
-    from modelbridge.persistence.storage import StorageEngine
-    
+
+
     try:
         expires = datetime.fromisoformat(trial_ends_at)
         return datetime.now(expires.tzinfo if expires.tzinfo else UTC) < expires
