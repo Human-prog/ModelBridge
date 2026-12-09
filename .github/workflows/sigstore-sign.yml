@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download all build artifacts
-        uses: actions/download-artifact@826e6e47f7c8380f4b01676d5e95f83e864c7a1e # v7.0.0
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           path: dist/
           merge-multiple: true
@@ -84,7 +84,7 @@ jobs:
 
     steps:
       - name: Download signed artifacts
-        uses: actions/download-artifact@826e6e47f7c8380f4b01676d5e95f83e864c7a1e # v7.0.0
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: signed-artifacts
           path: dist/
@@ -126,7 +126,7 @@ jobs:
 
     steps:
       - name: Download signed artifacts
-        uses: actions/download-artifact@826e6e47f7c8380f4b01676d5e95f83e864c7a1e # v7.0.0
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: signed-artifacts
           path: dist/
