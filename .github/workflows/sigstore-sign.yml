@@ -27,3 +27,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo signing
+
+  verify-signatures:
+    name: Verify Signatures
+    needs: sign-artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo verifying
+
+  create-release-attestations:
+    name: Create Release Attestations
+    needs: verify-signatures
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo attestations
