@@ -1,6 +1,7 @@
 name: Release - Sigstore Signing
 
 on:
+  push:
   release:
     types: [published]
 
@@ -123,6 +124,7 @@ jobs:
   create-release-attestations:
     name: Create Release Attestations
     needs: verify-signatures
+    if: github.event_name == 'release'
     runs-on: ubuntu-latest
     permissions:
       contents: write
