@@ -3,8 +3,6 @@ name: Release - Sigstore Signing
 on:
   push:
     branches: [main]
-  release:
-    types: [published]
 
 permissions:
   contents: read
