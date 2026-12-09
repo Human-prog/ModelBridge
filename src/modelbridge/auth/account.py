@@ -13,7 +13,7 @@ import hashlib
 from datetime import UTC, datetime
 from typing import Any
 
-from bcrypt import checkpw, gensalt, hashpw  # type: ignore[import-not-found]
+from bcrypt import checkpw, gensalt, hashpw
 
 from modelbridge.core.errors import ModelBridgeError
 
