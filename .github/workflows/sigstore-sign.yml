@@ -20,3 +20,10 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: echo hello
+
+  sign-artifacts:
+    name: Sign Artifacts with Sigstore
+    needs: build-and-sign
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo signing
