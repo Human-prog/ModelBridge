@@ -120,7 +120,7 @@ class TestRenderConfig:
 
     def test_unicode_is_preserved(self) -> None:
         rendered = render_config({"name": "caf\u00e9 \u2192"})
-        assert "caf\u00e9 \u2192".encode("utf-8") in rendered
+        assert "caf\u00e9 \u2192".encode() in rendered
 
     def test_round_trips_through_parser(self) -> None:
         data = {"provider": {"ollama": {"models": {"qwen2.5-coder:7b": {"name": "x"}}}}}

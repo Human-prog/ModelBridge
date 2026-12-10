@@ -361,7 +361,6 @@ def test_download_wrong_plugin_license_rejected(
 
 
 def test_jwt_not_configured_returns_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-
     monkeypatch.delenv("MODELBRIDGE_MARKETPLACE_SECRET", raising=False)
     importlib.reload(api_module)
     monkeypatch.setattr(api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json")

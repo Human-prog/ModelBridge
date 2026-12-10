@@ -3010,6 +3010,21 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 )
             except (json.JSONDecodeError, ValueError) as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        # --- Business Context Switching Endpoints (POST) ---
+        if path.startswith("/api/business/"):
+            parts = path.split("/")
+            if len(parts) >= 4 and parts[3]:
+                business_id = parts[3]
+                if path == f"/api/business/{business_id}/projects":
+                    try:
+                        payload = json.loads(self._cached_body or b"")
+                    except (json.JSONDecodeError, ValueError):
+                        payload = {}
+                    result = api.business_projects(business_id)
+                    api._record_request(f"/api/business/{business_id}/projects", True)
+                    self._send_json(HTTPStatus.OK, result)
+                    return
+
             return
         if path == "/auth/oidc/session":
             query = dict(

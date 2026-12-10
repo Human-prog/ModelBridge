@@ -38,7 +38,6 @@ class MTLSHTTPAdapter(HTTPAdapter):
     def init_poolmanager(
         self, connections: int, maxsize: int, block: bool = False, **pool_kwargs: Any
     ) -> None:
-
         # Create a custom SSL context
         ssl_context = ssl.create_default_context(ssl.Purpose.SERVER_AUTH)
         ssl_context.load_cert_chain(certfile=str(self.cert_file), keyfile=str(self.key_file))

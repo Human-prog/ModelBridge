@@ -40,7 +40,7 @@ def test_revoke_license_reports_success(runner: CliRunner, monkeypatch: pytest.M
         assert req.header_items()  # Content-Type header set
         captured["body"] = (
             json.loads(req.data.decode())
-            if isinstance(req.data, (bytes, bytearray)) and req.data
+            if isinstance(req.data, bytes | bytearray) and req.data
             else {}
         )
         return _FakeResponse({"revoked": True})
