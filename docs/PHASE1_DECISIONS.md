@@ -122,9 +122,11 @@ import keyring
 
 SERVICE = "modelbridge"
 
+
 def store_oauth_tokens(tenant_id: str, provider: str, access: str, refresh: str):
     keyring.set_password(SERVICE, f"oauth/{provider}/{tenant_id}/access", access)
     keyring.set_password(SERVICE, f"oauth/{provider}/{tenant_id}/refresh", refresh)
+
 
 def get_oauth_tokens(tenant_id: str, provider: str) -> tuple[str, str] | None:
     access = keyring.get_password(SERVICE, f"oauth/{provider}/{tenant_id}/access")
