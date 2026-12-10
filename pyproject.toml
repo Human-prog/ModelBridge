@@ -59,8 +59,8 @@ auth = [
 ]
 
 sigstore = [
-    "sigstore>=2.0; python_version < '3.15'",
-    "cosign>=2.0; python_version < '3.15'",
+    "sigstore>=2.0; python_version < '3.14'",
+    "cosign>=2.0; python_version < '3.14'",
 ]
 
 [project.scripts]
