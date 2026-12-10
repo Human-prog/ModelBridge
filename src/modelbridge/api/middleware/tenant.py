@@ -5,8 +5,8 @@ Phase 1: Resolves tenant from request context (header, subdomain, mTLS cert).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
-from uuid import UUID
 
 from modelbridge.api.middleware.tenant_context import TenantContext
 from modelbridge.persistence.services import Services
@@ -86,9 +86,9 @@ class TenantMiddleware:
         """Check if tenant has quota for a resource."""
         return self._services.tenants.check_quota(tenant.id, required_resource, current_count)
 
-    def middleware(self, handler):
+    def middleware(self, handler: Callable[..., Any]) -> Callable[..., Any]:
         """Decorator to inject tenant context into request handler."""
-        def wrapped(self_handler, *args, **kwargs):
+        def wrapped(self_handler: Any, *args: Any, **kwargs: Any) -> Any:
             # Extract headers from request
             headers = {}
             if hasattr(self_handler, 'headers'):

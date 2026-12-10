@@ -63,14 +63,14 @@ class TenantQuotas:
     def is_unlimited(self, resource: str) -> bool:
         """Check if a resource is unlimited for this plan."""
         value = getattr(self, resource)
-        return value < 0
+        return bool(value < 0)
 
     def check_quota(self, resource: str, current: int, requested: int = 1) -> bool:
         """Check if requested amount fits within quota."""
         if self.is_unlimited(resource):
             return True
         limit = getattr(self, resource)
-        return current + requested <= limit
+        return bool(current + requested <= limit)
 
 
 @dataclass(slots=True)
@@ -129,7 +129,7 @@ class IdentityProvider:
             client_secret=client_secret,
             jwks_uri="https://www.googleapis.com/oauth2/v3/certs",
             authorization_endpoint="https://accounts.google.com/o/oauth2/v2/auth",
-            token_endpoint="https://oauth2.googleapis.com/token",
+            token_endpoint="https://oauth2.googleapis.com/token",  # noqa: S106
             userinfo_endpoint="https://openidconnect.googleapis.com/v1/userinfo",
             scopes=("openid", "email", "profile"),
         )
@@ -171,7 +171,7 @@ class Tenant:
     # Computed
     quotas: TenantQuotas = field(default_factory=lambda: TenantQuotas.from_plan("free"))
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         self.quotas = TenantQuotas.from_plan(self.plan)
 
     def to_dict(self) -> dict[str, Any]:
@@ -243,11 +243,11 @@ class TenantRepository:
         if identity_provider:
             fields["identity_provider"] = identity_provider.to_dict()
         tenant = self._base.create(fields)
-        
+
         # Auto-generate default projects if requested
         if auto_generate_projects:
             self._create_default_projects(tenant["id"])
-        
+
         return tenant
 
     def _create_default_projects(self, tenant_id: str) -> None:

@@ -34,7 +34,8 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, ValidationError
 
-from modelbridge.api.middleware.tenant import TenantContext, TenantMiddleware, enforce_tenant_quota
+from modelbridge.api.middleware.tenant import TenantMiddleware, enforce_tenant_quota
+from modelbridge.api.middleware.tenant_context import TenantContext
 from modelbridge.auth import Principal
 from modelbridge.auth.account import AccountAlreadyExistsError
 from modelbridge.auth.oidc import OIDCClient, OIDCConfig, OIDCError
@@ -73,8 +74,8 @@ from modelbridge.persistence.services import (
     NotFoundError,
     Services,
 )
-from modelbridge.persistence.tenant import Tenant
 from modelbridge.persistence.storage import StorageEngine
+from modelbridge.persistence.tenant import Tenant
 from modelbridge.providers.base import GeneratingProviderAdapter
 from modelbridge.security.audit import AuditLog
 from modelbridge.security.credentials import CredentialManager, CredentialNotManagedError
@@ -3021,11 +3022,11 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "session_id required"})
                 return
             try:
-                result = api.oidc_session(session_id=session_id)
-                if result is None:
+                session_result: dict[str, Any] | None = api.oidc_session(session_id=session_id)
+                if session_result is None:
                     self._send_json(HTTPStatus.NOT_FOUND, {"error": "session not found or expired"})
                 else:
-                    self._send_json(HTTPStatus.OK, result)
+                    self._send_json(HTTPStatus.OK, session_result)
             except ValueError as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return

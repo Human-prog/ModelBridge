@@ -18,8 +18,8 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
-from modelbridge.persistence.tenant import TenantRepository
 from modelbridge.persistence.storage import StorageEngine
+from modelbridge.persistence.tenant import TenantRepository
 
 
 def _now_iso() -> str:

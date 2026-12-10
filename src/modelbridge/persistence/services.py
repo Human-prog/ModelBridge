@@ -15,15 +15,13 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
+from modelbridge.api.middleware.tenant_context import TenantContext
 from modelbridge.core.errors import ModelBridgeError
 from modelbridge.persistence.repositories import Repositories
-from modelbridge.api.middleware.tenant_context import TenantContext
 from modelbridge.persistence.tenant import (
-    IdentityProvider,
-    Tenant,
-    TenantQuotas,
-    PLAN_QUOTAS,
     TENANT_PLANS,
+    IdentityProvider,
+    TenantQuotas,
 )
 
 
@@ -363,7 +361,7 @@ class TenantService:
 
     def update_tenant(self, tenant_id: str, fields: dict[str, Any]) -> dict[str, Any]:
         """Update tenant fields (validated)."""
-        tenant = self.get_tenant(tenant_id)  # Validates existence
+        self.get_tenant(tenant_id)  # Validates existence
 
         # Prevent changing ID/slug
         fields.pop("id", None)
@@ -460,15 +458,14 @@ class Services:
 
 
 __all__ = [
-    "ServiceError",
-    "ValidationError",
-    "NotFoundError",
-    "ConflictError",
-    "ProjectService",
     "AgentService",
-    "WorkflowService",
-    "ExecutionService",
     "AuditService",
-    "TenantService",
+    "ExecutionService",
+    "NotFoundError",
+    "ProjectService",
+    "ServiceError",
     "Services",
+    "TenantService",
+    "ValidationError",
+    "WorkflowService",
 ]
