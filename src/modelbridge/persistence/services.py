@@ -426,9 +426,7 @@ class TenantService:
         tenant = self.get_tenant(tenant_id)
         return TenantQuotas.from_plan(tenant.get("plan", "free"))
 
-    def check_quota(
-        self, tenant_id: str, resource: str, current: int, requested: int = 1
-    ) -> bool:
+    def check_quota(self, tenant_id: str, resource: str, current: int, requested: int = 1) -> bool:
         """Check if requested amount fits within tenant quota."""
         quotas = self.get_quotas(tenant_id)
         return quotas.check_quota(resource, current, requested)

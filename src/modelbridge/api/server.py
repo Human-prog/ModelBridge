@@ -1625,9 +1625,7 @@ class LocalAPIServer:
         client = self._get_tenant_oidc_client(tenant_id)
         return client, tenant_id
 
-    def _create_session(
-        self, tenant_id: str, principal_id: str, id_token: dict[str, Any]
-    ) -> str:
+    def _create_session(self, tenant_id: str, principal_id: str, id_token: dict[str, Any]) -> str:
         """Create a session and return session ID."""
         import secrets
         import time
@@ -1685,9 +1683,7 @@ class LocalAPIServer:
             "tenant_id": tenant_id,
         }
 
-    def oidc_callback_tenant(
-        self, code: str, state: str
-    ) -> dict[str, Any]:
+    def oidc_callback_tenant(self, code: str, state: str) -> dict[str, Any]:
         """Handle OIDC callback for a specific tenant and create session."""
         if not self._oidc_enabled:
             raise ValueError("OIDC is not enabled")
@@ -1696,9 +1692,7 @@ class LocalAPIServer:
         if client is None or tenant_id is None:
             raise ValueError("Invalid or expired state parameter, or no OIDC provider configured")
 
-        token_response, id_token = self._run_async(
-            client.exchange_code(code=code, state=state)
-        )
+        token_response, id_token = self._run_async(client.exchange_code(code=code, state=state))
 
         # Extract principal ID from ID token
         principal_id = id_token.get("sub") if hasattr(id_token, "get") else str(id_token)
@@ -3007,7 +3001,13 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                     return
                 result = api.oidc_logout(session_id=session_id)
                 # Clear session cookie
-                self._send_json(HTTPStatus.OK, result, headers={"Set-Cookie": "session_id=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0"})
+                self._send_json(
+                    HTTPStatus.OK,
+                    result,
+                    headers={
+                        "Set-Cookie": "session_id=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0"
+                    },
+                )
             except (json.JSONDecodeError, ValueError) as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return

@@ -128,7 +128,9 @@ class ProjectRepository(BaseRepository):
     def __init__(self, engine: StorageEngine) -> None:
         super().__init__(engine, "projects")
 
-    def create_project(self, name: str, description: str = "", tenant_id: str | None = None) -> dict[str, Any]:
+    def create_project(
+        self, name: str, description: str = "", tenant_id: str | None = None
+    ) -> dict[str, Any]:
         fields: dict[str, Any] = {"name": name, "description": description}
         if tenant_id:
             fields["tenant_id"] = tenant_id

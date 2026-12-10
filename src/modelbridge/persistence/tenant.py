@@ -135,7 +135,9 @@ class IdentityProvider:
         )
 
     @classmethod
-    def microsoft(cls, client_id: str, client_secret: str, tenant_id: str = "common") -> IdentityProvider:
+    def microsoft(
+        cls, client_id: str, client_secret: str, tenant_id: str = "common"
+    ) -> IdentityProvider:
         """Create a Microsoft Entra ID (Azure AD) OIDC provider configuration."""
         return cls(
             provider="microsoft",
@@ -182,7 +184,9 @@ class Tenant:
             "name": self.name,
             "plan": self.plan,
             "status": self.status,
-            "identity_provider": self.identity_provider.to_dict() if self.identity_provider else None,
+            "identity_provider": self.identity_provider.to_dict()
+            if self.identity_provider
+            else None,
             "mtls_ca_cert": self.mtls_ca_cert,
             "mtls_server_cert": self.mtls_server_cert,
             # mtls_server_key never stored here - in keyring
@@ -269,7 +273,9 @@ class TenantRepository:
         """List all tenants."""
         records = self._base.list()
         if active_only:
-            records = [r for r in records if r.get("status") == "active" and r.get("deleted_at") is None]
+            records = [
+                r for r in records if r.get("status") == "active" and r.get("deleted_at") is None
+            ]
         return records
 
     def update_tenant(self, tenant_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
@@ -284,7 +290,9 @@ class TenantRepository:
             raise ValueError(f"Invalid plan: {plan}")
         return self._base.update(tenant_id, {"plan": plan})
 
-    def update_identity_provider(self, tenant_id: str, idp: IdentityProvider | None) -> dict[str, Any] | None:
+    def update_identity_provider(
+        self, tenant_id: str, idp: IdentityProvider | None
+    ) -> dict[str, Any] | None:
         """Update tenant's OIDC identity provider."""
         fields: dict[str, Any] = {}
         if idp:
@@ -313,10 +321,13 @@ class TenantRepository:
 
     def delete_tenant(self, tenant_id: str) -> dict[str, Any] | None:
         """Soft-delete a tenant."""
-        return self._base.update(tenant_id, {
-            "status": "deleted",
-            "deleted_at": _now_iso(),
-        })
+        return self._base.update(
+            tenant_id,
+            {
+                "status": "deleted",
+                "deleted_at": _now_iso(),
+            },
+        )
 
 
 # Convenience: add TenantRepository to Repositories container

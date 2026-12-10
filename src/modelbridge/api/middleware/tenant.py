@@ -82,16 +82,19 @@ class TenantMiddleware:
             return parts[0]
         return None
 
-    def validate_tenant_access(self, tenant: Tenant, required_resource: str, current_count: int) -> bool:
+    def validate_tenant_access(
+        self, tenant: Tenant, required_resource: str, current_count: int
+    ) -> bool:
         """Check if tenant has quota for a resource."""
         return self._services.tenants.check_quota(tenant.id, required_resource, current_count)
 
     def middleware(self, handler: Callable[..., Any]) -> Callable[..., Any]:
         """Decorator to inject tenant context into request handler."""
+
         def wrapped(self_handler: Any, *args: Any, **kwargs: Any) -> Any:
             # Extract headers from request
             headers = {}
-            if hasattr(self_handler, 'headers'):
+            if hasattr(self_handler, "headers"):
                 headers = {k.lower(): v for k, v in self_handler.headers.items()}
 
             host = headers.get("host")
@@ -134,10 +137,14 @@ def require_tenant_id() -> str:
     return TenantContext.require_tenant_id()
 
 
-def enforce_tenant_quota(services: Services, resource: str, current_count: int, requested: int = 1) -> None:
+def enforce_tenant_quota(
+    services: Services, resource: str, current_count: int, requested: int = 1
+) -> None:
     """Enforce tenant quota for a resource; raise if exceeded."""
     tenant_id = require_tenant_id()
     if not services.tenants.check_quota(tenant_id, resource, current_count, requested):
         quotas = services.tenants.get_quotas(tenant_id)
         limit = getattr(quotas, resource)
-        raise ValueError(f"Quota exceeded for {resource}: limit={limit}, current={current_count}, requested={requested}")
+        raise ValueError(
+            f"Quota exceeded for {resource}: limit={limit}, current={current_count}, requested={requested}"
+        )
