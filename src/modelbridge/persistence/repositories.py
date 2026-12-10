@@ -127,14 +127,22 @@ class ProjectRepository(BaseRepository):
     def __init__(self, engine: StorageEngine) -> None:
         super().__init__(engine, "projects")
 
-    def create_project(self, name: str, description: str = "") -> dict[str, Any]:
-        return self.create({"name": name, "description": description})
+    def create_project(
+        self, name: str, description: str = "", workspace_id: str | None = None
+    ) -> dict[str, Any]:
+        fields: dict[str, Any] = {"name": name, "description": description}
+        if workspace_id:
+            fields["workspace_id"] = workspace_id
+        return self.create(fields)
 
     def get_project(self, project_id: str) -> dict[str, Any] | None:
         return self.get(project_id)
 
-    def list_projects(self) -> list[dict[str, Any]]:
-        return self.list()
+    def list_projects(self, workspace_id: str | None = None) -> list[dict[str, Any]]:
+        records = self.list()
+        if workspace_id is not None:
+            records = [r for r in records if r.get("workspace_id") == workspace_id]
+        return records
 
 
 class AgentRepository(BaseRepository):

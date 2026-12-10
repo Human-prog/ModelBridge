@@ -44,6 +44,7 @@ from modelbridge.auth.webauthn import (
     WebAuthnManager,
     principal_from_webauthn_user,
 )
+from modelbridge.billing.metering import MeteringService
 from modelbridge.business import agent_business_permissions, current_business_id, current_project_id
 from modelbridge.capability import BuiltinCapability, CapabilityCatalog
 from modelbridge.config.paths import resolve_paths
@@ -88,6 +89,7 @@ from modelbridge.security.token_rotation import (
     create_request_signer,
     create_token_manager,
 )
+from modelbridge.workspaces.service import WorkspaceService
 
 LOGGER = logging.getLogger(__name__)
 
@@ -393,7 +395,8 @@ class LocalAPIServer:
         self._context_archives: list[dict[str, Any]] = []
         self._transformations: list[dict[str, Any]] = []
         self._notifications: list[dict[str, Any]] = []
-        self._workspaces: list[dict[str, Any]] = [{"id": "default", "name": "Default Workspace"}]
+        self._workspaces_service: WorkspaceService | None = None
+        self._metering: MeteringService | None = None
         self._permissions: list[dict[str, Any]] = []
         # Durable JSON storage layer (Milestone 2) — lazily initialized.
         self._storage_engine: StorageEngine | None = None
@@ -482,6 +485,27 @@ class LocalAPIServer:
                 self._repos = Repositories(self._storage_engine)
             self._services = Services(self._repos)
         return self._services
+
+    @property
+    def workspaces_service(self) -> WorkspaceService:
+        """Lazy workspace/membership service sharing the storage engine."""
+        if self._workspaces_service is None:
+            self._workspaces_service = WorkspaceService(self.storage_engine)
+        return self._workspaces_service
+
+    @property
+    def metering(self) -> MeteringService:
+        """Lazy billing-metering service sharing the storage engine."""
+        if self._metering is None:
+            self._metering = MeteringService(self.storage_engine)
+        return self._metering
+
+    @property
+    def storage_engine(self) -> StorageEngine:
+        """Lazy storage engine, ensuring the ``services`` path initializes it."""
+        if self._storage_engine is None:
+            _ = self.services
+        return cast(StorageEngine, self._storage_engine)
 
     @property
     def capability_gateway(self) -> CapabilityExecutionService:
@@ -1871,17 +1895,60 @@ class LocalAPIServer:
         return list(self._notifications)
 
     def list_workspaces(self) -> list[dict[str, Any]]:
-        return list(self._workspaces)
+        return self.workspaces_service.list_workspaces()
+
+    def create_workspace(self, data: dict[str, Any]) -> dict[str, Any]:
+        name = data.get("name", "")
+        description = data.get("description", "")
+        owner_id = data.get("owner_id")
+        if not name or not name.strip():
+            raise ValidationError("Workspace name must not be blank")
+        result = self.workspaces_service.create_workspace(name.strip(), description, owner_id)
+        self.metering.record_usage(result["id"], "workspaces", quantity=1, principal_id=owner_id)
+        return result
+
+    def get_workspace(self, workspace_id: str) -> dict[str, Any]:
+        ws = self.workspaces_service.get_workspace(workspace_id)
+        if ws is None:
+            raise NotFoundError(f"Workspace {workspace_id!r} not found")
+        return ws
+
+    def add_workspace_member(self, workspace_id: str, data: dict[str, Any]) -> dict[str, Any]:
+        user_id = data.get("user_id", "")
+        role = data.get("role", "member")
+        if not user_id:
+            raise ValidationError("user_id is required")
+        result = self.workspaces_service.add_member(workspace_id, user_id, role)
+        self.metering.record_usage(workspace_id, "members", quantity=1, principal_id=user_id)
+        return result
+
+    def remove_workspace_member(self, workspace_id: str, user_id: str) -> None:
+        if not self.workspaces_service.remove_member(workspace_id, user_id):
+            raise NotFoundError(
+                f"Membership for user {user_id!r} in workspace {workspace_id!r} not found"
+            )
+
+    def list_workspace_members(self, workspace_id: str) -> list[dict[str, Any]]:
+        return self.workspaces_service.list_members(workspace_id)
+
+    def get_workspace_user_role(self, workspace_id: str, user_id: str) -> str | None:
+        return self.workspaces_service.get_user_role(workspace_id, user_id)
 
     # --- Milestone 2: durable storage endpoints ---
 
-    def list_projects(self) -> list[dict[str, Any]]:
-        return self.services.projects.list_projects()
+    def list_projects(self, workspace_id: str | None = None) -> list[dict[str, Any]]:
+        return self.services.projects.list_projects(workspace_id)
 
     def create_project(self, data: dict[str, Any]) -> dict[str, Any]:
         name = data.get("name", "")
         description = data.get("description", "")
-        return self.services.projects.create_project(name, description)
+        workspace_id = data.get("workspace_id")
+        result = self.services.projects.create_project(name, description, workspace_id)
+        if workspace_id:
+            self.metering.record_usage(
+                workspace_id, "projects", quantity=1, principal_id=result.get("id")
+            )
+        return result
 
     def get_project(self, project_id: str) -> dict[str, Any]:
         return self.services.projects.get_project(project_id)
@@ -2359,6 +2426,43 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, api.list_workspaces())
         elif path == "/api/projects":
             self._send_json(HTTPStatus.OK, api.list_projects())
+        elif path.startswith("/api/workspaces/"):
+            api._record_request("/api/workspaces/<id>")
+            parts = path[len("/api/workspaces/") :].split("/")
+            workspace_id = parts[0]
+            if len(parts) == 1:
+                try:
+                    self._send_json(HTTPStatus.OK, api.get_workspace(workspace_id))
+                except NotFoundError:
+                    self._send_json(
+                        HTTPStatus.NOT_FOUND,
+                        {"error": "workspace not found", "workspace_id": workspace_id},
+                    )
+            elif len(parts) == 2 and parts[1] == "members":
+                self._send_json(HTTPStatus.OK, api.list_workspace_members(workspace_id))
+            elif len(parts) == 3 and parts[1] == "members" and parts[2]:
+                role = api.get_workspace_user_role(workspace_id, parts[2])
+                if role is None:
+                    self._send_json(
+                        HTTPStatus.NOT_FOUND,
+                        {
+                            "error": "membership not found",
+                            "workspace_id": workspace_id,
+                            "user_id": parts[2],
+                        },
+                    )
+                else:
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {
+                            "workspace_id": workspace_id,
+                            "user_id": parts[2],
+                            "role": role,
+                        },
+                    )
+            else:
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+            return
         elif path == "/api/executions":
             self._send_json(HTTPStatus.OK, api.list_executions())
         elif path == "/api/audits":
@@ -2649,10 +2753,72 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 if not code or not state:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": "code and state required"})
                     return
+            except (json.JSONDecodeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        # --- Business Context Switching Endpoints (POST) ---
+        if path.startswith("/api/business/"):
+            parts = path.split("/")
+            if len(parts) >= 4 and parts[3]:
+                business_id = parts[3]
+                if path == f"/api/business/{business_id}/projects":
+                    try:
+                        payload = json.loads(self._cached_body or b"")
+                    except (json.JSONDecodeError, ValueError):
+                        payload = {}
+                    result = api.list_business_projects(business_id)
+                    api._record_request(f"/api/business/{business_id}/projects", True)
+                    self._send_json(HTTPStatus.OK, result)
+                    return
+
+        if path.startswith("/api/agent/"):
+            parts = path.split("/")
+            if len(parts) >= 4 and parts[3]:
+                agent_id = parts[3]
+                if "/register" in path:
+                    try:
+                        payload = json.loads(self._cached_body or b"")
+                    except (json.JSONDecodeError, ValueError):
+                        payload = {}
+                    result = api.agent_register(
+                        agent_id=agent_id,
+                        name=payload.get("name", ""),
+                        provider=payload.get("provider", ""),
+                        connection_type=payload.get("connection_type", ""),
+                        permitted_businesses=payload.get("permitted_businesses", []),
+                        permitted_projects=payload.get("permitted_projects", []),
+                    )
+                    api._record_request(f"/api/agent/{agent_id}/register", True)
+                    self._send_json(HTTPStatus.OK, result)
+                    return
+                elif "/permissions" in path:
+                    try:
+                        payload = json.loads(self._cached_body or b"")
+                    except (json.JSONDecodeError, ValueError):
+                        payload = {}
+                    result = api.agent_update_permissions(
+                        agent_id=agent_id,
+                        permitted_businesses=payload.get("permitted_businesses", []),
+                        permitted_projects=payload.get("permitted_projects", []),
+                    )
+                    api._record_request(f"/api/agent/{agent_id}/permissions", True)
+                    self._send_json(HTTPStatus.OK, result)
+                    return
+                elif "/revoke" in path:
+                    try:
+                        payload = json.loads(self._cached_body or b"")
+                    except (json.JSONDecodeError, ValueError):
+                        payload = {}
+                    result = api.agent_revoke_access(
+                        agent_id=agent_id,
+                        business_id=payload.get("business_id"),
+                        project_id=payload.get("project_id"),
+                    )
+                    api._record_request(f"/api/agent/{agent_id}/revoke", True)
+                    self._send_json(HTTPStatus.OK, result)
+                    return
+
                 result = api.oidc_callback(code=code, state=state)
                 self._send_json(HTTPStatus.OK, result)
-            except (json.JSONDecodeError, ValueError, OIDCError) as exc:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
         # --- WebAuthn/FIDO2 Authentication Endpoints (public) ---
         if path == "/auth/webauthn/register/complete":
@@ -2729,6 +2895,50 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         if not self._check_rate_limit(principal):
             return
         self._principal = principal
+        if path == "/api/workspaces":
+            api._record_request(path, True)
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid Content-Length"})
+                return
+            try:
+                payload = json.loads(self._cached_body or b"{}")
+            except (json.JSONDecodeError, ValueError):
+                payload = {}
+            try:
+                result = api.create_workspace(payload)
+                self._send_json(HTTPStatus.OK, result)
+            except ValidationError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        if (
+            path.startswith("/api/workspaces/")
+            and path.count("/") == 3
+            and path.endswith("/members")
+        ):
+            api._record_request("/api/workspaces/<id>/members", True)
+            workspace_id = path[len("/api/workspaces/") : -len("/members")]
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid Content-Length"})
+                return
+            try:
+                payload = json.loads(self._cached_body or b"{}")
+            except (json.JSONDecodeError, ValueError):
+                payload = {}
+            try:
+                result = api.add_workspace_member(workspace_id, payload)
+                self._send_json(HTTPStatus.OK, result)
+            except (ValidationError, NotFoundError) as exc:
+                status = (
+                    HTTPStatus.NOT_FOUND
+                    if isinstance(exc, NotFoundError)
+                    else HTTPStatus.BAD_REQUEST
+                )
+                self._send_json(status, {"error": str(exc)})
+            return
         if path == "/api/add-key":
             api._record_request(path, success=False)
             self._send_json(

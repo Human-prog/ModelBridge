@@ -41,10 +41,12 @@ class ProjectService:
     def __init__(self, repos: Repositories) -> None:
         self._repos = repos
 
-    def create_project(self, name: str, description: str = "") -> dict[str, Any]:
+    def create_project(
+        self, name: str, description: str = "", workspace_id: str | None = None
+    ) -> dict[str, Any]:
         if not name or not name.strip():
             raise ValidationError("Project name must not be blank")
-        return self._repos.projects.create_project(name.strip(), description)
+        return self._repos.projects.create_project(name.strip(), description, workspace_id)
 
     def get_project(self, project_id: str) -> dict[str, Any]:
         project = self._repos.projects.get_project(project_id)
@@ -52,8 +54,8 @@ class ProjectService:
             raise NotFoundError(f"Project {project_id!r} not found")
         return project
 
-    def list_projects(self) -> list[dict[str, Any]]:
-        return self._repos.projects.list_projects()
+    def list_projects(self, workspace_id: str | None = None) -> list[dict[str, Any]]:
+        return self._repos.projects.list_projects(workspace_id)
 
     def delete_project(self, project_id: str) -> None:
         # Guard: refuse deletion if agents or workflows reference this project
