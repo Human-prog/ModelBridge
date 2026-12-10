@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
+from modelbridge.persistence.tenant import TenantRepository
 from modelbridge.persistence.storage import StorageEngine
 
 
@@ -127,14 +128,22 @@ class ProjectRepository(BaseRepository):
     def __init__(self, engine: StorageEngine) -> None:
         super().__init__(engine, "projects")
 
-    def create_project(self, name: str, description: str = "") -> dict[str, Any]:
-        return self.create({"name": name, "description": description})
+    def create_project(self, name: str, description: str = "", tenant_id: str | None = None) -> dict[str, Any]:
+        fields: dict[str, Any] = {"name": name, "description": description}
+        if tenant_id:
+            fields["tenant_id"] = tenant_id
+        return self.create(fields)
 
     def get_project(self, project_id: str) -> dict[str, Any] | None:
         return self.get(project_id)
 
-    def list_projects(self) -> list[dict[str, Any]]:
+    def list_projects(self, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        if tenant_id:
+            return self.filter(lambda _, r: r.get("tenant_id") == tenant_id)
         return self.list()
+
+    def count_projects(self, tenant_id: str) -> int:
+        return len(self.list_projects(tenant_id))
 
 
 class AgentRepository(BaseRepository):
@@ -318,6 +327,7 @@ class Repositories:
 
     def __init__(self, engine: StorageEngine) -> None:
         self._engine = engine
+        self.tenants = TenantRepository(engine)
         self.projects = ProjectRepository(engine)
         self.agents = AgentRepository(engine)
         self.workflows = WorkflowRepository(engine)

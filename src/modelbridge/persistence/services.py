@@ -17,6 +17,14 @@ from typing import Any, ClassVar
 
 from modelbridge.core.errors import ModelBridgeError
 from modelbridge.persistence.repositories import Repositories
+from modelbridge.api.middleware.tenant_context import TenantContext
+from modelbridge.persistence.tenant import (
+    IdentityProvider,
+    Tenant,
+    TenantQuotas,
+    PLAN_QUOTAS,
+    TENANT_PLANS,
+)
 
 
 class ServiceError(ModelBridgeError):
@@ -44,7 +52,9 @@ class ProjectService:
     def create_project(self, name: str, description: str = "") -> dict[str, Any]:
         if not name or not name.strip():
             raise ValidationError("Project name must not be blank")
-        return self._repos.projects.create_project(name.strip(), description)
+        tenant_id = TenantContext.get_tenant_id()
+        project = self._repos.projects.create_project(name.strip(), description, tenant_id)
+        return project
 
     def get_project(self, project_id: str) -> dict[str, Any]:
         project = self._repos.projects.get_project(project_id)
@@ -53,7 +63,12 @@ class ProjectService:
         return project
 
     def list_projects(self) -> list[dict[str, Any]]:
-        return self._repos.projects.list_projects()
+        tenant_id = TenantContext.get_tenant_id()
+        return self._repos.projects.list_projects(tenant_id)
+
+    def count_projects(self) -> int:
+        tenant_id = TenantContext.require_tenant_id()
+        return self._repos.projects.count_projects(tenant_id)
 
     def delete_project(self, project_id: str) -> None:
         # Guard: refuse deletion if agents or workflows reference this project
@@ -280,11 +295,153 @@ class AuditService:
         return self._repos.audits.list_audits(action, target_type)
 
 
+class TenantService:
+    """Service for Tenant lifecycle and multi-tenant operations."""
+
+    def __init__(self, repos: Repositories) -> None:
+        self._repos = repos
+
+    def create_tenant(
+        self,
+        slug: str,
+        name: str,
+        plan: str = "free",
+        identity_provider: IdentityProvider | None = None,
+    ) -> dict[str, Any]:
+        """Create a new tenant with default projects."""
+        if not slug or not slug.strip():
+            raise ValidationError("Tenant slug must not be blank")
+        if not name or not name.strip():
+            raise ValidationError("Tenant name must not be blank")
+        if plan not in TENANT_PLANS:
+            raise ValidationError(f"Invalid plan: {plan}. Must be one of {TENANT_PLANS}")
+
+        # Check slug uniqueness
+        existing = self._repos.tenants.get_tenant_by_slug(slug.strip())
+        if existing:
+            raise ValidationError(f"Tenant slug {slug!r} already exists")
+
+        tenant = self._repos.tenants.create_tenant(
+            slug=slug.strip(),
+            name=name.strip(),
+            plan=plan,
+            identity_provider=identity_provider,
+            auto_generate_projects=False,  # We handle projects here
+        )
+
+        # Auto-generate 2 default projects
+        self._repos.projects.create_project(
+            "Default Project",
+            "Default project created automatically for this tenant",
+            tenant["id"],
+        )
+        self._repos.projects.create_project(
+            "Sandbox",
+            "Sandbox environment for testing",
+            tenant["id"],
+        )
+
+        return tenant
+
+    def get_tenant(self, tenant_id: str) -> dict[str, Any]:
+        """Get tenant by ID."""
+        tenant = self._repos.tenants.get_tenant(tenant_id)
+        if tenant is None:
+            raise NotFoundError(f"Tenant {tenant_id!r} not found")
+        return tenant
+
+    def get_tenant_by_slug(self, slug: str) -> dict[str, Any]:
+        """Get tenant by slug."""
+        tenant = self._repos.tenants.get_tenant_by_slug(slug)
+        if tenant is None:
+            raise NotFoundError(f"Tenant with slug {slug!r} not found")
+        return tenant
+
+    def list_tenants(self, active_only: bool = True) -> list[dict[str, Any]]:
+        """List all tenants."""
+        return self._repos.tenants.list_tenants(active_only=active_only)
+
+    def update_tenant(self, tenant_id: str, fields: dict[str, Any]) -> dict[str, Any]:
+        """Update tenant fields (validated)."""
+        tenant = self.get_tenant(tenant_id)  # Validates existence
+
+        # Prevent changing ID/slug
+        fields.pop("id", None)
+        fields.pop("slug", None)
+
+        # Validate plan if changing
+        if "plan" in fields and fields["plan"] not in TENANT_PLANS:
+            raise ValidationError(f"Invalid plan: {fields['plan']}")
+
+        # Validate identity_provider if changing
+        if "identity_provider" in fields and fields["identity_provider"] is not None:
+            idp_data = fields["identity_provider"]
+            if not isinstance(idp_data, dict):
+                raise ValidationError("identity_provider must be a dict")
+            # Validate required fields
+            for req in ("provider", "issuer", "client_id"):
+                if req not in idp_data:
+                    raise ValidationError(f"identity_provider missing required field: {req}")
+            if idp_data["provider"] not in ("google", "microsoft"):
+                raise ValidationError("identity_provider.provider must be 'google' or 'microsoft'")
+
+        result = self._repos.tenants.update_tenant(tenant_id, fields)
+        if result is None:
+            raise NotFoundError(f"Tenant {tenant_id!r} not found")
+        return result
+
+    def update_plan(self, tenant_id: str, plan: str) -> dict[str, Any]:
+        """Update tenant plan."""
+        if plan not in TENANT_PLANS:
+            raise ValidationError(f"Invalid plan: {plan}")
+        result = self._repos.tenants.update_plan(tenant_id, plan)
+        if result is None:
+            raise NotFoundError(f"Tenant {tenant_id!r} not found")
+        return result
+
+    def update_identity_provider(
+        self, tenant_id: str, idp: IdentityProvider | None
+    ) -> dict[str, Any]:
+        """Update tenant's OIDC identity provider."""
+        self.get_tenant(tenant_id)  # Validates existence
+        result = self._repos.tenants.update_identity_provider(tenant_id, idp)
+        if result is None:
+            raise NotFoundError(f"Tenant {tenant_id!r} not found")
+        return result
+
+    def suspend_tenant(self, tenant_id: str) -> dict[str, Any]:
+        """Suspend a tenant."""
+        result = self._repos.tenants.suspend_tenant(tenant_id)
+        if result is None:
+            raise NotFoundError(f"Tenant {tenant_id!r} not found")
+        return result
+
+    def delete_tenant(self, tenant_id: str) -> dict[str, Any]:
+        """Soft-delete a tenant."""
+        result = self._repos.tenants.delete_tenant(tenant_id)
+        if result is None:
+            raise NotFoundError(f"Tenant {tenant_id!r} not found")
+        return result
+
+    def get_quotas(self, tenant_id: str) -> TenantQuotas:
+        """Get quotas for a tenant."""
+        tenant = self.get_tenant(tenant_id)
+        return TenantQuotas.from_plan(tenant.get("plan", "free"))
+
+    def check_quota(
+        self, tenant_id: str, resource: str, current: int, requested: int = 1
+    ) -> bool:
+        """Check if requested amount fits within tenant quota."""
+        quotas = self.get_quotas(tenant_id)
+        return quotas.check_quota(resource, current, requested)
+
+
 class Services:
     """Container for all services sharing a single Repositories instance."""
 
     def __init__(self, repos: Repositories) -> None:
         self._repos = repos
+        self.tenants = TenantService(repos)
         self.projects = ProjectService(repos)
         self.agents = AgentService(repos)
         self.workflows = WorkflowService(repos)
@@ -300,3 +457,18 @@ class Services:
 
     def doctor_check(self) -> dict[str, Any]:
         return self._repos.doctor_check()
+
+
+__all__ = [
+    "ServiceError",
+    "ValidationError",
+    "NotFoundError",
+    "ConflictError",
+    "ProjectService",
+    "AgentService",
+    "WorkflowService",
+    "ExecutionService",
+    "AuditService",
+    "TenantService",
+    "Services",
+]

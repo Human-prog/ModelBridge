@@ -34,6 +34,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, ValidationError
 
+from modelbridge.api.middleware.tenant import TenantContext, TenantMiddleware, enforce_tenant_quota
 from modelbridge.auth import Principal
 from modelbridge.auth.account import AccountAlreadyExistsError
 from modelbridge.auth.oidc import OIDCClient, OIDCConfig, OIDCError
@@ -72,6 +73,7 @@ from modelbridge.persistence.services import (
     NotFoundError,
     Services,
 )
+from modelbridge.persistence.tenant import Tenant
 from modelbridge.persistence.storage import StorageEngine
 from modelbridge.providers.base import GeneratingProviderAdapter
 from modelbridge.security.audit import AuditLog
@@ -432,13 +434,22 @@ class LocalAPIServer:
         )
         # Authentication service (Phase 1: password-based accounts)
         self._auth_service: AuthService = AuthService()
+        # Tenant middleware (Phase 1: multi-tenant)
+        self._tenant_middleware: TenantMiddleware | None = None
+        self._default_tenant_id: str | None = None
         # Async executor for OIDC operations
         self._async_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="oidc-async")
-        # OIDC client (OpenID Connect)
+        # OIDC client (OpenID Connect) - global fallback
         self._oidc_enabled = oidc_enabled
         self._oidc_client: OIDCClient | None = None
         if oidc_enabled and oidc_config is not None:
             self._oidc_client = OIDCClient(oidc_config)
+        # Per-tenant OIDC clients (multi-tenant)
+        self._oidc_clients: dict[str, OIDCClient] = {}
+        self._state_tenant_map: dict[str, str] = {}  # state -> tenant_id
+        # Session store: session_id -> {tenant_id, principal_id, created_at, expires_at, id_token}
+        self._sessions: dict[str, dict[str, Any]] = {}
+        self._session_ttl: int = 86400  # 24 hours
         # WebAuthn manager (FIDO2/Passkeys)
         self._webauthn_enabled = webauthn_enabled
         self._webauthn_manager: WebAuthnManager | None = None
@@ -481,7 +492,47 @@ class LocalAPIServer:
             if self._repos is None:
                 self._repos = Repositories(self._storage_engine)
             self._services = Services(self._repos)
+            # Initialize tenant middleware
+            if self._tenant_middleware is None:
+                self._tenant_middleware = TenantMiddleware(
+                    self._services,
+                    default_tenant_id=self._default_tenant_id,
+                    enable_subdomain=False,  # Subdomain routing not yet implemented
+                )
         return self._services
+
+    @property
+    def tenant_middleware(self) -> TenantMiddleware | None:
+        """Get the tenant middleware (initializes persistence if needed)."""
+        _ = self.services  # Force initialization
+        # Ensure default tenant exists for local development
+        if not self._default_tenant_id:
+            self.ensure_default_tenant()
+            # Update middleware with the new default tenant ID
+            if self._tenant_middleware:
+                self._tenant_middleware._default_tenant_id = self._default_tenant_id
+        return self._tenant_middleware
+
+    def ensure_default_tenant(self) -> Tenant | None:
+        """Create and return a default tenant for local development."""
+        services = self.services  # Force initialization
+        if self._default_tenant_id:
+            # Already have a default tenant ID - try to get it
+            tenant = services.tenants._repos.tenants.get_tenant(self._default_tenant_id)
+            if tenant:
+                return Tenant.from_dict(tenant)
+
+        # Create a default tenant if none exists
+        try:
+            default = services.tenants.create_tenant(
+                slug="local",
+                name="Local Development",
+                plan="free",
+            )
+            self._default_tenant_id = default["id"]
+            return Tenant.from_dict(default)
+        except Exception:
+            return None
 
     @property
     def capability_gateway(self) -> CapabilityExecutionService:
@@ -1525,6 +1576,191 @@ class LocalAPIServer:
             ],
         }
 
+    # --- Per-Tenant OIDC Authentication (Multi-Tenant) ---
+
+    def _get_tenant_oidc_client(self, tenant_id: str) -> OIDCClient | None:
+        """Get or create OIDC client for a tenant."""
+        if tenant_id in self._oidc_clients:
+            return self._oidc_clients[tenant_id]
+
+        # Load tenant and its identity provider
+        tenant = self.services.tenants.get_tenant(tenant_id)
+        if not tenant or not tenant.get("identity_provider"):
+            return None
+
+        ip = tenant["identity_provider"]
+        if ip.get("provider_type") not in ("google", "microsoft"):
+            return None
+
+        # Build OIDC config from tenant's identity provider
+        from modelbridge.auth.oidc import OIDCConfig
+
+        if ip["provider_type"] == "google":
+            issuer = "https://accounts.google.com"
+            scopes = ip.get("scopes") or ["openid", "email", "profile"]
+        else:  # microsoft
+            tenant_domain = ip.get("tenant_id") or "common"
+            issuer = f"https://login.microsoftonline.com/{tenant_domain}/v2.0"
+            scopes = ip.get("scopes") or ["openid", "email", "profile"]
+
+        oidc_config = OIDCConfig(
+            issuer=issuer,
+            client_id=ip["client_id"],
+            client_secret=ip["client_secret"],
+            redirect_uri="",  # Will be set per-request
+            scopes=scopes,
+        )
+
+        client = OIDCClient(oidc_config)
+        self._oidc_clients[tenant_id] = client
+        return client
+
+    def _get_tenant_oidc_client_by_state(self, state: str) -> tuple[OIDCClient | None, str | None]:
+        """Get OIDC client for a tenant based on state parameter. Returns (client, tenant_id)."""
+        # Look up tenant_id from state mapping
+        tenant_id = self._state_tenant_map.pop(state, None)
+        if not tenant_id:
+            return None, None
+        client = self._get_tenant_oidc_client(tenant_id)
+        return client, tenant_id
+
+    def _create_session(
+        self, tenant_id: str, principal_id: str, id_token: dict[str, Any]
+    ) -> str:
+        """Create a session and return session ID."""
+        import secrets
+        import time
+
+        session_id = secrets.token_urlsafe(32)
+        now = time.time()
+        self._sessions[session_id] = {
+            "tenant_id": tenant_id,
+            "principal_id": principal_id,
+            "created_at": now,
+            "expires_at": now + self._session_ttl,
+            "id_token": id_token,
+        }
+        return session_id
+
+    def _get_session(self, session_id: str) -> dict[str, Any] | None:
+        """Get session by ID, return None if expired or not found."""
+        import time
+
+        session = self._sessions.get(session_id)
+        if not session:
+            return None
+        if session["expires_at"] < time.time():
+            del self._sessions[session_id]
+            return None
+        return session
+
+    def _delete_session(self, session_id: str) -> bool:
+        """Delete a session."""
+        if session_id in self._sessions:
+            del self._sessions[session_id]
+            return True
+        return False
+
+    def oidc_login(self, tenant_id: str, redirect_uri: str | None = None) -> dict[str, Any]:
+        """Start OIDC authorization flow for a specific tenant."""
+        if not self._oidc_enabled:
+            raise ValueError("OIDC is not enabled")
+
+        client = self._get_tenant_oidc_client(tenant_id)
+        if client is None:
+            raise ValueError(f"No OIDC provider configured for tenant {tenant_id}")
+
+        if redirect_uri is None:
+            redirect_uri = f"http://{self.host}:{self.port}/auth/oidc/callback"
+
+        auth_url, state = client.start_authorization(redirect_uri=redirect_uri)
+
+        # Store tenant_id mapping for callback
+        self._state_tenant_map[state.state] = tenant_id
+
+        return {
+            "authorization_url": auth_url,
+            "state": state.state,
+            "tenant_id": tenant_id,
+        }
+
+    def oidc_callback_tenant(
+        self, code: str, state: str
+    ) -> dict[str, Any]:
+        """Handle OIDC callback for a specific tenant and create session."""
+        if not self._oidc_enabled:
+            raise ValueError("OIDC is not enabled")
+
+        client, tenant_id = self._get_tenant_oidc_client_by_state(state)
+        if client is None or tenant_id is None:
+            raise ValueError("Invalid or expired state parameter, or no OIDC provider configured")
+
+        token_response, id_token = self._run_async(
+            client.exchange_code(code=code, state=state)
+        )
+
+        # Extract principal ID from ID token
+        principal_id = id_token.get("sub") if hasattr(id_token, "get") else str(id_token)
+
+        # Create session
+        session_id = self._create_session(tenant_id, principal_id, id_token)
+
+        # Return tokens + session cookie info
+        return {
+            "access_token": token_response.access_token,
+            "refresh_token": token_response.refresh_token,
+            "id_token": (
+                id_token.model_dump() if hasattr(id_token, "model_dump") else str(id_token)
+            ),
+            "expires_in": token_response.expires_in,
+            "token_type": token_response.token_type,
+            "session_id": session_id,
+            "tenant_id": tenant_id,
+            "principal_id": principal_id,
+        }
+
+    def oidc_logout(self, session_id: str) -> dict[str, Any]:
+        """Log out user by deleting session."""
+        self._delete_session(session_id)
+        return {"logged_out": True}
+
+    def oidc_session(self, session_id: str) -> dict[str, Any] | None:
+        """Get session info by ID."""
+        session = self._get_session(session_id)
+        if not session:
+            return None
+        return {
+            "tenant_id": session["tenant_id"],
+            "principal_id": session["principal_id"],
+            "created_at": session["created_at"],
+            "expires_at": session["expires_at"],
+        }
+
+    def validate_session(self, session_id: str | None) -> dict[str, Any] | None:
+        """Validate a session ID and return session info if valid."""
+        if not session_id:
+            return None
+        return self.oidc_session(session_id)
+
+    def get_session_from_request(self, headers: dict[str, str]) -> dict[str, Any] | None:
+        """Extract and validate session from request headers (Cookie or Authorization)."""
+        # Check Authorization header: Bearer <session_id>
+        auth = headers.get("authorization", "") or headers.get("Authorization", "")
+        if auth.lower().startswith("bearer "):
+            session_id = auth[7:].strip()
+            return self.validate_session(session_id)
+
+        # Check Cookie header: session_id=<value>
+        cookie = headers.get("cookie", "") or headers.get("Cookie", "")
+        if cookie:
+            for part in cookie.split(";"):
+                part = part.strip()
+                if part.startswith("session_id="):
+                    session_id = part[11:]
+                    return self.validate_session(session_id)
+
+        return None
+
     # --- WebAuthn/FIDO2 Authentication Endpoints ---
 
     def webauthn_register_begin(
@@ -1881,6 +2117,9 @@ class LocalAPIServer:
     def create_project(self, data: dict[str, Any]) -> dict[str, Any]:
         name = data.get("name", "")
         description = data.get("description", "")
+        # Enforce project quota
+        current = self.services.projects.count_projects()
+        enforce_tenant_quota(self.services, "projects", current, 1)
         return self.services.projects.create_project(name, description)
 
     def get_project(self, project_id: str) -> dict[str, Any]:
@@ -1888,6 +2127,40 @@ class LocalAPIServer:
 
     def delete_project(self, project_id: str) -> None:
         self.services.projects.delete_project(project_id)
+
+    # --- Tenant endpoints (Phase 1: multi-tenant) ---
+
+    def list_tenants(self) -> list[dict[str, Any]]:
+        return self.services.tenants.list_tenants()
+
+    def get_tenant(self, tenant_id: str) -> dict[str, Any]:
+        return self.services.tenants.get_tenant(tenant_id)
+
+    def create_tenant(self, data: dict[str, Any]) -> dict[str, Any]:
+        slug = data.get("slug", "")
+        name = data.get("name", "")
+        plan = data.get("plan", "free")
+        idp_data = data.get("identity_provider")
+        idp = None
+        if idp_data:
+            from modelbridge.persistence.tenant import IdentityProvider
+
+            # Check if it's a pre-configured provider type
+            provider_type = idp_data.get("provider_type")
+            if provider_type == "google":
+                idp = IdentityProvider.google(
+                    client_id=idp_data.get("client_id", ""),
+                    client_secret=idp_data.get("client_secret", ""),
+                )
+            elif provider_type == "microsoft":
+                idp = IdentityProvider.microsoft(
+                    client_id=idp_data.get("client_id", ""),
+                    client_secret=idp_data.get("client_secret", ""),
+                    tenant_id=idp_data.get("tenant_id", "common"),
+                )
+            else:
+                idp = IdentityProvider.from_dict(idp_data)
+        return self.services.tenants.create_tenant(slug, name, plan, idp)
 
     def list_executions(self, workflow_id: str | None = None) -> list[dict[str, Any]]:
         return self.services.executions.list_executions(workflow_id)
@@ -2191,6 +2464,17 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         path = urlsplit(self.path).path
         api = self.server.api
+
+        # Resolve tenant context
+        headers = dict(self.headers)
+        host = headers.get("host")
+        if api.tenant_middleware:
+            tenant = api.tenant_middleware.resolve_tenant(headers, host)
+            if tenant:
+                TenantContext.set_tenant(tenant)
+            else:
+                TenantContext.clear()
+
         principal, error = api.authenticate(self._get_auth_headers())
         if principal is None:
             self._send_json(
@@ -2219,6 +2503,16 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         api = self.server.api
 
+        # Resolve tenant context
+        headers = dict(self.headers)
+        host = headers.get("host")
+        if api.tenant_middleware:
+            tenant = api.tenant_middleware.resolve_tenant(headers, host)
+            if tenant:
+                TenantContext.set_tenant(tenant)
+            else:
+                TenantContext.clear()
+
         # Read body (empty for GET but needed for signature verification)
         body = self._read_body()
 
@@ -2245,6 +2539,24 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             redirect_uri = unquote(query.get("redirect_uri", "")) or None
             try:
                 result = api.oidc_authorize(redirect_uri=redirect_uri)
+                self._send_json(HTTPStatus.OK, result)
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        # --- Per-Tenant OIDC Authentication (Multi-Tenant) ---
+        if path == "/auth/oidc/login":
+            query = dict(
+                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
+            )
+            from urllib.parse import unquote
+
+            tenant_id = unquote(query.get("tenant_id", ""))
+            redirect_uri = unquote(query.get("redirect_uri", "")) or None
+            if not tenant_id:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "tenant_id required"})
+                return
+            try:
+                result = api.oidc_login(tenant_id=tenant_id, redirect_uri=redirect_uri)
                 self._send_json(HTTPStatus.OK, result)
             except ValueError as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
@@ -2359,6 +2671,20 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, api.list_workspaces())
         elif path == "/api/projects":
             self._send_json(HTTPStatus.OK, api.list_projects())
+        # --- Tenant endpoints (Phase 1: multi-tenant) ---
+        elif path == "/api/tenants":
+            api._record_request("/api/tenants")
+            self._send_json(HTTPStatus.OK, api.list_tenants())
+        elif path.startswith("/api/tenants/"):
+            tenant_id = path[len("/api/tenants/") :]
+            api._record_request("/api/tenants/<id>")
+            try:
+                self._send_json(HTTPStatus.OK, api.get_tenant(tenant_id))
+            except NotFoundError:
+                self._send_json(
+                    HTTPStatus.NOT_FOUND, {"error": "tenant not found", "tenant_id": tenant_id}
+                )
+            return
         elif path == "/api/executions":
             self._send_json(HTTPStatus.OK, api.list_executions())
         elif path == "/api/audits":
@@ -2629,6 +2955,16 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         api = self.server.api
 
+        # Resolve tenant context
+        headers = dict(self.headers)
+        host = headers.get("host")
+        if api.tenant_middleware:
+            tenant = api.tenant_middleware.resolve_tenant(headers, host)
+            if tenant:
+                TenantContext.set_tenant(tenant)
+            else:
+                TenantContext.clear()
+
         # Read body for signature verification and request processing
         body = self._read_body()
 
@@ -2649,9 +2985,48 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 if not code or not state:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": "code and state required"})
                     return
-                result = api.oidc_callback(code=code, state=state)
-                self._send_json(HTTPStatus.OK, result)
+                result = api.oidc_callback_tenant(code=code, state=state)
+                # Set session cookie
+                session_id = result.get("session_id")
+                if session_id:
+                    cookie = f"session_id={session_id}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=86400"
+                    self._send_json(HTTPStatus.OK, result, headers={"Set-Cookie": cookie})
+                else:
+                    self._send_json(HTTPStatus.OK, result)
             except (json.JSONDecodeError, ValueError, OIDCError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        # --- Per-Tenant OIDC Authentication (Multi-Tenant) ---
+        if path == "/auth/oidc/logout":
+            try:
+                payload = json.loads(self._cached_body or b"")
+                session_id = payload.get("session_id")
+                if not session_id:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "session_id required"})
+                    return
+                result = api.oidc_logout(session_id=session_id)
+                # Clear session cookie
+                self._send_json(HTTPStatus.OK, result, headers={"Set-Cookie": "session_id=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0"})
+            except (json.JSONDecodeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        if path == "/auth/oidc/session":
+            query = dict(
+                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
+            )
+            from urllib.parse import unquote
+
+            session_id = unquote(query.get("session_id", ""))
+            if not session_id:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "session_id required"})
+                return
+            try:
+                result = api.oidc_session(session_id=session_id)
+                if result is None:
+                    self._send_json(HTTPStatus.NOT_FOUND, {"error": "session not found or expired"})
+                else:
+                    self._send_json(HTTPStatus.OK, result)
+            except ValueError as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
         # --- WebAuthn/FIDO2 Authentication Endpoints (public) ---
@@ -2876,6 +3251,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             "/api/workflows": lambda p: api.create_workflow(p),
             "/api/integrations": lambda p: api.register_integration(p),
             "/api/projects": lambda p: api.create_project(p),
+            "/api/tenants": lambda p: api.create_tenant(p),
             "/api/executions": lambda p: api.create_execution(p),
             "/api/audits": lambda p: api.log_audit(p),
         }

@@ -459,6 +459,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   <div class="nav-group"><span class="nav-label">OBSERVABILITY</span><a href="#activity">Activity</a><a href="#analytics">Analytics</a><a href="#system-health">System Health</a></div>
   <div class="nav-group"><span class="nav-label">SECURITY</span><a href="#security">Security</a><a href="#credentials">Credentials</a><a href="#permissions">Permissions</a><a href="#audit-logs">Audit Logs</a></div>
   <div class="nav-group"><span class="nav-label">CONFIGURATION</span><a href="#settings">Settings</a><a href="#api">Local API</a></div>
+  <div class="nav-group"><span class="nav-label">BUSINESS</span><a href="#business">Business</a><a href="#team">Team</a><a href="#members">Members</a><a href="#billing">Billing</a></div>
   <div class="workspace-footer" role="button" tabindex="0" onclick="toggleUserMenu(event)" onkeydown="if(event.key==='Enter'||event.key===' ')toggleUserMenu(event)"><span class="workspace-avatar">MB</span><span><strong>Local user</strong><small>Loopback workspace</small></span><span class="chevron">⌄</span></div>
 </aside>
 <header class="topbar">
@@ -518,6 +519,14 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   <section id="route-credentials" class="route-view" hidden><div class="section-heading"><div><h2>Credentials</h2><p>Provider credential state and management.</p></div></div><div class="card"><h2>Credential surface</h2><p class="muted">Provider credentials are held in the local credential store and are never written to disk in plain text.</p><div id="credentials-content"><p class="muted">Loading credential state...</p></div></div></section>
   <section id="route-audit-logs" class="route-view" hidden><div class="section-heading"><div><h2>Audit Logs</h2><p>Content-free security events from the local API process.</p></div></div><div class="card"><h2>Audit events</h2><div id="audit-logs-content"><p class="muted">Loading audit events...</p></div></div></section>
   <section id="route-api" class="route-view" hidden><div class="section-heading"><div><h2>Local API</h2><p>Local API endpoint status and configuration.</p></div></div><div class="card"><h2>API status</h2><div id="api-info-content"><p class="muted">Loading API information...</p></div></div></section>
+
+  <section id="route-business" class="route-view" hidden><div class="section-heading"><div><h2>Business</h2><p>Business profile, settings, and configuration.</p></div></div><div class="card"><h2>Business Profile</h2><p class="muted">Business information and branding will appear here.</p><div id="business-content"><p class="muted">Loading business data...</p></div></div></section>
+
+  <section id="route-team" class="route-view" hidden><div class="section-heading"><div><h2>Team</h2><p>Team structure and collaboration settings.</p></div></div><div class="card"><h2>Team Settings</h2><p class="muted">Team configuration and permissions will appear here.</p><div id="team-content"><p class="muted">Loading team data...</p></div></div></section>
+
+  <section id="route-members" class="route-view" hidden><div class="section-heading"><div><h2>Members</h2><p>Team members and their roles.</p></div></div><div class="card"><h2>Member Management</h2><p class="muted">Member list and role assignments will appear here.</p><div id="members-content"><p class="muted">Loading members...</p></div></div></section>
+
+  <section id="route-billing" class="route-view" hidden><div class="section-heading"><div><h2>Billing</h2><p>Subscription, usage, and billing history.</p></div></div><div class="card"><h2>Billing Overview</h2><p class="muted">Billing information and subscription details will appear here.</p><div id="billing-content"><p class="muted">Loading billing data...</p></div></div></section>
 </main>
 
 <script>
