@@ -425,6 +425,99 @@ class StorageEngine:
         return None
 
     # ------------------------------------------------------------------
+    # Team storage (Phase 5: team management)
+    # ------------------------------------------------------------------
+
+    def upsert_team(self, team_data: dict[str, Any]) -> None:
+        """Upsert a team into the teams collection.
+
+        Args:
+            team_data: Team dictionary containing team metadata.
+        """
+        team_id = team_data.get("id")
+        if not team_id:
+            raise ValueError("Team data must contain 'id' field")
+        self.write_record("teams", team_id, team_data)
+
+    def list_teams(self) -> list[dict[str, Any]]:
+        """List all teams as a list of storage dictionaries.
+
+        Returns:
+            List of team dictionaries.
+        """
+        return self.list_records("teams")
+
+    def find_team_by_id(self, team_id: str) -> dict[str, Any] | None:
+        """Find a team storage record by team ID.
+
+        Args:
+            team_id: The team's stable identifier.
+
+        Returns:
+            Team dictionary if found, None otherwise.
+        """
+        teams = self.list_records("teams")
+        for team in teams:
+            if team.get("id") == team_id:
+                return team
+        return None
+
+    def upsert_team_membership(self, membership_data: dict[str, Any]) -> None:
+        """Upsert a team membership into the team_memberships collection.
+
+        Args:
+            membership_data: Team membership dictionary containing membership metadata.
+        """
+        membership_id = membership_data.get("id")
+        if not membership_id:
+            raise ValueError("Team membership data must contain 'id' field")
+        self.write_record("team_memberships", membership_id, membership_data)
+
+    def delete_team_membership(self, team_id: str, user_id: str) -> bool:
+        """Delete a team membership by team ID and user ID.
+
+        Args:
+            team_id: The team's stable identifier.
+            user_id: The user's account ID.
+
+        Returns:
+            True if the membership was deleted, False if not found.
+        """
+        memberships = self.list_records("team_memberships")
+        for mem in memberships:
+            if mem.get("team_id") == team_id and mem.get("user_id") == user_id:
+                return self.delete_record("team_memberships", mem["id"])
+        return False
+
+    def list_team_memberships(self, team_id: str) -> list[dict[str, Any]]:
+        """List all memberships for a given team.
+
+        Args:
+            team_id: The team's stable identifier.
+
+        Returns:
+            List of team membership dictionaries.
+        """
+        memberships = self.list_records("team_memberships")
+        return [mem for mem in memberships if mem.get("team_id") == team_id]
+
+    def find_team_membership(self, team_id: str, user_id: str) -> dict[str, Any] | None:
+        """Find a specific team membership by team ID and user ID.
+
+        Args:
+            team_id: The team's stable identifier.
+            user_id: The user's account ID.
+
+        Returns:
+            Team membership dictionary if found, None otherwise.
+        """
+        memberships = self.list_records("team_memberships")
+        for mem in memberships:
+            if mem.get("team_id") == team_id and mem.get("user_id") == user_id:
+                return mem
+        return None
+
+    # ------------------------------------------------------------------
     # Upgrade support
     # ------------------------------------------------------------------
 
