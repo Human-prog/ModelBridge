@@ -1,0 +1,28 @@
+# Pre-commit hooks: continuous local security + quality checks.
+# Runs on every commit. Complements the CI security.yml workflow (pip-audit,
+# gitleaks, bandit on push/PR + weekly).
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.9.0
+    hooks:
+      - id: ruff
+        args: [--extend-select, I, src/, tests/]
+      - id: ruff-format
+        args: [src/, tests/]
+
+  - repo: local
+    hooks:
+      - id: bandit
+        name: bandit security scan
+        entry: bandit
+        language: python
+        additional_dependencies: [bandit]
+        args: [-r, src/modelbridge/, --severity-level, medium]
+        pass_filenames: false
+
+      - id: pip-audit
+        name: pip-audit dependency scan
+        entry: pip-audit
+        language: python
+        additional_dependencies: [pip-audit]
+        pass_filenames: false
