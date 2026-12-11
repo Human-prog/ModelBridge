@@ -1,0 +1,83 @@
+# docker-compose.tunnel.yml for ModelBridge
+# Extends docker-compose.yml for Cloudflare Tunnel deployment on Oracle Cloud.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d
+#
+# Overrides:
+#   - MODELBRIDGE_HOST=0.0.0.0        (allow cloudflared to reach the API)
+#   - MODELBRIDGE_ALLOW_REMOTE=1      (explicit opt-in to public binding)
+#   - Publishes 8765 on all interfaces (dashboard 8766 stays loopback-only)
+#   - Adds cloudflared sidecar exposing the API via public HTTPS tunnel
+#
+# Security: ModelBridge's API has no built-in authentication. Protect the
+# public endpoint with Cloudflare Access (free for up to 50 users) or an API
+# gateway. Do not tunnel port 8766 — the dashboard rejects non-loopback binds.
+
+services:
+  modelbridge:
+    image: ghcr.io/Human-prog/modelbridge:latest
+    container_name: modelbridge
+    restart: unless-stopped
+    command: ["serve"]
+    ports:
+      # Publish to all interfaces so cloudflared on the same host can reach it.
+      # The dashboard port (8766) is intentionally NOT published here.
+      - "8765:8765"
+    environment:
+      - MODELBRIDGE_CONFIG_DIR=/app/config
+      - MODELBRIDGE_DATA_DIR=/app/data
+      - MODELBRIDGE_CACHE_DIR=/app/cache
+      - MODELBRIDGE_HOST=0.0.0.0
+      - MODELBRIDGE_PORT=8765
+      - MODELBRIDGE_DASHBOARD_PORT=8766
+      - MODELBRIDGE_ALLOW_REMOTE=1
+      - PYTHONUNBUFFERED=1
+      - PYTHONDONTWRITEBYTECODE=1
+      # Works when the optional ollama profile is enabled.
+      - MODELBRIDGE_OLLAMA_URL=http://ollama:11434
+    volumes:
+      - modelbridge-config:/app/config
+      - modelbridge-data:/app/data
+      - modelbridge-cache:/app/cache
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8765/api/status', timeout=5); raise SystemExit(0 if r.status == 200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - modelbridge-net
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: modelbridge-cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://modelbridge:8765
+    depends_on:
+      - modelbridge
+    networks:
+      - modelbridge-net
+
+  # Optional: local inference alongside ModelBridge.
+  ollama:
+    image: ollama/ollama:latest
+    container_name: modelbridge-ollama
+    restart: unless-stopped
+    profiles: ["ollama"]
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    networks:
+      - modelbridge-net
+
+volumes:
+  modelbridge-config:
+  modelbridge-data:
+  modelbridge-cache:
+  ollama-data:
+
+networks:
+  modelbridge-net:
+    driver: bridge
