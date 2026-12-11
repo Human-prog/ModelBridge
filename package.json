@@ -3,6 +3,6 @@
   "version": "1.0.0",
   "main": "src/worker.js",
   "scripts": {
-    "deploy": "wrangler deploy"
+    "deploy": "uv run pywrangler deploy"
   }
 }
