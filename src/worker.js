@@ -1,5 +1,5 @@
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const url = new URL(request.url);
 
     if (url.pathname === "/health") {
@@ -8,8 +8,6 @@ export default {
       });
     }
 
-    return new Response("ModelBridge Cloudflare Worker", {
-      headers: { "content-type": "text/plain" },
-    });
+    return new Response("Not found", { status: 404 });
   },
 };
