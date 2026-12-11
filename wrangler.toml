@@ -1,3 +1,3 @@
 name = "modelbridge"
 main = "src/worker.js"
-compatibility_date = "2026-01-01"
+compatibility_date = "2026-12-11"
