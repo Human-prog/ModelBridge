@@ -18,6 +18,7 @@ Environment variables required:
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import os
@@ -26,8 +27,6 @@ import shutil
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -53,21 +52,20 @@ def api_request(
     body: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Make a Cloudflare API request."""
-    url = f"https://api.cloudflare.com/client/v4{path}"
     headers = {
         "Authorization": f"Bearer {API_TOKEN}",
         "Content-Type": "application/json",
     }
-    data = None
-    if body is not None:
-        data = json.dumps(body).encode("utf-8")
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)  # noqa: S310
+    body_bytes = json.dumps(body).encode("utf-8") if body is not None else None
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        body_text = exc.read().decode("utf-8", errors="replace")
-        log(f"API error {exc.code} for {method} {path}: {body_text[:500]}")
+        conn = http.client.HTTPSConnection("api.cloudflare.com", timeout=30)
+        conn.request(method, f"/client/v4{path}", body=body_bytes, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read().decode("utf-8")
+        conn.close()
+        return json.loads(raw)
+    except http.client.HTTPException as exc:
+        log(f"API error for {method} {path}: {exc}")
         return None
     except Exception as exc:
         log(f"Request failed {method} {path}: {exc}")
