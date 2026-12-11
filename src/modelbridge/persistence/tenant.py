@@ -62,15 +62,15 @@ class TenantQuotas:
 
     def is_unlimited(self, resource: str) -> bool:
         """Check if a resource is unlimited for this plan."""
-        value = getattr(self, resource)
-        return bool(value < 0)
+        value: int = getattr(self, resource)
+        return value < 0
 
     def check_quota(self, resource: str, current: int, requested: int = 1) -> bool:
         """Check if requested amount fits within quota."""
         if self.is_unlimited(resource):
             return True
-        limit = getattr(self, resource)
-        return bool(current + requested <= limit)
+        limit: int = getattr(self, resource)
+        return current + requested <= limit
 
 
 @dataclass(slots=True)

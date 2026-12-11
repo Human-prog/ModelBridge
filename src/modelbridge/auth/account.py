@@ -1,6 +1,12 @@
 """User account model and management.
 
 Phase 1: Local password-based authentication with email verification.
+Phase 0 (P0): Team plan and pricing enforcement — three-plan architecture
+with Free, Pro, and Team tiers; feature entitlements enforced server-side.
+
+Phase 1+: Entitlement engine (see auth/service.py for billing integration).
+Phase 3+: Full feature gating.
+
 Accounts are stored durably in the JSON-backed persistence layer.
 Never stores raw passwords longer than needed for verification; passwords
 are hashed with bcrypt immediately and the clear-text is zeroed.
@@ -221,9 +227,10 @@ def is_account_locked(login_attempts: int, locked_until: datetime | None) -> boo
 
 _FREE_PLAN = "free"
 _PRO_PLAN = "pro"
+_TEAM_PLAN = "team"
 _ENTERPRISE_PLAN = "enterprise"
 
-_MAX_PLANS = [_FREE_PLAN, _PRO_PLAN, _ENTERPRISE_PLAN]
+_MAX_PLANS = [_FREE_PLAN, _PRO_PLAN, _TEAM_PLAN, _ENTERPRISE_PLAN]
 
 
 def plan_tier(plan: str | None) -> int:
@@ -233,14 +240,16 @@ def plan_tier(plan: str | None) -> int:
         plan: The plan name, or None for free tier.
 
     Returns:
-        Integer tier: 0 = free, 1 = pro, 2+ = enterprise
+        Integer tier: 0 = free, 1 = pro, 2 = team, 3+ = enterprise
     """
     if not plan or plan == _FREE_PLAN:
         return 0
     if plan == _PRO_PLAN:
         return 1
-    if plan == _ENTERPRISE_PLAN:
+    if plan == _TEAM_PLAN:
         return 2
+    if plan == _ENTERPRISE_PLAN:
+        return 3
     return 0  # Unknown plan defaults to free
 
 
@@ -248,6 +257,7 @@ def can_use_feature(plan: str | None, feature: str) -> bool:
     """Check if a plan has access to a given feature.
 
     Phase 4: Feature-gated access based on subscription plan.
+    Phase 0 (P0): Three-plan architecture (Free/Pro/Team) feature gating.
 
     Args:
         plan: The subscription plan name.
@@ -271,8 +281,18 @@ def can_use_feature(plan: str | None, feature: str) -> bool:
         "integrations",  # Third-party integrations
     }
 
+    # Team plan features (free + team extras)
+    team_features = free_features | {
+        "team_collaboration",  # Team creation and management
+        "shared_projects",  # Shared project access
+        "team_management",  # Team membership and roles
+        "entitlement_engine",  # Full entitlement engine
+        "api_access",  # API access
+        "integrations",  # Third-party integrations
+    }
+
     # Enterprise plan features (everything)
-    enterprise_features = pro_features | {
+    enterprise_features = team_features | {
         "advanced_analytics",  # Advanced analytics
         "single_sign_on",  # SSO/SAML
         "custom_branding",  # Custom branding
@@ -281,8 +301,10 @@ def can_use_feature(plan: str | None, feature: str) -> bool:
 
     tier = plan_tier(plan)
 
-    if tier >= 2:  # Enterprise
+    if tier >= 3:  # Enterprise
         return feature in enterprise_features
+    if tier >= 2:  # Team
+        return feature in team_features
     if tier >= 1:  # Pro
         return feature in pro_features
     return feature in free_features
