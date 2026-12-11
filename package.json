@@ -1,8 +1,0 @@
-{
-  "name": "modelbridge",
-  "version": "1.0.0",
-  "main": "src/worker.js",
-  "scripts": {
-    "deploy": "uv run pywrangler deploy"
-  }
-}
