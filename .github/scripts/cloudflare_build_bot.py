@@ -289,8 +289,10 @@ def main() -> int:
     log("Starting Cloudflare Workers Build Bot")
 
     if not API_TOKEN or not ACCOUNT_ID:
-        log("Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID")
-        return 1
+        log(
+            "Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID — skipping (secrets not configured)"
+        )
+        return 0
 
     build = get_latest_build()
     if not build:
