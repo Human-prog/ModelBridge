@@ -7,6 +7,7 @@ Persistent JSON stores (atomic write via tmp + os.replace) under
 * ``subscriptions.json``   - Subscription records
 * ``invoices.json``        - Invoice records
 * ``receipts/``            - One receipt JSON per paid invoice
+* ``usage.json``           - Append-only usage records for metered billing
 
 All timestamps are UTC ISO-8601 strings. Subscription/trial expiry is enforced
 lazily: an expired trialing subscription is reported as ``past_due`` and
@@ -45,6 +46,7 @@ ACCOUNTS_PATH = MARKETPLACE_DIR / "accounts.json"
 SUBSCRIPTIONS_PATH = MARKETPLACE_DIR / "subscriptions.json"
 INVOICES_PATH = MARKETPLACE_DIR / "invoices.json"
 RECEIPTS_DIR = MARKETPLACE_DIR / "receipts"
+USAGE_PATH = MARKETPLACE_DIR / "usage.json"
 
 for _path in (MARKETPLACE_DIR, RECEIPTS_DIR):
     _path.mkdir(parents=True, exist_ok=True)
@@ -67,6 +69,13 @@ PLANS: dict[str, dict[str, Any]] = {
         "currency": "usd",
         "interval": "month",
         "plugins": ["premium_plugin"],
+    },
+    "team": {
+        "name": "Team",
+        "price_cents": 9999,
+        "currency": "usd",
+        "interval": "month",
+        "plugins": ["premium_plugin", "team_collaboration", "shared_projects"],
     },
     "enterprise": {
         "name": "Enterprise",
@@ -181,6 +190,18 @@ class Invoice(BaseModel):
     due_at: str | None = None
     paid_at: str | None = None
     receipt_url: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return self.model_dump()
+
+
+class UsageRecord(BaseModel):
+    id: str
+    customer_id: str
+    metric_type: str  # e.g. "tokens", "requests", "compute_seconds"
+    amount: float
+    timestamp: str
     metadata: dict[str, Any] = Field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -534,6 +555,167 @@ def generate_receipt(invoice_id: str) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- #
+# Usage metering store
+# --------------------------------------------------------------------------- #
+
+def _usages() -> dict[str, dict[str, Any]]:
+    raw = _load_store(USAGE_PATH, {})
+    return raw if isinstance(raw, dict) else {}
+
+
+def _save_usages(data: dict[str, dict[str, Any]]) -> None:
+    _save_store(USAGE_PATH, data)
+
+
+def record_usage(
+    customer_id: str,
+    metric_type: str,
+    amount: float,
+    metadata: dict[str, Any] | None = None,
+) -> UsageRecord:
+    """Record a usage event for a customer under a given metric type.
+
+    Usage events are append-only records keyed by a UUID id. They are later
+    aggregated by ``aggregate_usage`` for metered invoicing.
+    """
+    if get_customer(customer_id) is None:
+        raise BillingError(f"customer {customer_id} not found")
+    if not metric_type or not metric_type.strip():
+        raise BillingError("metric_type must be a non-empty string")
+    if amount < 0:
+        raise BillingError("amount must be non-negative")
+
+    record = UsageRecord(
+        id=f"usage_{uuid4().hex[:16]}",
+        customer_id=customer_id,
+        metric_type=metric_type.strip(),
+        amount=float(amount),
+        timestamp=_iso_now(),
+        metadata=metadata or {},
+    )
+    data = _usages()
+    data[record.id] = record.to_dict()
+    _save_usages(data)
+    _LOGGER.info(
+        "Recorded usage %s for customer %s metric %s amount %s",
+        record.id,
+        customer_id,
+        metric_type,
+        amount,
+    )
+    return record
+
+
+def aggregate_usage(
+    customer_id: str,
+    metric_type: str,
+    start_time: str | None = None,
+    end_time: str | None = None,
+) -> dict[str, Any]:
+    """Aggregate usage for a customer/metric over an optional time window.
+
+    Returns total amount, count, and the per-record list within the window.
+    """
+    if get_customer(customer_id) is None:
+        raise BillingError(f"customer {customer_id} not found")
+
+    start_dt = datetime.fromisoformat(start_time) if start_time else None
+    end_dt = datetime.fromisoformat(end_time) if end_time else None
+
+    total = 0.0
+    count = 0
+    records: list[dict[str, Any]] = []
+    for rec in _usages().values():
+        if rec.get("customer_id") != customer_id:
+            continue
+        if rec.get("metric_type") != metric_type:
+            continue
+        ts = datetime.fromisoformat(rec.get("timestamp", ""))
+        if start_dt is not None and ts < start_dt:
+            continue
+        if end_dt is not None and ts >= end_dt:
+            continue
+        total += float(rec.get("amount", 0))
+        count += 1
+        records.append(rec)
+
+    return {
+        "customer_id": customer_id,
+        "metric_type": metric_type,
+        "total_amount": round(total, 6),
+        "record_count": count,
+        "start_time": start_time,
+        "end_time": end_time,
+        "records": records,
+    }
+
+
+def list_usage(customer_id: str) -> list[UsageRecord]:
+    """List all usage records for a customer, newest first."""
+    if get_customer(customer_id) is None:
+        raise BillingError(f"customer {customer_id} not found")
+    records = [UsageRecord(**r) for r in _usages().values() if r.get("customer_id") == customer_id]
+    records.sort(key=lambda r: r.timestamp, reverse=True)
+    return records
+
+
+def generate_metered_invoice(
+    customer_id: str,
+    subscription_id: str | None,
+    metric_type: str,
+    rate_cents_per_unit: float,
+    start_time: str | None = None,
+    end_time: str | None = None,
+) -> Invoice:
+    """Generate a metered invoice from aggregated usage.
+
+    The invoice amount is ``total_amount * rate_cents_per_unit`` rounded to
+    whole cents. Usage within ``[start_time, end_time)`` is billed.
+    """
+    if get_customer(customer_id) is None:
+        raise BillingError(f"customer {customer_id} not found")
+    if rate_cents_per_unit < 0:
+        raise BillingError("rate_cents_per_unit must be non-negative")
+
+    agg = aggregate_usage(customer_id, metric_type, start_time=start_time, end_time=end_time)
+    amount_cents = round(agg["total_amount"] * rate_cents_per_unit)
+    metadata: dict[str, Any] = {
+        "type": "metered",
+        "metric_type": metric_type,
+        "rate_cents_per_unit": rate_cents_per_unit,
+        "record_count": agg["record_count"],
+        "total_amount": agg["total_amount"],
+    }
+    if start_time is not None:
+        metadata["start_time"] = start_time
+    if end_time is not None:
+        metadata["end_time"] = end_time
+
+    invoice = Invoice(
+        id=f"inv_{uuid4().hex[:16]}",
+        customer_id=customer_id,
+        subscription_id=subscription_id,
+        amount_cents=amount_cents,
+        status="open",
+        issued_at=_iso_now(),
+        due_at=(datetime.now(UTC) + timedelta(days=30)).isoformat(),
+        metadata=metadata,
+    )
+    data = _invoices()
+    data[invoice.id] = invoice.to_dict()
+    _save_invoices(data)
+    _LOGGER.info(
+        "Generated metered invoice %s for customer %s metric %s (%d cents from %d records)",
+        invoice.id,
+        customer_id,
+        metric_type,
+        amount_cents,
+        agg["record_count"],
+    )
+    return invoice
+
+
+# --------------------------------------------------------------------------- #
 # Entitlements
 # --------------------------------------------------------------------------- #
 
@@ -724,3 +906,81 @@ def generate_receipt_endpoint(invoice_id: str) -> dict[str, Any]:
 @router.get("/entitlements/{customer_id}/{plugin_name}", response_model=EntitlementResponse)
 def entitlement_endpoint(customer_id: str, plugin_name: str) -> dict[str, Any]:
     return customer_entitlement(customer_id, plugin_name)
+
+
+# --------------------------------------------------------------------------- #
+# Usage metering API models
+# --------------------------------------------------------------------------- #
+
+class RecordUsageRequest(BaseModel):
+    customer_id: str
+    metric_type: str
+    amount: float
+    metadata: dict[str, Any] | None = None
+
+
+class GenerateMeteredInvoiceRequest(BaseModel):
+    customer_id: str
+    subscription_id: str | None = None
+    metric_type: str
+    rate_cents_per_unit: float
+    start_time: str | None = None
+    end_time: str | None = None
+
+
+# --------------------------------------------------------------------------- #
+# Usage metering API endpoints
+# --------------------------------------------------------------------------- #
+
+@router.post("/usage", status_code=status.HTTP_201_CREATED)
+def record_usage_endpoint(request: RecordUsageRequest) -> dict[str, Any]:
+    try:
+        record = record_usage(
+            request.customer_id,
+            request.metric_type,
+            request.amount,
+            request.metadata,
+        )
+    except BillingError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return record.to_dict()
+
+
+@router.get("/customers/{customer_id}/usage")
+def list_usage_endpoint(customer_id: str) -> list[dict[str, Any]]:
+    if get_customer(customer_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="customer not found")
+    return [r.to_dict() for r in list_usage(customer_id)]
+
+
+@router.get("/customers/{customer_id}/usage/{metric_type}")
+def aggregate_usage_endpoint(
+    customer_id: str,
+    metric_type: str,
+    start_time: str | None = None,
+    end_time: str | None = None,
+) -> dict[str, Any]:
+    if get_customer(customer_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="customer not found")
+    return aggregate_usage(
+        customer_id,
+        metric_type,
+        start_time=start_time,
+        end_time=end_time,
+    )
+
+
+@router.post("/invoices/metered", status_code=status.HTTP_201_CREATED)
+def generate_metered_invoice_endpoint(request: GenerateMeteredInvoiceRequest) -> dict[str, Any]:
+    try:
+        invoice = generate_metered_invoice(
+            request.customer_id,
+            request.subscription_id,
+            request.metric_type,
+            request.rate_cents_per_unit,
+            start_time=request.start_time,
+            end_time=request.end_time,
+        )
+    except BillingError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return invoice.to_dict()
