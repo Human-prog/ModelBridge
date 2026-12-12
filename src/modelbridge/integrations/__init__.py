@@ -32,6 +32,23 @@ from modelbridge.integrations.supabase import SupabaseConnector
 from modelbridge.integrations.trello import TrelloConnector
 from modelbridge.integrations.vercel import VercelConnector
 from modelbridge.integrations.zoom import ZoomConnector
+from modelbridge.integrations.aws import AWSConnector
+from modelbridge.integrations.azure import AzureConnector
+from modelbridge.integrations.bamboohr import BambooHRConnector
+from modelbridge.integrations.bitbucket import BitbucketConnector
+from modelbridge.integrations.canva import CanvaConnector
+from modelbridge.integrations.datadog import DatadogConnector
+from modelbridge.integrations.gcp import GCPConnector
+from modelbridge.integrations.gitlab import GitLabConnector
+from modelbridge.integrations.gusto import GustoConnector
+from modelbridge.integrations.hubspot import HubSpotConnector
+from modelbridge.integrations.mailchimp import MailchimpConnector
+from modelbridge.integrations.mixpanel import MixpanelConnector
+from modelbridge.integrations.newrelic import NewRelicConnector
+from modelbridge.integrations.paypal import PayPalConnector
+from modelbridge.integrations.quickbooks import QuickBooksConnector
+from modelbridge.integrations.salesforce import SalesforceConnector
+from modelbridge.integrations.sendgrid import SendGridConnector
 
 
 def _tier1_descriptors() -> list[IntegrationDescriptor]:
@@ -230,6 +247,23 @@ _CONNECTOR_CLASSES = {
     "trello": TrelloConnector,
     "vercel": VercelConnector,
     "zoom": ZoomConnector,
+    "aws": AWSConnector,
+    "azure": AzureConnector,
+    "bamboohr": BambooHRConnector,
+    "bitbucket": BitbucketConnector,
+    "canva": CanvaConnector,
+    "datadog": DatadogConnector,
+    "gcp": GCPConnector,
+    "gitlab": GitLabConnector,
+    "gusto": GustoConnector,
+    "hubspot": HubSpotConnector,
+    "mailchimp": MailchimpConnector,
+    "mixpanel": MixpanelConnector,
+    "newrelic": NewRelicConnector,
+    "paypal": PayPalConnector,
+    "quickbooks": QuickBooksConnector,
+    "salesforce": SalesforceConnector,
+    "sendgrid": SendGridConnector,
 }
 
 
@@ -353,6 +387,239 @@ def _tier2_descriptors() -> list[IntegrationDescriptor]:
     ]
 
 
+def _tier3_descriptors() -> list[IntegrationDescriptor]:
+    return [
+        IntegrationDescriptor(
+            integration_id="aws",
+            name="AWS",
+            integration_type="cloud_infrastructure",
+            capabilities=[
+                "aws.ec2.instances.list",
+                "aws.s3.buckets.list",
+            ],
+            permissions=["integrations:read", "aws:read"],
+            auth_scheme="credential_ref",
+            supported_operations=["read", "actions"],
+            config_schema={"credential_ref": {"type": "string"}},
+        ),
+        IntegrationDescriptor(
+            integration_id="bamboohr",
+            name="BambooHR",
+            integration_type="hr",
+            capabilities=[
+                "bamboohr.employees.list",
+                "bamboohr.time_off.list",
+            ],
+            permissions=["integrations:read", "bamboohr:read"],
+            auth_scheme="credential_ref",
+            supported_operations=["read", "actions"],
+            config_schema={"credential_ref": {"type": "string"}},
+        ),
+        IntegrationDescriptor(
+            integration_id="datadog",
+            name="Datadog",
+            integration_type="observability",
+            capabilities=[
+                "datadog.metrics.query",
+                "datadog.monitors.list",
+            ],
+            permissions=["integrations:read", "datadog:read"],
+            auth_scheme="credential_ref",
+            supported_operations=["read", "actions"],
+            config_schema={"credential_ref": {"type": "string"}},
+        ),
+        IntegrationDescriptor(
+            integration_id="gitlab",
+            name="GitLab",
+            integration_type="dev_engineering",
+            capabilities=[
+                "gitlab.projects.list",
+                "gitlab.issues.list",
+                "gitlab.merge_requests.list",
+            ],
+            permissions=["integrations:read", "gitlab:read"],
+            auth_scheme="credential_ref",
+            supported_operations=["read", "actions"],
+            config_schema={"credential_ref": {"type": "string"}},
+        ),
+        IntegrationDescriptor(
+            integration_id="hubspot",
+            name="HubSpot",
+            integration_type="crm_sales",
+            capabilities=[
+                "hubspot.contacts.list",
+                "hubspot.companies.list",
+                "hubspot.deals.list",
+            ],
+            permissions=["integrations:read", "hubspot:read"],
+            auth_scheme="credential_ref",
+            supported_operations=["read", "actions"],
+            config_schema={"credential_ref": {"type": "string"}},
+        ),
+        IntegrationDescriptor(
+            integration_id="mailchimp",
+            name="Mailchimp",
+            integration_type="marketing",
+            capabilities=[
+                "mailchimp.lists.list",
+                "mailchimp.campaigns.list",
+            ],
+            permissions=["integrations:read", "mailchimp:read"],
+            auth_scheme="credential_ref",
+            supported_operations=["read", "actions"],
+            config_schema={"credential_ref": {"type": "string"}},
+        ),
+        IntegrationDescriptor(
+            integration_id="paypal",
+            name="PayPal",
+            integration_type="finance_payments",
+            capabilities=[
+                "paypal.orders.list",
+                "paypal.payments.list",
+            ],
+            permissions=["integrations:read", "paypal:read"],
+            auth_scheme="credential_ref",
+            supported_operations=["read", "actions"],
+            config_schema={"credential_ref": {"type": "string"}},
+        ),
+    ]
+
+
+def _tier4_descriptors() -> list[IntegrationDescriptor]:
+    return [
+        IntegrationDescriptor(
+            integration_id="azure",
+            name="Azure",
+            integration_type="cloud_infrastructure",
+            capabilities=[
+                "azure.resources.list",
+                "azure.virtual_machines.list",
+            ],
+            permissions=["integrations:read", "azure:read"],
+            auth_scheme="credential_ref",
+            supported_operations=["read", "actions"],
+            config_schema={"credential_ref": {"type": "string"}},
+        ),
+        IntegrationDescriptor(
+            integration_id="bitbucket",
+            name="Bitbucket",
+            integration_type="dev_engineering",
+            capabilities=[
+                "bitbucket.workspaces.list",
+                "bitbucket.repositories.list",
+            ],
+            permissions=["integrations:read", "bitbucket:read"],
+            auth_scheme="credential_ref",
+            supported_operations=["read", "actions"],
+            config_schema={"credential_ref": {"type": "string"}},
+        ),
+        IntegrationDescriptor(
+            integration_id="canva",
+            name="Canva",
+            integration_type="design",
+            capabilities=[
+                "canva.designs.list",
+                "canva.folders.list",
+            ],
+            permissions=["integrations:read", "canva:read"],
+            auth_scheme="credential_ref",
+            supported_operations=["read", "actions"],
+            config_schema={"credential_ref": {"type": "string"}},
+        ),
+        IntegrationDescriptor(
+            integration_id="gcp",
+            name="Google Cloud",
+            integration_type="cloud_infrastructure",
+            capabilities=[
+                "gcp.projects.list",
+                "gcp.compute.instances.list",
+            ],
+            permissions=["integrations:read", "gcp:read"],
+            auth_scheme="credential_ref",
+            supported_operations=["read", "actions"],
+            config_schema={"credential_ref": {"type": "string"}},
+        ),
+        IntegrationDescriptor(
+            integration_id="gusto",
+            name="Gusto",
+            integration_type="hr",
+            capabilities=[
+                "gusto.employees.list",
+                "gusto.payrolls.list",
+            ],
+            permissions=["integrations:read", "gusto:read"],
+            auth_scheme="credential_ref",
+            supported_operations=["read", "actions"],
+            config_schema={"credential_ref": {"type": "string"}},
+        ),
+        IntegrationDescriptor(
+            integration_id="mixpanel",
+            name="Mixpanel",
+            integration_type="analytics",
+            capabilities=[
+                "mixpanel.events.export",
+                "mixpanel.funnels.query",
+            ],
+            permissions=["integrations:read", "mixpanel:read"],
+            auth_scheme="credential_ref",
+            supported_operations=["read", "actions"],
+            config_schema={"credential_ref": {"type": "string"}},
+        ),
+        IntegrationDescriptor(
+            integration_id="newrelic",
+            name="New Relic",
+            integration_type="observability",
+            capabilities=[
+                "newrelic.accounts.list",
+                "newrelic.entities.list",
+            ],
+            permissions=["integrations:read", "newrelic:read"],
+            auth_scheme="credential_ref",
+            supported_operations=["read", "actions"],
+            config_schema={"credential_ref": {"type": "string"}},
+        ),
+        IntegrationDescriptor(
+            integration_id="quickbooks",
+            name="QuickBooks",
+            integration_type="finance_payments",
+            capabilities=[
+                "quickbooks.customers.list",
+                "quickbooks.invoices.list",
+            ],
+            permissions=["integrations:read", "quickbooks:read"],
+            auth_scheme="credential_ref",
+            supported_operations=["read", "actions"],
+            config_schema={"credential_ref": {"type": "string"}},
+        ),
+        IntegrationDescriptor(
+            integration_id="salesforce",
+            name="Salesforce",
+            integration_type="crm_sales",
+            capabilities=[
+                "salesforce.query",
+                "salesforce.objects.describe",
+            ],
+            permissions=["integrations:read", "salesforce:read"],
+            auth_scheme="credential_ref",
+            supported_operations=["read", "actions"],
+            config_schema={"credential_ref": {"type": "string"}},
+        ),
+        IntegrationDescriptor(
+            integration_id="sendgrid",
+            name="SendGrid",
+            integration_type="marketing",
+            capabilities=[
+                "sendgrid.campaigns.list",
+                "sendgrid.marketing.contacts.list",
+            ],
+            permissions=["integrations:read", "sendgrid:read"],
+            auth_scheme="credential_ref",
+            supported_operations=["read", "actions"],
+            config_schema={"credential_ref": {"type": "string"}},
+        ),
+    ]
+
+
 def build_tier1_registry() -> IntegrationRegistry:
     """Build and return the Tier 1 integration registry with all providers registered."""
     registry = create_integration_registry()
@@ -369,10 +636,31 @@ def build_tier2_registry() -> IntegrationRegistry:
     return registry
 
 
-def build_registry() -> IntegrationRegistry:
-    """Build and return the combined Tier 1 + Tier 2 integration registry."""
+def build_tier3_registry() -> IntegrationRegistry:
+    """Build and return the Tier 3 integration registry with all providers registered."""
     registry = create_integration_registry()
-    for descriptor in _tier1_descriptors() + _tier2_descriptors():
+    for descriptor in _tier3_descriptors():
+        registry.register(descriptor)
+    return registry
+
+
+def build_tier4_registry() -> IntegrationRegistry:
+    """Build and return the Tier 4 integration registry with all providers registered."""
+    registry = create_integration_registry()
+    for descriptor in _tier4_descriptors():
+        registry.register(descriptor)
+    return registry
+
+
+def build_registry() -> IntegrationRegistry:
+    """Build and return the combined Tier 1 + Tier 2 + Tier 3 + Tier 4 registry."""
+    registry = create_integration_registry()
+    for descriptor in (
+        _tier1_descriptors()
+        + _tier2_descriptors()
+        + _tier3_descriptors()
+        + _tier4_descriptors()
+    ):
         registry.register(descriptor)
     return registry
 
@@ -391,6 +679,8 @@ __all__ = [
     "build_registry",
     "build_tier1_registry",
     "build_tier2_registry",
+    "build_tier3_registry",
+    "build_tier4_registry",
     "connector_for",
     "create_integration_registry",
 ]
