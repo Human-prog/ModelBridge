@@ -145,12 +145,6 @@ class AnthropicConnector:
     ) -> ConnectorCallResult:
         import json
 
-        model = params.get("model", "claude-3-haiku-20240307")
-        max_tokens = params.get("max_tokens", 1024)
-        messages = params.get("messages", [])
-        body = json.dumps({"model": model, "max_tokens": max_tokens, "messages": messages}).encode(
-            "utf-8"
-        )
         headers = dict(headers or {})
         headers["Content-Type"] = "application/json"
 

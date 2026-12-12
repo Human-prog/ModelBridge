@@ -220,17 +220,14 @@ class StripeConnector:
         self, headers: dict[str, str] | None, params: dict[str, Any]
     ) -> ConnectorCallResult:
         import json
-        from urllib.parse import urlencode
 
         email = params.get("email", "")
-        name = params.get("name", "")
         if not email:
             return ConnectorCallResult(
                 capability_id="stripe.customers.create",
                 ok=False,
                 error="email is required",
             )
-        body = urlencode({"email": email, "name": name}).encode("utf-8")
         headers = dict(headers or {})
         headers["Content-Type"] = "application/x-www-form-urlencoded"
 

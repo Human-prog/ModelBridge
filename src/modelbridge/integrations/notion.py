@@ -161,8 +161,6 @@ class NotionConnector:
     ) -> ConnectorCallResult:
         import json
 
-        query = params.get("query", "")
-        body = json.dumps({"query": query} if query else {}).encode("utf-8")
         headers = dict(headers or {})
         headers["Content-Type"] = "application/json"
 

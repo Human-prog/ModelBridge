@@ -208,12 +208,12 @@ class LinearConnector:
         headers: dict[str, str] | None,
         body: bytes | None = None,
     ) -> tuple[int, str]:
-        req = _urlrequest.Request(
+        req = _urlrequest.Request(  # noqa: S310
             url,
             data=body,
             headers=headers or {},
             method="POST",
-        )  # noqa: S310
+        )
         try:
             with _urlrequest.urlopen(req, timeout=10) as resp:  # noqa: S310 # nosec
                 return resp.status, resp.read().decode("utf-8", errors="replace")

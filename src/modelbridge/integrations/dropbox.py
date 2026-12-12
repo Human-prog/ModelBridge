@@ -186,8 +186,6 @@ class DropboxConnector:
     ) -> ConnectorCallResult:
         import json
 
-        path = params.get("path", "")
-        body = json.dumps({"path": path, "recursive": False}).encode("utf-8")
         headers = dict(headers or {})
         headers["Content-Type"] = "application/json"
 
@@ -227,7 +225,6 @@ class DropboxConnector:
                 ok=False,
                 error="path is required",
             )
-        body = json.dumps({"path": path}).encode("utf-8")
         headers = dict(headers or {})
         headers["Content-Type"] = "application/json"
 

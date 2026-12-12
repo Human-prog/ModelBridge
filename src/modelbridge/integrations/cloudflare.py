@@ -226,7 +226,6 @@ class CloudflareConnector:
                 ok=False,
                 error="zone_id, type, name, and content are required",
             )
-        body = json.dumps({"type": record_type, "name": name, "content": content}).encode("utf-8")
         headers = dict(headers or {})
         headers["Content-Type"] = "application/json"
 

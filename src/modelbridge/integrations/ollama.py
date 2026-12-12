@@ -173,9 +173,6 @@ class OllamaConnector:
     ) -> ConnectorCallResult:
         import json
 
-        model = params.get("model", "llama3.2")
-        messages = params.get("messages", [])
-        body = json.dumps({"model": model, "messages": messages, "stream": False}).encode("utf-8")
         headers = dict(headers or {})
         headers["Content-Type"] = "application/json"
 

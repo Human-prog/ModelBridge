@@ -158,7 +158,7 @@ class JiraConnector:
             return None
         import base64
 
-        encoded = base64.b64encode(f"{email}:{token}".encode("utf-8")).decode("ascii")
+        encoded = base64.b64encode(f"{email}:{token}".encode()).decode("ascii")
         return {
             "Authorization": f"Basic {encoded}",
             "Accept": "application/json",

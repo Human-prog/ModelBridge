@@ -178,9 +178,6 @@ class OpenAIConnector:
     ) -> ConnectorCallResult:
         import json
 
-        model = params.get("model", "gpt-4o-mini")
-        messages = params.get("messages", [])
-        body = json.dumps({"model": model, "messages": messages}).encode("utf-8")
         headers = dict(headers or {})
         headers["Content-Type"] = "application/json"
 
@@ -219,7 +216,6 @@ class OpenAIConnector:
     ) -> ConnectorCallResult:
         import json
 
-        model = params.get("model", "text-embedding-3-small")
         input_text = params.get("input", "")
         if not input_text:
             return ConnectorCallResult(
@@ -227,7 +223,6 @@ class OpenAIConnector:
                 ok=False,
                 error="input is required",
             )
-        body = json.dumps({"model": model, "input": input_text}).encode("utf-8")
         headers = dict(headers or {})
         headers["Content-Type"] = "application/json"
 

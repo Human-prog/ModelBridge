@@ -229,7 +229,6 @@ class SlackConnector:
                 ok=False,
                 error="channel and text are required",
             )
-        body = json.dumps({"channel": channel, "text": text}).encode("utf-8")
         headers = dict(headers or {})
         headers["Content-Type"] = "application/json; charset=utf-8"
 
