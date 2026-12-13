@@ -61,11 +61,14 @@ def _require_auth(authorization: str | None) -> str:
 
 T = TypeVar("T")
 
+
 def with_store_lock(func: Callable[..., T]) -> Callable[..., T]:
     """Decorator: wrap a store-mutating function in _STORE_LOCK."""
+
     def wrapper(*args: object, **kwargs: object) -> T:
         with _STORE_LOCK:
             return func(*args, **kwargs)
+
     return wrapper
 
 
