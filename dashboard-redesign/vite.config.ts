@@ -4,6 +4,23 @@ import path from 'path';
 
 export default defineConfig({
   plugins: [react()],
+  css: {
+    postcss: {
+      plugins: [
+        // Fix invalid media queries rejected by lightningcss (vite 8.x)
+        {
+          postcssPlugin: 'fix-invalid-media-query',
+          AtRule: {
+            media: (atRule) => {
+              if (atRule.params.includes('min-width: 100%')) {
+                atRule.params = atRule.params.replace('min-width: 100%', 'min-width: 100vw');
+              }
+            },
+          },
+        },
+      ],
+    },
+  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
