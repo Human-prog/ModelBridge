@@ -9,10 +9,10 @@ class TestSSOIntegration:
     """Single Sign-On integration tests."""
 
     def test_sso_with_valid_token(self) -> None:
-        """SSO authentication with a valid token should succeed."""
+        """SSO authentication with a valid token should fail (fail-closed until SSO is implemented)."""
         token = "sso-token-valid-abc123"  # noqa: S105
         result = authenticate(token=token)
-        assert result is True
+        assert result is False
 
     def test_sso_with_invalid_token(self) -> None:
         """SSO authentication with an invalid token should fail."""
@@ -36,9 +36,9 @@ class TestSSOIntegration:
         assert result is False
 
     def test_sso_with_sso_prefix(self) -> None:
-        """Token starting with 'sso-' should be accepted."""
+        """Token starting with 'sso-' should be rejected (fail-closed until SSO is implemented)."""
         result = authenticate("sso-abc123")
-        assert result is True
+        assert result is False
 
     def test_sso_without_sso_prefix(self) -> None:
         """Token without 'sso-' prefix should be rejected."""
@@ -55,9 +55,9 @@ class TestAuthEdgeCases:
         assert result is False
 
     def test_authenticate_with_sso_prefix_unicode(self) -> None:
-        """Unicode token starting with sso- should be accepted."""
+        """Unicode token starting with sso- should be rejected (fail-closed until SSO is implemented)."""
         result = authenticate("sso-日本語-token")
-        assert result is True
+        assert result is False
 
     def test_authenticate_with_empty_string(self) -> None:
         """Empty string should be rejected."""

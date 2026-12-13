@@ -63,7 +63,8 @@ class ProjectService:
         from modelbridge.api.middleware.tenant_context import TenantContext
 
         tenant_id = TenantContext.get_tenant_id()
-        if tenant_id and project.get("tenant_id") != tenant_id:
+        project_tenant_id = project.get("tenant_id")
+        if project_tenant_id is not None and tenant_id and project_tenant_id != tenant_id:
             raise NotFoundError(f"Project {project_id!r} not found")
         return project
 
@@ -86,7 +87,8 @@ class ProjectService:
         project = self._repos.projects.get_project(project_id)
         if project is None:
             raise NotFoundError(f"Project {project_id!r} not found")
-        if tenant_id and project.get("tenant_id") != tenant_id:
+        project_tenant_id = project.get("tenant_id")
+        if project_tenant_id is not None and tenant_id and project_tenant_id != tenant_id:
             raise NotFoundError(f"Project {project_id!r} not found")
 
         # Guard: refuse deletion if agents or workflows reference this project
@@ -143,7 +145,10 @@ class AgentService:
         if not project_id or not tenant_id:
             return
         project = self._repos.projects.get_project(project_id)
-        if project is None or project.get("tenant_id") != tenant_id:
+        if project is None:
+            raise NotFoundError("Agent not found in current tenant")
+        project_tenant_id = project.get("tenant_id")
+        if project_tenant_id is not None and project_tenant_id != tenant_id:
             raise NotFoundError("Agent not found in current tenant")
 
     def list_agents(self, project_id: str | None = None) -> list[dict[str, Any]]:
@@ -220,7 +225,10 @@ class WorkflowService:
         if not project_id or not tenant_id:
             return
         project = self._repos.projects.get_project(project_id)
-        if project is None or project.get("tenant_id") != tenant_id:
+        if project is None:
+            raise NotFoundError("Workflow not found in current tenant")
+        project_tenant_id = project.get("tenant_id")
+        if project_tenant_id is not None and project_tenant_id != tenant_id:
             raise NotFoundError("Workflow not found in current tenant")
 
     def get_workflow(self, workflow_id: str) -> dict[str, Any]:
