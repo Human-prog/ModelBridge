@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,23 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 _LOGGER = logging.getLogger(__name__)
+
+# Serializes all read-modify-write cycles on the JSON file stores so that
+# concurrent request threads cannot clobber each other's updates.  A reentrant
+# lock is used because some public mutation functions call other mutation
+# functions internally (e.g. create_subscription -> _attach_subscription_to_customer,
+# update_subscription_plan -> record_invoice).
+_STORE_LOCK = threading.RLock()
+
+
+def with_store_lock(func):
+    """Decorator: wrap a store-mutating function in _STORE_LOCK."""
+
+    def wrapper(*args, **kwargs):
+        with _STORE_LOCK:
+            return func(*args, **kwargs)
+
+    return wrapper
 
 MARKETPLACE_DIR = Path(
     os.environ.get(
@@ -222,6 +240,7 @@ def _save_customers(data: dict[str, dict[str, Any]]) -> None:
     _save_store(ACCOUNTS_PATH, data)
 
 
+@with_store_lock
 def create_customer(email: str, username: str | None = None) -> Customer:
     if "@" not in email or not email.strip():
         raise BillingError("invalid email")
@@ -249,6 +268,7 @@ def list_customers() -> list[Customer]:
     return [Customer(**c) for c in _customers().values()]
 
 
+@with_store_lock
 def set_customer_status(customer_id: str, status: str) -> Customer:
     customer = get_customer(customer_id)
     if customer is None:
@@ -280,6 +300,7 @@ def _interval_delta(interval: str) -> timedelta:
     return timedelta(days=30)
 
 
+@with_store_lock
 def create_subscription(
     customer_id: str,
     plan_id: str,
@@ -350,6 +371,7 @@ def list_customer_subscriptions(customer_id: str) -> list[Subscription]:
     ]
 
 
+@with_store_lock
 def _attach_subscription_to_customer(customer_id: str, subscription_id: str) -> None:
     customer = get_customer(customer_id)
     if customer is None:
@@ -363,6 +385,7 @@ def _attach_subscription_to_customer(customer_id: str, subscription_id: str) -> 
     _save_customers(data)
 
 
+@with_store_lock
 def cancel_subscription(subscription_id: str, at_period_end: bool = True) -> Subscription:
     subscription = get_subscription(subscription_id)
     if subscription is None:
@@ -386,6 +409,7 @@ def cancel_subscription(subscription_id: str, at_period_end: bool = True) -> Sub
     return subscription
 
 
+@with_store_lock
 def update_subscription_plan(subscription_id: str, new_plan_id: str) -> Subscription:
     subscription = get_subscription(subscription_id)
     if subscription is None:
@@ -442,6 +466,7 @@ def update_subscription_plan(subscription_id: str, new_plan_id: str) -> Subscrip
 # --------------------------------------------------------------------------- #
 
 
+@with_store_lock
 def enforce_trial_expiry(subscription: Subscription) -> Subscription:
     """Mark an expired trialing subscription as past_due and deny entitlement."""
     if subscription.status != "trialing" or not subscription.trial_end:
@@ -470,6 +495,7 @@ def _save_invoices(data: dict[str, dict[str, Any]]) -> None:
     _save_store(INVOICES_PATH, data)
 
 
+@with_store_lock
 def record_invoice(
     customer_id: str,
     subscription_id: str | None,
@@ -511,6 +537,7 @@ def list_customer_invoices(customer_id: str) -> list[Invoice]:
     return [Invoice(**inv) for inv in _invoices().values() if inv.get("customer_id") == customer_id]
 
 
+@with_store_lock
 def pay_invoice(invoice_id: str) -> Invoice:
     invoice = get_invoice(invoice_id)
     if invoice is None:
@@ -528,6 +555,7 @@ def pay_invoice(invoice_id: str) -> Invoice:
 # --------------------------------------------------------------------------- #
 
 
+@with_store_lock
 def generate_receipt(invoice_id: str) -> dict[str, Any]:
     invoice = get_invoice(invoice_id)
     if invoice is None:
@@ -567,6 +595,7 @@ def _save_usages(data: dict[str, dict[str, Any]]) -> None:
     _save_store(USAGE_PATH, data)
 
 
+@with_store_lock
 def record_usage(
     customer_id: str,
     metric_type: str,
@@ -659,6 +688,7 @@ def list_usage(customer_id: str) -> list[UsageRecord]:
     return records
 
 
+@with_store_lock
 def generate_metered_invoice(
     customer_id: str,
     subscription_id: str | None,
