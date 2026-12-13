@@ -1008,7 +1008,7 @@ def _iso_from_stripe(value: Any) -> str | None:
         return None
     if isinstance(value, str):
         return value
-    if isinstance(value, (int, float)):
+    if isinstance(value, int | float):
         try:
             return datetime.fromtimestamp(float(value), tz=UTC).isoformat()
         except (ValueError, OSError):
