@@ -133,7 +133,7 @@ class KeyringVault(CredentialStore):
         # keyring's fail backend means no vault is available
         self._available = not isinstance(self._keyring, FailKeyring)
         if not self._available:
-            _LOGGER.warning("No keyring backend available; credential storage disabled")
+            _LOGGER.error("No keyring backend available; credential storage disabled")
 
     @property
     def vault_available(self) -> bool:

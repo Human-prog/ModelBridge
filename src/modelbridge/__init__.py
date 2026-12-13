@@ -15,7 +15,7 @@ state of the repository.
 
 from __future__ import annotations
 
-__version__ = "0.6.0"
+__version__ = "1.0.0"
 
 # Re-export the public SDK surface for external connector developers.
 from modelbridge.sdk import (

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
+import os
 import secrets
 import threading
 import time
@@ -275,17 +277,45 @@ class SigningConfig:
     # Replay protection
     max_timestamp_skew_seconds: int = 300  # 5 minutes
     nonce_ttl_seconds: int = 3600  # 1 hour
+    nonce_store_path: str | None = None  # persist nonces across restarts
     # Required signed headers (in order)
     signed_headers: tuple[str, ...] = ("content-type", "content-length", "x-timestamp", "x-nonce")
 
 
 class ReplayProtection:
-    """Nonce-based replay protection with TTL."""
+    """Nonce-based replay protection with TTL and disk persistence."""
 
-    def __init__(self, ttl_seconds: int = 3600) -> None:
+    def __init__(self, ttl_seconds: int = 3600, store_path: str | None = None) -> None:
         self._ttl = ttl_seconds
+        self._store_path = store_path
         self._nonces: dict[str, float] = {}  # nonce -> timestamp
         self._lock = threading.Lock()
+        self._load()
+
+    def _load(self) -> None:
+        """Load persisted nonces from disk (best-effort)."""
+        if not self._store_path:
+            return
+        try:
+            with open(self._store_path, encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data, dict):
+                self._nonces = {str(k): float(v) for k, v in data.items()}
+        except (FileNotFoundError, json.JSONDecodeError, OSError, ValueError):
+            self._nonces = {}
+
+    def _save(self) -> None:
+        """Persist current nonces to disk (best-effort, atomic)."""
+        if not self._store_path:
+            return
+        try:
+            os.makedirs(os.path.dirname(self._store_path) or ".", exist_ok=True)
+            tmp = self._store_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(self._nonces, fh)
+            os.replace(tmp, self._store_path)
+        except OSError:
+            pass
 
     def check_and_store(self, nonce: str, timestamp: float) -> bool:
         """Check if nonce is fresh and store it. Returns True if allowed."""
@@ -305,6 +335,7 @@ class ReplayProtection:
                 return False
 
             self._nonces[nonce] = timestamp
+            self._save()
             return True
 
 
@@ -326,7 +357,9 @@ class RequestSigner:
     ) -> None:
         self._secret_key = secret_key
         self._config = config or SigningConfig()
-        self._replay = replay_protection or ReplayProtection(self._config.nonce_ttl_seconds)
+        self._replay = replay_protection or ReplayProtection(
+            self._config.nonce_ttl_seconds, self._config.nonce_store_path
+        )
 
     def _get_algorithm(self) -> str:
         """Return hashlib algorithm name."""

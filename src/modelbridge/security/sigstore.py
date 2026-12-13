@@ -340,7 +340,7 @@ class SigstoreClient:
                 if "staging" in (self.fulcio_url or "")
                 else Verifier.production()
             )
-            verifier.verify(artifact_bytes, bundle, policy)
+            verifier.verify_artifact(artifact_bytes, bundle, policy)
 
             return SigstoreVerifyResult(
                 artifact_path=artifact_path,

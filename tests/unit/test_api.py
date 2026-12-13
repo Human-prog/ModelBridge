@@ -25,6 +25,7 @@ from modelbridge.api.server import (
     LocalAPIServer,
     ModelListResponse,
 )
+from modelbridge.permissions import Permission, Scope
 from modelbridge.persistence.services import NotFoundError
 
 
@@ -41,6 +42,11 @@ def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 def running_server(isolated_home: Path) -> Iterator[LocalAPIServer]:
     server = LocalAPIServer(port=0, production_mode=False)
     server.start()
+    # Credential operations (integration enable/disable) default to DENY by
+    # security policy; allow them on the trusted loopback test server.
+    server._authorization_engine.register_policy(
+        "api.credential", Permission.ALLOW, {Scope.CREDENTIAL}
+    )
     try:
         yield server
     finally:
@@ -367,7 +373,7 @@ class TestAnalytics:
         assert status == 200
         payload = json.loads(body)
         assert "estimated_total_usd" in payload
-        assert isinstance(payload["estimated_total_usd"], (int, float))
+        assert isinstance(payload["estimated_total_usd"], int | float)
         assert "by_model" in payload
         assert isinstance(payload["by_model"], list)
         assert "default_pricing_per_1k" in payload
@@ -403,7 +409,7 @@ class TestAnalytics:
         assert "claude-3-haiku" in by_model
         assert by_model["claude-3-haiku"]["requests"] >= 1
         assert by_model["claude-3-haiku"]["total_tokens"] >= 200
-        assert isinstance(by_model["claude-3-haiku"]["estimated_usd"], (int, float))
+        assert isinstance(by_model["claude-3-haiku"]["estimated_usd"], int | float)
         assert payload["estimated_total_usd"] >= 0
 
 

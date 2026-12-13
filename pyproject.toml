@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "modelbridge"
-version = "0.6.0"
+version = "1.0.0"
 description = "Local-first model provider connection and switching system for AI development tools."
 readme = "README.md"
 requires-python = ">=3.11,<3.15"
@@ -82,6 +82,10 @@ known-first-party = ["modelbridge", "tests"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S603"]
+"src/modelbridge/monitoring/__init__.py" = ["RUF012"]
+"src/modelbridge/permissions/__init__.py" = ["S603"]
+"src/modelbridge/plugins/marketplace/cli.py" = ["S603"]
+"tests/unit/test_multi_agent_isolation.py" = ["S310"]
 
 [tool.mypy]
 python_version = "3.11"

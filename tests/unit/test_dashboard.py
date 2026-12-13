@@ -142,6 +142,19 @@ class TestDashboardPage:
         assert "<style" in html or "stylesheet" in html.lower()
         assert re.search(r"<script(\s|>|$)", html, re.IGNORECASE) is not None
 
+    def test_overview_uses_live_local_metrics_and_registry_data(self) -> None:
+        html = LocalDashboard().get_dashboard_html()
+        assert '<body data-theme="light">' in html
+        assert 'id="metric-requests"' in html
+        assert 'id="overview-usage"' in html
+        assert 'id="overview-distribution"' in html
+        assert 'id="overview-agents"' in html
+        assert "fetchJSON('/api/analytics/metrics')" in html
+        assert "fetchJSON('/api/models')" in html
+        assert "fetchJSON('/api/agents')" in html
+        assert "Process-local token totals; reset on API restart." in html
+        assert "data.slice(0, 5)" in html
+
     def test_page_uses_request_hostname_not_loopback(self) -> None:
         """The browser uses its local dashboard hostname for API requests."""
         html = LocalDashboard().get_dashboard_html()

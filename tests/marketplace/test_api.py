@@ -22,6 +22,16 @@ def _reload_with_secret(secret: str = "test-marketplace-secret-min-32-bytes!!") 
     importlib.reload(api_module)
 
 
+def _make_token() -> str:
+    import jwt
+
+    return jwt.encode({"sub": "test"}, "test-marketplace-secret-min-32-bytes!!", algorithm="HS256")
+
+
+def _auth_headers() -> dict[str, str]:
+    return {"Authorization": "Bearer " + _make_token()}
+
+
 def _fresh_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     _reload_with_secret()
     monkeypatch.setattr(api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json")
@@ -296,17 +306,22 @@ def test_license_revoke_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     client = _fresh_client(tmp_path, monkeypatch)
     resp = client.post(
         "/api/marketplace/purchase",
-        json={"plugin_name": "plumbing-basic", "customer_email": "f@example.com"},
+        json={"plugin_name": "plumbing-basic", "customer_email": "test"},
     )
     key = resp.json()["license_key"]
 
-    revoked_resp = client.post("/api/marketplace/license/revoke", json={"license_key": key})
+    revoked_resp = client.post(
+        "/api/marketplace/license/revoke",
+        json={"license_key": key},
+        headers=_auth_headers(),
+    )
     assert revoked_resp.status_code == 200
     assert revoked_resp.json()["revoked"] is True
 
     verify = client.post(
         "/api/marketplace/license/verify",
         json={"license_key": key, "plugin_name": "plumbing-basic"},
+        headers=_auth_headers(),
     )
     assert verify.json()["valid"] is False
 
@@ -361,7 +376,6 @@ def test_download_wrong_plugin_license_rejected(
 
 
 def test_jwt_not_configured_returns_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-
     monkeypatch.delenv("MODELBRIDGE_MARKETPLACE_SECRET", raising=False)
     importlib.reload(api_module)
     monkeypatch.setattr(api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json")

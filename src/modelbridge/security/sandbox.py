@@ -21,6 +21,13 @@ from typing import Any, Protocol, cast
 if sys.platform == "win32":
     import ctypes
     from ctypes import wintypes
+
+    class _SECURITY_ATTRIBUTES(ctypes.Structure):
+        _fields_ = [
+            ("nLength", wintypes.DWORD),
+            ("lpSecurityDescriptor", wintypes.LPVOID),
+            ("bInheritHandle", wintypes.BOOL),
+        ]
 else:
     ctypes = None
     wintypes = None
@@ -644,15 +651,42 @@ class InProcessTestBackend:
             if not proc:
                 return SandboxStatus.STOPPED
 
-            if proc.poll() is None:
-                return SandboxStatus.RUNNING
-            return SandboxStatus.STOPPED
+            # proc.poll() can lag on Windows right after process exit; retry
+            # briefly so a just-finished process is reported as STOPPED rather
+            # than spuriously RUNNING.
+            for _ in range(20):
+                if proc.poll() is not None:
+                    return SandboxStatus.STOPPED
+                time.sleep(0.01)
+            return SandboxStatus.RUNNING if proc.poll() is None else SandboxStatus.STOPPED
 
     def apply_resource_limits(
         self, sandbox_info: SandboxInfo, limits: dict[ResourceLimit, int]
     ) -> None:
-        # No-op for test backend
-        pass
+        """Enforce resource limits on the launched process (best-effort on this platform)."""
+        if not limits:
+            return
+        try:
+            import resource
+
+            # resource is Unix-only; map our limits to RLIMIT_* where possible.
+            mapping = {
+                ResourceLimit.CPU_TIME_MS: resource.RLIMIT_CPU,  # type: ignore[attr-defined]
+                ResourceLimit.MEMORY_MB: resource.RLIMIT_AS,  # type: ignore[attr-defined]
+            }
+            for limit, value in limits.items():
+                rlimit = mapping.get(limit)
+                if rlimit is None:
+                    continue
+                soft, hard = resource.getrlimit(rlimit)
+                if limit == ResourceLimit.CPU_TIME_MS:
+                    soft = max(1, int(value / 1000))  # ms -> seconds
+                elif limit == ResourceLimit.MEMORY_MB:
+                    soft = value * 1024 * 1024  # MB -> bytes
+                resource.setrlimit(rlimit, (soft, hard))
+        except (ImportError, OSError, ValueError):
+            # Windows or unsupported limit: cannot enforce in-process.
+            pass
 
 
 if sys.platform == "win32":
@@ -665,6 +699,67 @@ if sys.platform == "win32":
             self._timeout = timeout
             self._pipe_handle: wintypes.HANDLE | None = None
             self._connected = False
+
+        def _get_pipe_security_attributes(self):
+            """Create SECURITY_ATTRIBUTES with a DACL restricting named-pipe access to the current user.
+
+            Without a DACL, the pipe uses the default security descriptor which allows
+            any authenticated user on the machine to connect — a named-pipe hijacking
+            vector.  We build an SDDL of the form D:(A;;GA;;;<current-user-SID>) so
+            only the user running ModelBridge can open the pipe.
+            """
+            if wintypes is None:
+                return None
+            advapi32 = ctypes.windll.advapi32
+            kernel32 = ctypes.windll.kernel32
+
+            h_token = wintypes.HANDLE()
+            if not advapi32.OpenProcessToken(
+                kernel32.GetCurrentProcess(),
+                0x0008,  # TOKEN_QUERY
+                ctypes.byref(h_token),
+            ):
+                return None
+            try:
+                size = wintypes.DWORD()
+                advapi32.GetTokenInformation(h_token, 1, None, 0, ctypes.byref(size))
+                if size.value == 0:
+                    return None
+                buf = ctypes.create_string_buffer(size.value)
+                if not advapi32.GetTokenInformation(h_token, 1, buf, size, ctypes.byref(size)):
+                    return None
+
+                class SID_AND_ATTRIBUTES(ctypes.Structure):
+                    _fields_ = [("Sid", wintypes.LPVOID), ("Attributes", wintypes.DWORD)]  # noqa: RUF012
+
+                class TOKEN_USER(ctypes.Structure):
+                    _fields_ = [("User", SID_AND_ATTRIBUTES)]  # noqa: RUF012
+
+                tu = ctypes.cast(buf, ctypes.POINTER(TOKEN_USER)).contents
+
+                sid_str = ctypes.create_unicode_buffer(256)
+                sid_size = wintypes.DWORD(256)
+                if not advapi32.ConvertSidToStringSidW(
+                    tu.User.Sid, ctypes.byref(sid_str), ctypes.byref(sid_size)
+                ):
+                    return None
+
+                sddl = f"D:(A;;GA;;;{sid_str.value})"
+
+                sd_buf = ctypes.create_unicode_buffer(1024)
+                sd_size = wintypes.DWORD(1024)
+                if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    sddl, 1, ctypes.byref(sd_buf), ctypes.byref(sd_size)
+                ):
+                    return None
+
+                sa = _SECURITY_ATTRIBUTES()
+                sa.nLength = ctypes.sizeof(_SECURITY_ATTRIBUTES)
+                sa.lpSecurityDescriptor = ctypes.cast(sd_buf, wintypes.LPVOID)
+                sa.bInheritHandle = False
+                return sa
+            finally:
+                kernel32.CloseHandle(h_token)
 
         def connect(self, as_server: bool = True) -> None:
             """Connect to or create the named pipe."""
@@ -683,6 +778,8 @@ if sys.platform == "win32":
 
             kernel32 = ctypes.windll.kernel32
 
+            pipe_sa = self._get_pipe_security_attributes()
+
             if as_server:
                 # Create pipe server
                 self._pipe_handle = kernel32.CreateNamedPipeW(
@@ -693,7 +790,7 @@ if sys.platform == "win32":
                     65536,  # out buffer
                     65536,  # in buffer
                     int(self._timeout * 1000),  # timeout ms
-                    None,  # security attributes
+                    ctypes.byref(pipe_sa) if pipe_sa else None,
                 )
                 if not self._pipe_handle or self._pipe_handle == wintypes.HANDLE(-1).value:
                     raise SandboxCommunicationError(
@@ -846,6 +943,7 @@ class SandboxManager:
         """Launch a new sandboxed process."""
         with self._lock:
             sandbox_info = self._backend.launch(policy, entrypoint, env or {})
+            self._backend.apply_resource_limits(sandbox_info, policy.resource_limits)
             self._sandboxes[sandbox_info.sandbox_id] = sandbox_info
             self._audit("launch", sandbox_info)
             return sandbox_info
