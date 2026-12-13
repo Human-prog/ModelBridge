@@ -187,7 +187,7 @@ class GraphQLConnector(ConnectorAdapter):
 
         variables = params.get("variables") or {}
         operation_name = params.get("operation_name") or None
-        headers = params.get("headers") or {}
+        headers: dict[str, object] = params.get("headers") or {}  # type: ignore[assignment]
 
         body: dict[str, object] = {"query": query}
         if variables:

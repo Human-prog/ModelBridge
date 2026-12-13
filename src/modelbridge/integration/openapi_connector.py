@@ -23,7 +23,7 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
+from typing import Any, cast
 
 from modelbridge.contracts.connector_v1 import (
     AuthScheme,
@@ -148,10 +148,16 @@ class OpenAPIConnector(ConnectorAdapter):
                 ok=False,
                 error=f"Unknown capability interface: {capability_id}",
             )
+        if path is None:
+            return ConnectorCallResult(
+                capability_id=capability_id,
+                ok=False,
+                error=f"Unknown capability interface: {capability_id}",
+            )
 
-        query = params.get("query") or {}
+        query: dict[str, object] = params.get("query") or {}  # type: ignore[assignment]
         body = params.get("body") or params.get("json")
-        headers = params.get("headers") or {}
+        headers: dict[str, object] = params.get("headers") or {}  # type: ignore[assignment]
 
         start = time.perf_counter()
         try:
@@ -186,12 +192,12 @@ class OpenAPIConnector(ConnectorAdapter):
         # Treat as a JSON file path.
 
         with open(spec, encoding="utf-8") as handle:
-            return json.load(handle)
+            return cast(dict[str, Any], json.load(handle))
 
     def _spec_base_url(self) -> str | None:
         servers = self._spec.get("servers", [])
         if servers:
-            return servers[0].get("url")
+            return cast(str | None, servers[0].get("url"))
         return None
 
     def _build_capabilities(self) -> list[ConnectorCapability]:
