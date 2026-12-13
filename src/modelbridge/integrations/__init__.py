@@ -662,7 +662,7 @@ def build_registry() -> IntegrationRegistry:
     return registry
 
 
-def connector_for(integration_id: str, **kwargs):
+def connector_for(integration_id: str, **kwargs: object) -> object:
     """Instantiate the connector class for a registered integration ID."""
     cls = _CONNECTOR_CLASSES.get(integration_id)
     if cls is None:

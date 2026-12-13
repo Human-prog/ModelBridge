@@ -93,7 +93,7 @@ class AuthService:
 
         _LOGGER.info("New account signed up: %s", email)
 
-        return account, verification_token
+        return account, verification_token[0]
 
     def _find_account_by_email(self, email: str) -> Account | None:
         """Find an account by email address."""
@@ -119,7 +119,7 @@ class AuthService:
         token, token_hash = create_verification_token(email)
         # Fire-and-forget: send the verification email
         try:
-            verification_link = f"{self._paths.modelbridge_web_url}/auth/verify?token={token}"
+            verification_link = f"{self._paths.web_url}/auth/verify?token={token}"
             send_verification_email(email, verification_link)
         except Exception:
             # Never fail signup because of email delivery
@@ -360,7 +360,7 @@ class AuthService:
 
         # Fire-and-forget: send the password-reset email
         try:
-            reset_link = f"{self._paths.modelbridge_web_url}/auth/reset-password?token={token}"
+            reset_link = f"{self._paths.web_url}/auth/reset-password?token={token}"
             send_password_reset_email(email, reset_link)
         except Exception:
             # Never fail the flow because of email delivery

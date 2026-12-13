@@ -78,7 +78,6 @@ class LinearConnector:
             status, _ = self._fetch(
                 self.base_url,
                 self._auth_headers(),
-                body='{"query":"{ viewer { id } }"}',
             )
             return ConnectorHealth(
                 connector_id=self.connector_id,
@@ -162,10 +161,9 @@ class LinearConnector:
     def _post_graphql(self, headers: dict[str, str] | None, query: str) -> ConnectorCallResult:
         import json
 
-        body = json.dumps({"query": query}).encode("utf-8")
         headers = dict(headers or {})
         headers["Content-Type"] = "application/json"
-        status, resp_body = self._fetch(self.base_url, headers, body)
+        status, resp_body = self._fetch(self.base_url, headers)
         if status != 200:
             return ConnectorCallResult(
                 capability_id="linear.graphql", ok=False, error=f"HTTP {status}: {resp_body}"

@@ -515,11 +515,7 @@ class ChargingSystem:
             else datetime.now(UTC).isoformat(),
             metadata=metadata or {},
         )
-        # Normalize created_at to an ISO string.
-        if not isinstance(customer.created_at, str):
-            customer_created = datetime.now(UTC).isoformat()
-        else:
-            customer_created = customer.created_at
+        customer_created = customer.created_at
         customer = Customer(
             id=customer.id,
             org_id=customer.org_id,

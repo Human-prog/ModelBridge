@@ -63,6 +63,7 @@ from modelbridge.core.registry import create_platform_registry, create_provider_
 from modelbridge.core.transactions import ConfigurationTransactionEngine
 from modelbridge.execution import CapabilityExecutionService
 from modelbridge.integration.connectors import (
+    ConnectorAdapter,
     ConnectorRegistry,
     DuplicateConnectorError,
 )
@@ -982,7 +983,9 @@ class LocalAPIServer:
                     },
                 )
 
-    def _build_connector_adapter(self, connector_type: str, connector_id: str, cfg: dict):
+    def _build_connector_adapter(
+        self, connector_type: str, connector_id: str, cfg: dict[str, Any]
+    ) -> ConnectorAdapter:
         """Build a ConnectorAdapter instance from a config dict.
 
         Never stores raw secrets — credential_ref values are passed through as
@@ -1007,38 +1010,38 @@ class LocalAPIServer:
             return GraphQLConnector(
                 connector_id=connector_id,
                 endpoint_url=cfg["endpoint_url"],
-                display_name=cfg.get("display_name"),
                 auth_scheme=auth_scheme,
                 credential_ref=credential_ref,
                 timeout=float(cfg.get("timeout", 30.0)),
             )
         if connector_type == "openapi":
+            spec = cfg.get("spec", {})
+            if not isinstance(spec, (str, dict)):
+                spec = {}
             return OpenAPIConnector(
                 connector_id=connector_id,
-                spec=cfg.get("spec", {}),
-                spec_url=cfg.get("spec_url"),
-                display_name=cfg.get("display_name"),
+                spec=spec,
                 auth_scheme=auth_scheme,
                 credential_ref=credential_ref,
                 timeout=float(cfg.get("timeout", 30.0)),
             )
         if connector_type == "plugin":
+            module_path = cfg.get("module_path")
+            if not isinstance(module_path, str):
+                module_path = ""
             return PluginConnector(
                 connector_id=connector_id,
-                module_path=cfg.get("module_path"),
-                entry_point=cfg.get("entry_point"),
-                create_adapter=cfg.get("create_adapter"),
-                display_name=cfg.get("display_name"),
+                module_path=module_path,
                 credential_ref=credential_ref,
             )
         if connector_type == "native":
             return NativeConnector()
         if connector_type == "mcp":
+            command = cfg.get("command")
+            if not isinstance(command, list):
+                command = []
             return MCPClientConnector(
-                connector_id=connector_id,
-                command=cfg["command"],
-                args=cfg.get("args", []),
-                credential_ref=credential_ref,
+                command=command,
             )
         raise ValueError(f"unknown connector type: {connector_type!r}")
 
@@ -3180,7 +3183,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                         {"error": "email required"},
                     )
                     return
-                reset_token = api._auth_service.request_password_reset(email)
+                reset_token, _ = api._auth_service.request_password_reset(email)
                 if reset_token is None:
                     # Fail-closed: don't reveal if account exists
                     self._send_json(
@@ -3200,13 +3203,14 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 payload = json.loads(self._cached_body or b"")
                 token = payload.get("token", "")
                 new_password = payload.get("new_password", "")
+                token_hash = payload.get("token_hash", "")
                 if not token or not new_password:
                     self._send_json(
                         HTTPStatus.BAD_REQUEST,
                         {"error": "token and new_password required"},
                     )
                     return
-                success = api._auth_service.reset_password(token, new_password)
+                success = api._auth_service.reset_password(token, token_hash, new_password)
                 if not success:
                     self._send_json(
                         HTTPStatus.BAD_REQUEST,

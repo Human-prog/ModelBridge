@@ -678,12 +678,12 @@ class InProcessTestBackend:
                 rlimit = mapping.get(limit)
                 if rlimit is None:
                     continue
-                soft, hard = resource.getrlimit(rlimit)
+                soft, hard = resource.getrlimit(rlimit)  # type: ignore[attr-defined]
                 if limit == ResourceLimit.CPU_TIME_MS:
                     soft = max(1, int(value / 1000))  # ms -> seconds
                 elif limit == ResourceLimit.MEMORY_MB:
                     soft = value * 1024 * 1024  # MB -> bytes
-                resource.setrlimit(rlimit, (soft, hard))
+                resource.setrlimit(rlimit, (soft, hard))  # type: ignore[attr-defined]
         except (ImportError, OSError, ValueError):
             # Windows or unsupported limit: cannot enforce in-process.
             pass
@@ -700,7 +700,7 @@ if sys.platform == "win32":
             self._pipe_handle: wintypes.HANDLE | None = None
             self._connected = False
 
-        def _get_pipe_security_attributes(self):
+        def _get_pipe_security_attributes(self) -> _SECURITY_ATTRIBUTES | None:
             """Create SECURITY_ATTRIBUTES with a DACL restricting named-pipe access to the current user.
 
             Without a DACL, the pipe uses the default security descriptor which allows
@@ -709,7 +709,7 @@ if sys.platform == "win32":
             only the user running ModelBridge can open the pipe.
             """
             if wintypes is None:
-                return None
+                return None  # type: ignore[unreachable]
             advapi32 = ctypes.windll.advapi32
             kernel32 = ctypes.windll.kernel32
 

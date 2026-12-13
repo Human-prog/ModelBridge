@@ -27,9 +27,10 @@ import json
 import logging
 import os
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 from uuid import uuid4
 
 from fastapi import APIRouter, Header, HTTPException, status
@@ -58,13 +59,13 @@ def _require_auth(authorization: str | None) -> str:
     return parts[1]
 
 
-def with_store_lock(func):
-    """Decorator: wrap a store-mutating function in _STORE_LOCK."""
+T = TypeVar("T")
 
-    def wrapper(*args, **kwargs):
+def with_store_lock(func: Callable[..., T]) -> Callable[..., T]:
+    """Decorator: wrap a store-mutating function in _STORE_LOCK."""
+    def wrapper(*args: object, **kwargs: object) -> T:
         with _STORE_LOCK:
             return func(*args, **kwargs)
-
     return wrapper
 
 

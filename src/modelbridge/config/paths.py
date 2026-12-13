@@ -39,6 +39,7 @@ class AppPaths:
     config_dir: Path
     data_dir: Path
     cache_dir: Path
+    web_url: str = "http://localhost:8766"
 
     @property
     def backup_dir(self) -> Path:

@@ -164,7 +164,7 @@ def switch_organization(new_business_id: str, project_id: str | None = None) -> 
     return True
 
 
-def get_organization_context() -> dict:
+def get_organization_context() -> dict[str, object]:
     """Get the current organization context including business and project.
 
     Returns a dict with the current business_id and project_id,
@@ -179,7 +179,7 @@ def get_organization_context() -> dict:
     return {"has_context": False}
 
 
-def force_clear_context() -> dict:
+def force_clear_context() -> dict[str, object]:
     """Force clear all active context with audit trail.
 
     This function provides a secure way to clear organization/project context,
