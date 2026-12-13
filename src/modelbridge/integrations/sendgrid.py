@@ -181,11 +181,15 @@ class SendGridConnector:
     ) -> ConnectorCallResult:
         import json
 
-        query = urlencode({"page_size": params.get("page_size", 100), "page": params.get("page", 1)})
+        query = urlencode(
+            {"page_size": params.get("page_size", 100), "page": params.get("page", 1)}
+        )
         status, body = self._fetch(f"{self.base_url}/marketing/contacts?{query}", headers)
         if status != 200:
             return ConnectorCallResult(
-                capability_id="sendgrid.marketing.contacts.list", ok=False, error=f"HTTP {status}: {body}"
+                capability_id="sendgrid.marketing.contacts.list",
+                ok=False,
+                error=f"HTTP {status}: {body}",
             )
         try:
             data = json.loads(body)

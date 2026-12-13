@@ -474,7 +474,11 @@ def issue_license_for_session(
     # F-04: Reconcile Stripe charged amount with pending amount before issuing.
     session_amount = getattr(session, "amount_total", None) if session else None
     pending_amount = pending.get("amount_cents")
-    if session_amount is not None and pending_amount is not None and int(session_amount) != int(pending_amount):
+    if (
+        session_amount is not None
+        and pending_amount is not None
+        and int(session_amount) != int(pending_amount)
+    ):
         _LOGGER.warning(
             "Stripe amount %s does not match pending amount %s for session %s",
             session_amount,
@@ -758,7 +762,9 @@ def verify_license_endpoint(body: dict[str, Any]) -> JSONResponse:
 
 
 @app.post("/api/marketplace/license/revoke")
-def revoke_license_endpoint(body: dict[str, Any], authorization: str | None = Header(None)) -> JSONResponse:
+def revoke_license_endpoint(
+    body: dict[str, Any], authorization: str | None = Header(None)
+) -> JSONResponse:
     _require_jwt_configured()
     token = _authorization_token(authorization)
     payload = jwt.decode(token, cast(str, _JWT_SECRET), algorithms=["HS256"])
@@ -772,9 +778,7 @@ def revoke_license_endpoint(body: dict[str, Any], authorization: str | None = He
         licenses = _load_licenses()
         entry = licenses.get(license_key)
         if entry is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="license not found"
-            )
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="license not found")
         if entry.get("user_id") != caller_sub:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

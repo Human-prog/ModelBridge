@@ -9,22 +9,39 @@ from __future__ import annotations
 
 from modelbridge.integrations.anthropic import AnthropicConnector
 from modelbridge.integrations.asana import AsanaConnector
+from modelbridge.integrations.aws import AWSConnector
+from modelbridge.integrations.azure import AzureConnector
+from modelbridge.integrations.bamboohr import BambooHRConnector
+from modelbridge.integrations.bitbucket import BitbucketConnector
+from modelbridge.integrations.canva import CanvaConnector
 from modelbridge.integrations.cloudflare import CloudflareConnector
+from modelbridge.integrations.datadog import DatadogConnector
 from modelbridge.integrations.discord import DiscordConnector
 from modelbridge.integrations.dropbox import DropboxConnector
 from modelbridge.integrations.figma import FigmaConnector
+from modelbridge.integrations.gcp import GCPConnector
 from modelbridge.integrations.github import GitHubConnector
+from modelbridge.integrations.gitlab import GitLabConnector
 from modelbridge.integrations.google_workspace import GoogleWorkspaceConnector
+from modelbridge.integrations.gusto import GustoConnector
+from modelbridge.integrations.hubspot import HubSpotConnector
 from modelbridge.integrations.jira import JiraConnector
 from modelbridge.integrations.linear import LinearConnector
+from modelbridge.integrations.mailchimp import MailchimpConnector
+from modelbridge.integrations.mixpanel import MixpanelConnector
+from modelbridge.integrations.newrelic import NewRelicConnector
 from modelbridge.integrations.notion import NotionConnector
 from modelbridge.integrations.ollama import OllamaConnector
 from modelbridge.integrations.openai import OpenAIConnector
+from modelbridge.integrations.paypal import PayPalConnector
+from modelbridge.integrations.quickbooks import QuickBooksConnector
 from modelbridge.integrations.registry import (
     IntegrationDescriptor,
     IntegrationRegistry,
     create_integration_registry,
 )
+from modelbridge.integrations.salesforce import SalesforceConnector
+from modelbridge.integrations.sendgrid import SendGridConnector
 from modelbridge.integrations.shopify import ShopifyConnector
 from modelbridge.integrations.slack import SlackConnector
 from modelbridge.integrations.stripe import StripeConnector
@@ -32,23 +49,6 @@ from modelbridge.integrations.supabase import SupabaseConnector
 from modelbridge.integrations.trello import TrelloConnector
 from modelbridge.integrations.vercel import VercelConnector
 from modelbridge.integrations.zoom import ZoomConnector
-from modelbridge.integrations.aws import AWSConnector
-from modelbridge.integrations.azure import AzureConnector
-from modelbridge.integrations.bamboohr import BambooHRConnector
-from modelbridge.integrations.bitbucket import BitbucketConnector
-from modelbridge.integrations.canva import CanvaConnector
-from modelbridge.integrations.datadog import DatadogConnector
-from modelbridge.integrations.gcp import GCPConnector
-from modelbridge.integrations.gitlab import GitLabConnector
-from modelbridge.integrations.gusto import GustoConnector
-from modelbridge.integrations.hubspot import HubSpotConnector
-from modelbridge.integrations.mailchimp import MailchimpConnector
-from modelbridge.integrations.mixpanel import MixpanelConnector
-from modelbridge.integrations.newrelic import NewRelicConnector
-from modelbridge.integrations.paypal import PayPalConnector
-from modelbridge.integrations.quickbooks import QuickBooksConnector
-from modelbridge.integrations.salesforce import SalesforceConnector
-from modelbridge.integrations.sendgrid import SendGridConnector
 
 
 def _tier1_descriptors() -> list[IntegrationDescriptor]:
@@ -656,10 +656,7 @@ def build_registry() -> IntegrationRegistry:
     """Build and return the combined Tier 1 + Tier 2 + Tier 3 + Tier 4 registry."""
     registry = create_integration_registry()
     for descriptor in (
-        _tier1_descriptors()
-        + _tier2_descriptors()
-        + _tier3_descriptors()
-        + _tier4_descriptors()
+        _tier1_descriptors() + _tier2_descriptors() + _tier3_descriptors() + _tier4_descriptors()
     ):
         registry.register(descriptor)
     return registry

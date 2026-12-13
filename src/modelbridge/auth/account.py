@@ -56,6 +56,7 @@ class Account:
     """
 
     __slots__ = (
+        "business_ids",
         "cancel_at",
         "created_at",
         "email",
@@ -84,6 +85,7 @@ class Account:
         status: str | None = None,
         trial_ends_at: str | None = None,
         cancel_at: str | None = None,
+        business_ids: list[str] | None = None,
     ) -> None:
         self.id = id
         self.email = email.lower().strip()
@@ -97,6 +99,7 @@ class Account:
         self.status = status
         self.trial_ends_at = trial_ends_at
         self.cancel_at = cancel_at
+        self.business_ids = business_ids or []
 
     def model_dump(self) -> dict[str, Any]:
         """Serialize for storage; excludes password_hash from standard output."""
@@ -143,6 +146,7 @@ class Account:
             status=data.get("status"),
             trial_ends_at=data.get("trial_ends_at"),
             cancel_at=data.get("cancel_at"),
+            business_ids=data.get("business_ids", []),
         )
 
     def verify_password(self, password: str) -> bool:

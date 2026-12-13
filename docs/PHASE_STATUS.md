@@ -1,6 +1,6 @@
 # Phase Status
 
-Last updated: 2026-10-25 (Phases 1-20 plus extensions complete; MB-2/MB-3 added).
+Last updated: 2026-12-11 (UI redesign verification added; phase tracker unchanged).
 Sources of truth: this file, `git log`, and the commands reproduced below.
 Anything not listed as verified here has not been tested. The plan itself is
 in [`ROADMAP.md`](ROADMAP.md).
@@ -552,6 +552,36 @@ gitleaks).
   printed `Halted PID <n> (SIGINT).`, removed the PID file, and the target
   process was confirmed dead via `tasklist`; test passed.
 - B5 full test suite + acceptance docs: full pytest run completed — all tests pass (902 passed, 0 failures, 43 skipped). The previously reported credential contract failure (`test_no_raw_credential_values_transfer_automatically`) is resolved; `contains_likely_secret` regex escaping fixed in `src/modelbridge/security/redaction.py` with regression tests added. No regressions from Milestone 1 closure changes. B5 verified.
+
+## Frontend redesign follow-up (2026-12-11)
+
+- The public landing, waitlist, contact, and pricing pages are served from
+  `site/` through the Worker asset binding. The forms remain non-submitting
+  previews; no prices, account flow, or deployment are claimed.
+- The local dashboard overview now uses existing API data for process-local
+  request/token counts, provider/model distribution, registered agents, and
+  content-free audit summaries. The dashboard remains loopback-only and
+  self-contained.
+- Verified with:
+  - `.\.venv\Scripts\python.exe -m pytest -q tests/unit/test_dashboard.py` —
+    29 passed.
+  - `.\.venv\Scripts\python.exe -m ruff check src/modelbridge/dashboard/__init__.py tests/unit/test_dashboard.py` —
+    passed.
+  - `.\.venv\Scripts\python.exe -m ruff format --check src/modelbridge/dashboard/__init__.py tests/unit/test_dashboard.py` —
+    passed; both files are formatted.
+  - `.\.venv\Scripts\python.exe -m mypy` — passed; 158 source files.
+  - `node --check .\site\site.js` and `node --check .\src\worker.js` — passed.
+  - `npx wrangler pages dev .\site --port 8790` — local preview started;
+    landing, waitlist, contact, and pricing routes loaded in the browser.
+  - Browser checks at 1280px and 390px found no horizontal overflow on the
+    dashboard or landing page; the three public secondary routes also loaded
+    at the mobile viewport.
+- Scenic marketing backgrounds are bundled from three Unsplash images in
+  `site/assets/`; all four routes' CSS background URLs returned HTTP 200 in
+  the local preview. The landing page was visually checked at 1440x900 and
+  390x844; the waitlist, contact, and pricing pages were visually checked at
+  desktop size. CSP now permits images only from `'self'`.
+- No production deployment or real form submission was performed.
 
 ## Next steps
 

@@ -15,7 +15,7 @@ from collections.abc import Callable
 from typing import Any
 from urllib import request as _urlrequest
 from urllib.error import URLError
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 
 from modelbridge.contracts.connector_v1 import (
     AuthScheme,
@@ -181,7 +181,9 @@ class SalesforceConnector:
         status, body = self._fetch(f"{self.base_url}/sobjects/{obj}/describe", headers)
         if status != 200:
             return ConnectorCallResult(
-                capability_id="salesforce.objects.describe", ok=False, error=f"HTTP {status}: {body}"
+                capability_id="salesforce.objects.describe",
+                ok=False,
+                error=f"HTTP {status}: {body}",
             )
         try:
             data = json.loads(body)

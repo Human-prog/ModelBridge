@@ -161,7 +161,12 @@ class QuickBooksConnector:
         import json
 
         company_id = params.get("company_id", "")
-        query = urlencode({"maxResults": params.get("max_results", 100), "startPosition": params.get("start_position", 1)})
+        query = urlencode(
+            {
+                "maxResults": params.get("max_results", 100),
+                "startPosition": params.get("start_position", 1),
+            }
+        )
         status, body = self._fetch(f"{self.base_url}/{company_id}/query?{query}", headers)
         if status != 200:
             return ConnectorCallResult(
@@ -190,7 +195,12 @@ class QuickBooksConnector:
         import json
 
         company_id = params.get("company_id", "")
-        query = urlencode({"maxResults": params.get("max_results", 100), "startPosition": params.get("start_position", 1)})
+        query = urlencode(
+            {
+                "maxResults": params.get("max_results", 100),
+                "startPosition": params.get("start_position", 1),
+            }
+        )
         status, body = self._fetch(f"{self.base_url}/{company_id}/query?{query}", headers)
         if status != 200:
             return ConnectorCallResult(

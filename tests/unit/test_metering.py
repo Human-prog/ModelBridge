@@ -32,6 +32,7 @@ from modelbridge.persistence.storage import StorageEngine
 # Fixtures
 # --------------------------------------------------------------------------- #
 
+
 @pytest.fixture
 def state_dir(tmp_path: Path) -> Path:
     d = tmp_path / "state"
@@ -47,6 +48,7 @@ def metering(state_dir: Path) -> MeteringSystem:
 # --------------------------------------------------------------------------- #
 # Plan limits
 # --------------------------------------------------------------------------- #
+
 
 def test_get_plan_limits_free() -> None:
     limits = get_plan_limits("free")
@@ -86,6 +88,7 @@ def test_get_plan_limits_case_insensitive() -> None:
 # Period helpers
 # --------------------------------------------------------------------------- #
 
+
 def test_current_billing_period() -> None:
     start, end = current_billing_period()
     now = datetime.now(UTC)
@@ -99,6 +102,7 @@ def test_current_billing_period() -> None:
 # --------------------------------------------------------------------------- #
 # Recording usage
 # --------------------------------------------------------------------------- #
+
 
 def test_record_usage_returns_record(metering: MeteringSystem) -> None:
     record = metering.record_usage("org-1", METER_API_REQUESTS, 42, feature="chat")
@@ -145,6 +149,7 @@ def test_record_api_request_convenience(metering: MeteringSystem) -> None:
 # Period filtering
 # --------------------------------------------------------------------------- #
 
+
 def test_get_usage_filters_by_period(metering: MeteringSystem) -> None:
     start, end = current_billing_period()
     # Record inside period
@@ -172,6 +177,7 @@ def test_get_usage_filters_by_period(metering: MeteringSystem) -> None:
 # Org usage summary
 # --------------------------------------------------------------------------- #
 
+
 def test_get_org_usage_returns_all_meters(metering: MeteringSystem) -> None:
     metering.record_usage("org-1", METER_API_REQUESTS, 5)
     metering.record_usage("org-1", METER_INTEGRATIONS, 2)
@@ -184,6 +190,7 @@ def test_get_org_usage_returns_all_meters(metering: MeteringSystem) -> None:
 # --------------------------------------------------------------------------- #
 # Quota checking
 # --------------------------------------------------------------------------- #
+
 
 def test_check_quota_under_limit(metering: MeteringSystem) -> None:
     metering.record_usage("org-1", METER_API_REQUESTS, 100)
@@ -231,6 +238,7 @@ def test_check_quota_negative_requested_raises(metering: MeteringSystem) -> None
 # Enforcement
 # --------------------------------------------------------------------------- #
 
+
 def test_enforce_allowed_returns_check(metering: MeteringSystem) -> None:
     check = metering.enforce("org-1", METER_API_REQUESTS, 5, plan="free")
     assert isinstance(check, QuotaCheck)
@@ -253,6 +261,7 @@ def test_enforce_does_not_record_usage(metering: MeteringSystem) -> None:
 # Reuse of an injected StorageEngine
 # --------------------------------------------------------------------------- #
 
+
 def test_injected_storage_engine_reused(tmp_path: Path) -> None:
     storage = StorageEngine(tmp_path / "injected_state")
     ms = MeteringSystem(storage=storage)
@@ -263,6 +272,7 @@ def test_injected_storage_engine_reused(tmp_path: Path) -> None:
 # --------------------------------------------------------------------------- #
 # State dir env var
 # --------------------------------------------------------------------------- #
+
 
 def test_state_dir_env_var(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     custom = tmp_path / "custom_state"
@@ -276,6 +286,7 @@ def test_state_dir_env_var(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
 # --------------------------------------------------------------------------- #
 # Feature gating delegation
 # --------------------------------------------------------------------------- #
+
 
 def test_can_use_feature_delegates_to_auth() -> None:
     ms = MeteringSystem()

@@ -267,7 +267,8 @@ class ChargingSystem:
         metering: MeteringSystem | None = None,
         storage: Any | None = None,
         state_dir: str | os.PathLike[str] | None = None,
-        fetch: Callable[[str, str, dict[str, str] | None, bytes | None], tuple[int, str]] | None = None,
+        fetch: Callable[[str, str, dict[str, str] | None, bytes | None], tuple[int, str]]
+        | None = None,
     ) -> None:
         from modelbridge.persistence.storage import StorageEngine
 
@@ -296,9 +297,7 @@ class ChargingSystem:
     def stripe_secret_key(self) -> str:
         key = os.environ.get(STRIPE_SECRET_KEY_ENV)
         if not key:
-            raise ChargingConfigurationError(
-                f"{STRIPE_SECRET_KEY_ENV} is required for charging"
-            )
+            raise ChargingConfigurationError(f"{STRIPE_SECRET_KEY_ENV} is required for charging")
         return key
 
     @property
@@ -350,9 +349,7 @@ class ChargingSystem:
         return None
 
     def _write_subscription(self, sub: Subscription) -> None:
-        self._storage.write_record(
-            self._SUBSCRIPTIONS_COLLECTION, sub.id, sub.to_storage_dict()
-        )
+        self._storage.write_record(self._SUBSCRIPTIONS_COLLECTION, sub.id, sub.to_storage_dict())
 
     def _read_payment_intent(self, org_id: str, intent_id: str) -> PaymentIntent | None:
         records = self._storage.list_records(self._PAYMENT_INTENTS_COLLECTION)
@@ -425,9 +422,7 @@ class ChargingSystem:
         status, body_text = self._fetch(url, method, headers, body)
 
         if not (200 <= status < 300):
-            raise PaymentError(
-                f"Stripe {method} {path} returned HTTP {status}: {body_text}"
-            )
+            raise PaymentError(f"Stripe {method} {path} returned HTTP {status}: {body_text}")
 
         try:
             return json.loads(body_text) if body_text.strip() else {}
@@ -467,8 +462,7 @@ class ChargingSystem:
             usage = self._metering.get_org_usage(org_id)
             limits = get_plan_limits(plan)
             over = [
-                m for m, u in usage.items()
-                if limits.get(m, 0) >= 0 and u > float(limits.get(m, 0))
+                m for m, u in usage.items() if limits.get(m, 0) >= 0 and u > float(limits.get(m, 0))
             ]
             raise QuotaExceededError(
                 f"org {org_id} is over quota for plan {plan!r}; over meters: {over}"
@@ -516,9 +510,9 @@ class ChargingSystem:
             stripe_customer_id=data.get("id", ""),
             email=data.get("email", email),
             name=data.get("name"),
-            created_at=data.get(
-                "created", datetime.now(UTC).isoformat()
-            ) if isinstance(data.get("created"), str | int) else datetime.now(UTC).isoformat(),
+            created_at=data.get("created", datetime.now(UTC).isoformat())
+            if isinstance(data.get("created"), str | int)
+            else datetime.now(UTC).isoformat(),
             metadata=metadata or {},
         )
         # Normalize created_at to an ISO string.
@@ -629,9 +623,7 @@ class ChargingSystem:
         if sub.stripe_subscription_id:
             with contextlib.suppress(PaymentError):
                 # Stripe may already have canceled it; persist local state.
-                self._stripe_request(
-                    "DELETE", f"/subscriptions/{sub.stripe_subscription_id}"
-                )
+                self._stripe_request("DELETE", f"/subscriptions/{sub.stripe_subscription_id}")
         canceled = Subscription(
             id=sub.id,
             org_id=sub.org_id,
@@ -760,9 +752,7 @@ class ChargingSystem:
             self.webhook_secret.encode("utf-8"), signed_payload, hashlib.sha256
         ).hexdigest()
 
-        if not any(
-            hmac.compare_digest(expected, sig) for sig in signatures if sig
-        ):
+        if not any(hmac.compare_digest(expected, sig) for sig in signatures if sig):
             raise WebhookError("no matching signature in Stripe-Signature header")
 
     def handle_webhook(
@@ -817,9 +807,7 @@ class ChargingSystem:
                 return Subscription.model_validate_storage(rec)
         return None
 
-    def _handle_invoice_paid(
-        self, event: dict[str, Any], data: dict[str, Any]
-    ) -> dict[str, Any]:
+    def _handle_invoice_paid(self, event: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
         subscription_id = data.get("subscription")
         customer_id = data.get("customer")
         org_id = self._org_id_from_customer(customer_id) if customer_id else None  # noqa: F841
@@ -838,9 +826,7 @@ class ChargingSystem:
                     updated_at=datetime.now(UTC).isoformat(),
                     price_id=sub.price_id,
                     current_period_end=_iso_from_stripe(
-                        data.get("lines", {}).get("data", [{}])[0]
-                        .get("period", {})
-                        .get("end")
+                        data.get("lines", {}).get("data", [{}])[0].get("period", {}).get("end")
                         if isinstance(data.get("lines"), dict)
                         else None
                     )
@@ -864,9 +850,7 @@ class ChargingSystem:
             "reason": "no matching subscription",
         }
 
-    def _handle_payment_failed(
-        self, event: dict[str, Any], data: dict[str, Any]
-    ) -> dict[str, Any]:
+    def _handle_payment_failed(self, event: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
         subscription_id = data.get("subscription")
         customer_id = data.get("customer")
         org_id = self._org_id_from_customer(customer_id) if customer_id else None  # noqa: F841

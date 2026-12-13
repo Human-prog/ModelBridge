@@ -29,6 +29,7 @@ from modelbridge.persistence.storage import StorageEngine
 # Errors
 # --------------------------------------------------------------------------- #
 
+
 class MeteringError(ModelBridgeError):
     """Base class for metering failures."""
 
@@ -51,13 +52,15 @@ METER_WORKSPACE_MEMBERS = "workspace_members"
 METER_STORAGE_GB = "storage_gb"
 METER_COMPUTE_MINUTES = "compute_minutes"
 
-_ALL_METERS: frozenset[str] = frozenset({
-    METER_API_REQUESTS,
-    METER_INTEGRATIONS,
-    METER_WORKSPACE_MEMBERS,
-    METER_STORAGE_GB,
-    METER_COMPUTE_MINUTES,
-})
+_ALL_METERS: frozenset[str] = frozenset(
+    {
+        METER_API_REQUESTS,
+        METER_INTEGRATIONS,
+        METER_WORKSPACE_MEMBERS,
+        METER_STORAGE_GB,
+        METER_COMPUTE_MINUTES,
+    }
+)
 
 # --------------------------------------------------------------------------- #
 # Plan limits (monthly).  -1 means unlimited.
@@ -108,6 +111,7 @@ def get_plan_limits(plan: str) -> dict[str, int]:
 # Period helpers
 # --------------------------------------------------------------------------- #
 
+
 def current_billing_period() -> tuple[str, str]:
     """Return ``(period_start, period_end)`` ISO strings for the current
     calendar-month billing period.
@@ -143,6 +147,7 @@ def _in_period(recorded_at: str, period_start: str, period_end: str) -> bool:
 # --------------------------------------------------------------------------- #
 # Data types
 # --------------------------------------------------------------------------- #
+
 
 @dataclass(frozen=True)
 class UsageRecord:
@@ -206,6 +211,7 @@ class QuotaCheck:
 # Metering system
 # --------------------------------------------------------------------------- #
 
+
 class MeteringSystem:
     """Tracks usage and enforces plan quotas per organization.
 
@@ -256,8 +262,7 @@ class MeteringSystem:
         """
         if meter_type not in _ALL_METERS:
             raise UnknownMeterError(
-                f"unknown meter type {meter_type!r}; "
-                f"known meters: {sorted(_ALL_METERS)}"
+                f"unknown meter type {meter_type!r}; known meters: {sorted(_ALL_METERS)}"
             )
         if amount < 0:
             raise MeteringError(f"usage amount must be non-negative, got {amount!r}")
@@ -310,8 +315,7 @@ class MeteringSystem:
 
         records = self._storage.filter_records(
             self._USAGE_COLLECTION,
-            lambda rid, rec: rec.get("org_id") == org_id
-            and rec.get("meter_type") == meter_type,
+            lambda rid, rec: rec.get("org_id") == org_id and rec.get("meter_type") == meter_type,
         )
         return sum(
             float(rec.get("amount", 0))

@@ -183,11 +183,8 @@ class GitLabConnector:
         self, headers: dict[str, str] | None, params: dict[str, Any]
     ) -> ConnectorCallResult:
         import json
-        from urllib.parse import urlencode
 
-        query = urlencode(
-            {"per_page": params.get("per_page", 30), "page": params.get("page", 1)}
-        )
+        query = urlencode({"per_page": params.get("per_page", 30), "page": params.get("page", 1)})
         status, body = self._fetch(f"{self.base_url}/projects?{query}", headers)
         if status != 200:
             return ConnectorCallResult(
@@ -215,7 +212,6 @@ class GitLabConnector:
         self, headers: dict[str, str] | None, params: dict[str, Any]
     ) -> ConnectorCallResult:
         import json
-        from urllib.parse import urlencode
 
         project_id = params.get("project_id", "")
         query = urlencode(
@@ -225,9 +221,7 @@ class GitLabConnector:
                 "state": params.get("state", "opened"),
             }
         )
-        status, body = self._fetch(
-            f"{self.base_url}/projects/{project_id}/issues?{query}", headers
-        )
+        status, body = self._fetch(f"{self.base_url}/projects/{project_id}/issues?{query}", headers)
         if status != 200:
             return ConnectorCallResult(
                 capability_id="gitlab.issues.list", ok=False, error=f"HTTP {status}: {body}"

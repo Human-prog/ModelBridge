@@ -153,7 +153,9 @@ class GCPConnector:
     ) -> ConnectorCallResult:
         import json
 
-        query = urlencode({"pageSize": params.get("page_size", 50), "pageToken": params.get("page_token", "")})
+        query = urlencode(
+            {"pageSize": params.get("page_size", 50), "pageToken": params.get("page_token", "")}
+        )
         status, body = self._fetch(f"{self.base_url}/projects?{query}", headers)
         if status != 200:
             return ConnectorCallResult(

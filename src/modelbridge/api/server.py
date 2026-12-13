@@ -982,9 +982,7 @@ class LocalAPIServer:
                     },
                 )
 
-    def _build_connector_adapter(
-        self, connector_type: str, connector_id: str, cfg: dict
-    ):
+    def _build_connector_adapter(self, connector_type: str, connector_id: str, cfg: dict):
         """Build a ConnectorAdapter instance from a config dict.
 
         Never stores raw secrets — credential_ref values are passed through as
@@ -2788,7 +2786,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             )
             return
         if path.startswith("/api/projects/"):
-            project_id = path[len("/api/projects/"):]
+            project_id = path[len("/api/projects/") :]
             api._record_request("/api/projects/<id>")
             try:
                 api.delete_project(project_id)
@@ -2800,11 +2798,14 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 )
             return
         if path.startswith("/api/executions/"):
-            execution_id = path[len("/api/executions/"):]
+            execution_id = path[len("/api/executions/") :]
             api._record_request("/api/executions/<id>")
             try:
                 api.cancel_execution(execution_id)
-                self._send_json(HTTPStatus.OK, {"deleted": True, "execution_id": execution_id, "status": "cancelled"})
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"deleted": True, "execution_id": execution_id, "status": "cancelled"},
+                )
             except NotFoundError:
                 self._send_json(
                     HTTPStatus.NOT_FOUND,
@@ -3871,7 +3872,11 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             if (
                 parsed.scheme in ("http", "https")
                 and parsed.hostname in _LOOPBACK_HOSTS
-                and (not _ALLOWED_ORIGINS or origin in _ALLOWED_ORIGINS or parsed.hostname == api.host)
+                and (
+                    not _ALLOWED_ORIGINS
+                    or origin in _ALLOWED_ORIGINS
+                    or parsed.hostname == api.host
+                )
             ):
                 # Only reflect origins that are explicitly allowed or same-host loopback
                 self.send_header("Access-Control-Allow-Origin", origin)

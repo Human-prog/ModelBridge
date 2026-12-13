@@ -295,7 +295,6 @@ class OpenAPIConnector(ConnectorAdapter):
         body: Any,
         headers: dict[str, object],
     ) -> Any:
-
         base = self._base_url or ""
         url_path = path if path.startswith("/") else "/" + path
         url = base.rstrip("/") + url_path

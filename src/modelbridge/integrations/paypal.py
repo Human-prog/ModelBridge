@@ -76,7 +76,9 @@ class PayPalConnector:
 
     def health_check(self) -> ConnectorHealth:
         try:
-            status, _ = self._fetch(f"{self.base_url}/v1/payments/payment?page_size=1", self._auth_headers())
+            status, _ = self._fetch(
+                f"{self.base_url}/v1/payments/payment?page_size=1", self._auth_headers()
+            )
             return ConnectorHealth(
                 connector_id=self.connector_id,
                 reachable=status in (200, 401),

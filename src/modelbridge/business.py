@@ -143,9 +143,8 @@ current_organization_id: str | None = None
 agent_business_permissions: dict[str, dict[str, set[str]]] = {}
 
 
-
-
 # -- Organization Switching with Context Invalidation --
+
 
 def switch_organization(new_business_id: str, project_id: str | None = None) -> bool:
     global current_business_id, current_project_id
@@ -163,6 +162,8 @@ def switch_organization(new_business_id: str, project_id: str | None = None) -> 
     current_business_id = new_business_id
     current_project_id = project_id
     return True
+
+
 def get_organization_context() -> dict:
     """Get the current organization context including business and project.
 
@@ -173,9 +174,10 @@ def get_organization_context() -> dict:
         return {
             "business_id": current_business_id,
             "project_id": current_project_id,
-            "has_context": True
+            "has_context": True,
         }
     return {"has_context": False}
+
 
 def force_clear_context() -> dict:
     """Force clear all active context with audit trail.
@@ -190,6 +192,7 @@ def force_clear_context() -> dict:
     current_business_id = None
     current_project_id = None
     return previous
+
 
 def validate_business_access(business_id: str) -> bool:
     """Validate that the current user has access to the specified business.
@@ -212,6 +215,7 @@ def validate_business_access(business_id: str) -> bool:
         return True  # No restriction when no business active
     return current == business_id
 
+
 def sanitize_business_id(business_id: str) -> str:
     """Sanitize and validate business ID to prevent injection attacks.
 
@@ -228,9 +232,9 @@ def sanitize_business_id(business_id: str) -> str:
         raise ValueError("Business ID must be a non-empty string")
 
     # Remove potentially dangerous characters
-    dangerous_chars = '<>;|&`$()'
+    dangerous_chars = "<>;|&`$()"
     for char in dangerous_chars:
-        business_id = business_id.replace(char, '')
+        business_id = business_id.replace(char, "")
 
     # Trim whitespace
     business_id = business_id.strip()
@@ -240,7 +244,8 @@ def sanitize_business_id(business_id: str) -> str:
 
     # Validate format: alphanumeric, hyphens, underscores only
     import re
-    if not re.match(r'^[a-zA-Z0-9_-]+$', business_id):
+
+    if not re.match(r"^[a-zA-Z0-9_-]+$", business_id):
         raise ValueError(
             f"Business ID '{business_id}' contains invalid characters. "
             "Use only alphanumeric characters, hyphens, and underscores."

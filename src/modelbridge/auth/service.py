@@ -7,8 +7,11 @@ JSON persistence layer and SecureCore credential model.
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import json
 import logging
+import os
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -36,6 +39,18 @@ from modelbridge.core.errors import NotFoundError
 from modelbridge.persistence.storage import StorageEngine
 
 _LOGGER = logging.getLogger(__name__)
+
+# Session signing secret for HMAC verification of session tokens.
+# Derived from MODELBRIDGE_SESSION_SECRET env var; falls back to a
+# generated key at import time (sessions invalidate on restart when unset).
+_SESSION_SIGNING_SECRET: bytes = os.environ.get("MODELBRIDGE_SESSION_SECRET", "").encode("utf-8")
+if not _SESSION_SIGNING_SECRET:
+    _SESSION_SIGNING_SECRET = base64.urlsafe_b64encode(os.urandom(32))
+
+
+def _sign_session_token(payload: bytes) -> str:
+    """Return an HMAC-SHA256 signature hex digest for *payload*."""
+    return hmac.new(_SESSION_SIGNING_SECRET, payload, hashlib.sha256).hexdigest()
 
 
 class AuthService:
@@ -234,7 +249,7 @@ class AuthService:
         return datetime.now(UTC) + timedelta(seconds=_LOCKOUT_SECONDS)
 
     def _generate_session_token(self, account: Account) -> str:
-        """Generate a time-limited session token for the account."""
+        """Generate a time-limited, HMAC-signed session token for the account."""
         token_data = {
             "account_id": account.id,
             "email": account.email,
@@ -242,6 +257,9 @@ class AuthService:
             "expires_at": ((datetime.now(UTC) + timedelta(hours=12)).isoformat()),
             "verified": account.is_verified,
         }
+        payload = json.dumps(token_data, sort_keys=True).encode("utf-8")
+        sig = _sign_session_token(payload)
+        token_data["sig"] = sig
         return base64.urlsafe_b64encode(json.dumps(token_data).encode("utf-8")).decode("utf-8")
 
     def validate_session(self, token: str) -> Account | None:
@@ -256,6 +274,17 @@ class AuthService:
         try:
             decoded = base64.urlsafe_b64decode(token.encode("utf-8")).decode("utf-8")
             data = json.loads(decoded)
+
+            # Verify HMAC signature before trusting any claims
+            sig = data.pop("sig", None)
+            if not sig:
+                _LOGGER.warning("Session token missing signature")
+                return None
+            payload = json.dumps(data, sort_keys=True).encode("utf-8")
+            expected = _sign_session_token(payload)
+            if not hmac.compare_digest(sig, expected):
+                _LOGGER.warning("Session token signature mismatch")
+                return None
 
             # Check expiration
             issued_str = data.get("issued_at")
@@ -326,7 +355,7 @@ class AuthService:
         # Persist the token hash for single-use validation
         # In a production deployment the token_hash would be stored in a durable
         # encrypted store (Phase 8).  For Phase 2 we keep it simple and rely on
-# the short 24-hour expiry.
+        # the short 24-hour expiry.
         _LOGGER.info("Password reset requested for: %s", email)
 
         # Fire-and-forget: send the password-reset email
@@ -531,26 +560,12 @@ def authenticate(token: str) -> bool:
 
     Returns:
         True if authentication succeeds, False otherwise.
+
+    Note:
+        Phase 2 does not yet integrate a real SSO identity provider.
+        This function deliberately rejects every token until SSO is wired up,
+        so it never silently accepts an attacker-supplied bearer token.
     """
-    # Rate limiting prevention: reject overly long tokens
-    if token and len(token) > 200:
-        return False
-
-    # Simple token validation - check if token is non-empty and has valid format
-    if not token or not isinstance(token, str):
-        return False
-
-    # Validate token format (basic check for sso- prefix)
-    if not token.startswith("sso-"):
-        return False
-
-    # Reject tokens with suspicious patterns (prevent injection)
-    return not (
-        "../" in token
-        or "\\.." in token
-        or "\\x00" in token
-        or "\\x" in token
-        or "eval(" in token
-        or "exec(" in token
-    )
-
+    # Fail-closed: SSO is not yet implemented; reject all tokens.
+    _LOGGER.warning("SSO authentication attempted but SSO integration is not yet implemented")
+    return False

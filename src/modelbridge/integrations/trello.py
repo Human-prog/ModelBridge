@@ -114,7 +114,7 @@ class TrelloConnector:
 
     def invoke(self, capability_id: str, params: dict[str, Any]) -> ConnectorCallResult:
         params_with_auth = dict(params)
-        params_with_auth.update(self._auth_params())
+        params_with_auth.update(self._auth_params() or {})
 
         if capability_id == "trello.members.get":
             return self._members_get(params_with_auth)

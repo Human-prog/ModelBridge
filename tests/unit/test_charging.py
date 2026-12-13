@@ -310,7 +310,10 @@ def test_cancel_subscription():
             200,
             json.dumps({"id": "sub_1", "status": "active", "current_period_end": 1702592400}),
         ),
-        ("DELETE", "/subscriptions/sub_1"): (200, json.dumps({"id": "sub_1", "status": "canceled"})),
+        ("DELETE", "/subscriptions/sub_1"): (
+            200,
+            json.dumps({"id": "sub_1", "status": "canceled"}),
+        ),
     }
     sys = make_charging_system(metering=metering, storage=storage, fetch=make_fetch(responses))
     sys.create_customer("org-1", "a@example.com")
@@ -461,7 +464,9 @@ def test_verify_webhook_signature_expired(monkeypatch):
     monkeypatch.setenv("MODELBRIDGE_STRIPE_WEBHOOK_SECRET", "whsec_test")
     sys = make_charging_system()
     payload = b'{"id":"evt_1","type":"invoice.paid"}'
-    sig = _make_signature(payload, "whsec_test", timestamp=int(datetime.now(UTC).timestamp()) - 1000)
+    sig = _make_signature(
+        payload, "whsec_test", timestamp=int(datetime.now(UTC).timestamp()) - 1000
+    )
     with pytest.raises(WebhookError):
         sys.verify_webhook_signature(payload, sig)
 

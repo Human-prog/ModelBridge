@@ -47,10 +47,14 @@ _STORE_LOCK = threading.RLock()
 
 def _require_auth(authorization: str | None) -> str:
     if not authorization:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="authorization required")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="authorization required"
+        )
     parts = authorization.split()
     if len(parts) != 2 or parts[0].lower() != "bearer":
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid authorization header")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid authorization header"
+        )
     return parts[1]
 
 
@@ -62,6 +66,7 @@ def with_store_lock(func):
             return func(*args, **kwargs)
 
     return wrapper
+
 
 MARKETPLACE_DIR = Path(
     os.environ.get(
@@ -595,6 +600,7 @@ def generate_receipt(invoice_id: str) -> dict[str, Any]:
 # Usage metering store
 # --------------------------------------------------------------------------- #
 
+
 def _usages() -> dict[str, dict[str, Any]]:
     raw = _load_store(USAGE_PATH, {})
     return raw if isinstance(raw, dict) else {}
@@ -843,7 +849,9 @@ class EntitlementResponse(BaseModel):
 
 
 @router.post("/customers", status_code=status.HTTP_201_CREATED)
-def create_customer_endpoint(request: CreateCustomerRequest, authorization: str | None = Header(None)) -> dict[str, Any]:
+def create_customer_endpoint(
+    request: CreateCustomerRequest, authorization: str | None = Header(None)
+) -> dict[str, Any]:
     _require_auth(authorization)
     try:
         customer = create_customer(request.email, request.username)
@@ -853,7 +861,9 @@ def create_customer_endpoint(request: CreateCustomerRequest, authorization: str 
 
 
 @router.get("/customers/{customer_id}")
-def get_customer_endpoint(customer_id: str, authorization: str | None = Header(None)) -> dict[str, Any]:
+def get_customer_endpoint(
+    customer_id: str, authorization: str | None = Header(None)
+) -> dict[str, Any]:
     _require_auth(authorization)
     customer = get_customer(customer_id)
     if customer is None:
@@ -862,7 +872,9 @@ def get_customer_endpoint(customer_id: str, authorization: str | None = Header(N
 
 
 @router.post("/subscriptions", status_code=status.HTTP_201_CREATED)
-def create_subscription_endpoint(request: CreateSubscriptionRequest, authorization: str | None = Header(None)) -> dict[str, Any]:
+def create_subscription_endpoint(
+    request: CreateSubscriptionRequest, authorization: str | None = Header(None)
+) -> dict[str, Any]:
     _require_auth(authorization)
     try:
         subscription = create_subscription(request.customer_id, request.plan_id, request.trial_days)
@@ -873,7 +885,9 @@ def create_subscription_endpoint(request: CreateSubscriptionRequest, authorizati
 
 @router.post("/subscriptions/{subscription_id}/cancel")
 def cancel_subscription_endpoint(
-    subscription_id: str, request: CancelSubscriptionRequest, authorization: str | None = Header(None)
+    subscription_id: str,
+    request: CancelSubscriptionRequest,
+    authorization: str | None = Header(None),
 ) -> dict[str, Any]:
     _require_auth(authorization)
     try:
@@ -884,7 +898,9 @@ def cancel_subscription_endpoint(
 
 
 @router.post("/subscriptions/{subscription_id}/plan")
-def update_plan_endpoint(subscription_id: str, request: UpdatePlanRequest, authorization: str | None = Header(None)) -> dict[str, Any]:
+def update_plan_endpoint(
+    subscription_id: str, request: UpdatePlanRequest, authorization: str | None = Header(None)
+) -> dict[str, Any]:
     _require_auth(authorization)
     try:
         subscription = update_subscription_plan(subscription_id, request.new_plan_id)
@@ -894,7 +910,9 @@ def update_plan_endpoint(subscription_id: str, request: UpdatePlanRequest, autho
 
 
 @router.get("/subscriptions/{subscription_id}")
-def get_subscription_endpoint(subscription_id: str, authorization: str | None = Header(None)) -> dict[str, Any]:
+def get_subscription_endpoint(
+    subscription_id: str, authorization: str | None = Header(None)
+) -> dict[str, Any]:
     _require_auth(authorization)
     subscription = get_subscription(subscription_id)
     if subscription is None:
@@ -903,7 +921,9 @@ def get_subscription_endpoint(subscription_id: str, authorization: str | None = 
 
 
 @router.get("/customers/{customer_id}/subscriptions")
-def list_customer_subscriptions_endpoint(customer_id: str, authorization: str | None = Header(None)) -> list[dict[str, Any]]:
+def list_customer_subscriptions_endpoint(
+    customer_id: str, authorization: str | None = Header(None)
+) -> list[dict[str, Any]]:
     _require_auth(authorization)
     if get_customer(customer_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="customer not found")
@@ -911,7 +931,9 @@ def list_customer_subscriptions_endpoint(customer_id: str, authorization: str | 
 
 
 @router.post("/invoices", status_code=status.HTTP_201_CREATED)
-def record_invoice_endpoint(request: RecordInvoiceRequest, authorization: str | None = Header(None)) -> dict[str, Any]:
+def record_invoice_endpoint(
+    request: RecordInvoiceRequest, authorization: str | None = Header(None)
+) -> dict[str, Any]:
     _require_auth(authorization)
     try:
         invoice = record_invoice(
@@ -926,7 +948,9 @@ def record_invoice_endpoint(request: RecordInvoiceRequest, authorization: str | 
 
 
 @router.post("/invoices/{invoice_id}/pay")
-def pay_invoice_endpoint(invoice_id: str, authorization: str | None = Header(None)) -> dict[str, Any]:
+def pay_invoice_endpoint(
+    invoice_id: str, authorization: str | None = Header(None)
+) -> dict[str, Any]:
     _require_auth(authorization)
     try:
         invoice = pay_invoice(invoice_id)
@@ -936,7 +960,9 @@ def pay_invoice_endpoint(invoice_id: str, authorization: str | None = Header(Non
 
 
 @router.get("/customers/{customer_id}/invoices")
-def list_customer_invoices_endpoint(customer_id: str, authorization: str | None = Header(None)) -> list[dict[str, Any]]:
+def list_customer_invoices_endpoint(
+    customer_id: str, authorization: str | None = Header(None)
+) -> list[dict[str, Any]]:
     _require_auth(authorization)
     if get_customer(customer_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="customer not found")
@@ -944,7 +970,9 @@ def list_customer_invoices_endpoint(customer_id: str, authorization: str | None 
 
 
 @router.post("/invoices/{invoice_id}/receipt")
-def generate_receipt_endpoint(invoice_id: str, authorization: str | None = Header(None)) -> dict[str, Any]:
+def generate_receipt_endpoint(
+    invoice_id: str, authorization: str | None = Header(None)
+) -> dict[str, Any]:
     _require_auth(authorization)
     try:
         receipt = generate_receipt(invoice_id)
@@ -954,7 +982,9 @@ def generate_receipt_endpoint(invoice_id: str, authorization: str | None = Heade
 
 
 @router.get("/entitlements/{customer_id}/{plugin_name}", response_model=EntitlementResponse)
-def entitlement_endpoint(customer_id: str, plugin_name: str, authorization: str | None = Header(None)) -> dict[str, Any]:
+def entitlement_endpoint(
+    customer_id: str, plugin_name: str, authorization: str | None = Header(None)
+) -> dict[str, Any]:
     _require_auth(authorization)
     return customer_entitlement(customer_id, plugin_name)
 
@@ -962,6 +992,7 @@ def entitlement_endpoint(customer_id: str, plugin_name: str, authorization: str 
 # --------------------------------------------------------------------------- #
 # Usage metering API models
 # --------------------------------------------------------------------------- #
+
 
 class RecordUsageRequest(BaseModel):
     customer_id: str
@@ -983,8 +1014,11 @@ class GenerateMeteredInvoiceRequest(BaseModel):
 # Usage metering API endpoints
 # --------------------------------------------------------------------------- #
 
+
 @router.post("/usage", status_code=status.HTTP_201_CREATED)
-def record_usage_endpoint(request: RecordUsageRequest, authorization: str | None = Header(None)) -> dict[str, Any]:
+def record_usage_endpoint(
+    request: RecordUsageRequest, authorization: str | None = Header(None)
+) -> dict[str, Any]:
     _require_auth(authorization)
     try:
         record = record_usage(
@@ -999,7 +1033,9 @@ def record_usage_endpoint(request: RecordUsageRequest, authorization: str | None
 
 
 @router.get("/customers/{customer_id}/usage")
-def list_usage_endpoint(customer_id: str, authorization: str | None = Header(None)) -> list[dict[str, Any]]:
+def list_usage_endpoint(
+    customer_id: str, authorization: str | None = Header(None)
+) -> list[dict[str, Any]]:
     _require_auth(authorization)
     if get_customer(customer_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="customer not found")
@@ -1026,7 +1062,9 @@ def aggregate_usage_endpoint(
 
 
 @router.post("/invoices/metered", status_code=status.HTTP_201_CREATED)
-def generate_metered_invoice_endpoint(request: GenerateMeteredInvoiceRequest, authorization: str | None = Header(None)) -> dict[str, Any]:
+def generate_metered_invoice_endpoint(
+    request: GenerateMeteredInvoiceRequest, authorization: str | None = Header(None)
+) -> dict[str, Any]:
     _require_auth(authorization)
     try:
         invoice = generate_metered_invoice(

@@ -186,7 +186,9 @@ class BitbucketConnector:
         status, body = self._fetch(f"{self.base_url}/repositories/{workspace}?{query}", headers)
         if status != 200:
             return ConnectorCallResult(
-                capability_id="bitbucket.repositories.list", ok=False, error=f"HTTP {status}: {body}"
+                capability_id="bitbucket.repositories.list",
+                ok=False,
+                error=f"HTTP {status}: {body}",
             )
         try:
             data = json.loads(body)

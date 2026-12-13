@@ -157,7 +157,9 @@ class AzureConnector:
 
         subscription_id = params.get("subscription_id", "")
         query = urlencode({"api-version": "2021-04-01", "$top": params.get("top", 50)})
-        status, body = self._fetch(f"{self.base_url}/subscriptions/{subscription_id}/resources?{query}", headers)
+        status, body = self._fetch(
+            f"{self.base_url}/subscriptions/{subscription_id}/resources?{query}", headers
+        )
         if status != 200:
             return ConnectorCallResult(
                 capability_id="azure.resources.list", ok=False, error=f"HTTP {status}: {body}"
@@ -193,7 +195,9 @@ class AzureConnector:
         )
         if status != 200:
             return ConnectorCallResult(
-                capability_id="azure.virtual_machines.list", ok=False, error=f"HTTP {status}: {body}"
+                capability_id="azure.virtual_machines.list",
+                ok=False,
+                error=f"HTTP {status}: {body}",
             )
         try:
             data = json.loads(body)
@@ -207,7 +211,9 @@ class AzureConnector:
                     "id": vm.get("id"),
                     "name": vm.get("name"),
                     "location": vm.get("location"),
-                    "vm_size": (vm.get("properties") or {}).get("hardwareProfile", {}).get("vmSize"),
+                    "vm_size": (vm.get("properties") or {})
+                    .get("hardwareProfile", {})
+                    .get("vmSize"),
                 }
                 for vm in data.get("value", [])
             ],

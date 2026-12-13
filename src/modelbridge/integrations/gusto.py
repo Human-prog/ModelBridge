@@ -153,7 +153,9 @@ class GustoConnector:
         import json
 
         query = urlencode({"per_page": params.get("per_page", 30), "page": params.get("page", 1)})
-        status, body = self._fetch(f"{self.base_url}/companies/{params.get('company_uuid', '')}/employees?{query}", headers)
+        status, body = self._fetch(
+            f"{self.base_url}/companies/{params.get('company_uuid', '')}/employees?{query}", headers
+        )
         if status != 200:
             return ConnectorCallResult(
                 capability_id="gusto.employees.list", ok=False, error=f"HTTP {status}: {body}"
@@ -184,7 +186,9 @@ class GustoConnector:
 
         company_uuid = params.get("company_uuid", "")
         query = urlencode({"per_page": params.get("per_page", 30), "page": params.get("page", 1)})
-        status, body = self._fetch(f"{self.base_url}/companies/{company_uuid}/payrolls?{query}", headers)
+        status, body = self._fetch(
+            f"{self.base_url}/companies/{company_uuid}/payrolls?{query}", headers
+        )
         if status != 200:
             return ConnectorCallResult(
                 capability_id="gusto.payrolls.list", ok=False, error=f"HTTP {status}: {body}"

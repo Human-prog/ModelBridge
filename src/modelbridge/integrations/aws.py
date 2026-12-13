@@ -156,9 +156,7 @@ class AWSConnector:
     ) -> ConnectorCallResult:
         import json
 
-        query = urlencode(
-            {"Action": "DescribeInstances", "Version": "2016-11-15", **params}
-        )
+        query = urlencode({"Action": "DescribeInstances", "Version": "2016-11-15", **params})
         status, body = self._fetch(f"{self.base_url}/?{query}", headers)
         if status != 200:
             return ConnectorCallResult(
@@ -186,9 +184,7 @@ class AWSConnector:
             result=instances,
         )
 
-    def _buckets_list(
-        self, headers: dict[str, str] | None
-    ) -> ConnectorCallResult:
+    def _buckets_list(self, headers: dict[str, str] | None) -> ConnectorCallResult:
         import json
 
         # S3 uses a different endpoint pattern; fall back to the listed

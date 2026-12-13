@@ -13,9 +13,9 @@ business rules are violated.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any, ClassVar
 
-from modelbridge.api.middleware.tenant_context import TenantContext
 from modelbridge.core.errors import ModelBridgeError
 from modelbridge.persistence.repositories import Repositories
 from modelbridge.persistence.tenant import (
@@ -50,6 +50,8 @@ class ProjectService:
     def create_project(self, name: str, description: str = "") -> dict[str, Any]:
         if not name or not name.strip():
             raise ValidationError("Project name must not be blank")
+        from modelbridge.api.middleware.tenant_context import TenantContext
+
         tenant_id = TenantContext.get_tenant_id()
         project = self._repos.projects.create_project(name.strip(), description, tenant_id)
         return project
@@ -58,17 +60,35 @@ class ProjectService:
         project = self._repos.projects.get_project(project_id)
         if project is None:
             raise NotFoundError(f"Project {project_id!r} not found")
+        from modelbridge.api.middleware.tenant_context import TenantContext
+
+        tenant_id = TenantContext.get_tenant_id()
+        if tenant_id and project.get("tenant_id") != tenant_id:
+            raise NotFoundError(f"Project {project_id!r} not found")
         return project
 
     def list_projects(self) -> list[dict[str, Any]]:
+        from modelbridge.api.middleware.tenant_context import TenantContext
+
         tenant_id = TenantContext.get_tenant_id()
         return self._repos.projects.list_projects(tenant_id)
 
     def count_projects(self) -> int:
+        from modelbridge.api.middleware.tenant_context import TenantContext
+
         tenant_id = TenantContext.require_tenant_id()
         return self._repos.projects.count_projects(tenant_id)
 
     def delete_project(self, project_id: str) -> None:
+        from modelbridge.api.middleware.tenant_context import TenantContext
+
+        tenant_id = TenantContext.get_tenant_id()
+        project = self._repos.projects.get_project(project_id)
+        if project is None:
+            raise NotFoundError(f"Project {project_id!r} not found")
+        if tenant_id and project.get("tenant_id") != tenant_id:
+            raise NotFoundError(f"Project {project_id!r} not found")
+
         # Guard: refuse deletion if agents or workflows reference this project
         agents = self._repos.agents.list_agents(project_id)
         if agents:
@@ -112,7 +132,19 @@ class AgentService:
         agent = self._repos.agents.get_agent(agent_id)
         if agent is None:
             raise NotFoundError(f"Agent {agent_id!r} not found")
+        self._check_agent_tenant(agent)
         return agent
+
+    def _check_agent_tenant(self, agent: dict[str, Any]) -> None:
+        from modelbridge.api.middleware.tenant_context import TenantContext
+
+        tenant_id = TenantContext.get_tenant_id()
+        project_id = agent.get("project_id")
+        if not project_id or not tenant_id:
+            return
+        project = self._repos.projects.get_project(project_id)
+        if project is None or project.get("tenant_id") != tenant_id:
+            raise NotFoundError("Agent not found in current tenant")
 
     def list_agents(self, project_id: str | None = None) -> list[dict[str, Any]]:
         if project_id is not None:
@@ -125,14 +157,37 @@ class AgentService:
         agent = self._repos.agents.get(agent_id)
         if agent is None:
             raise NotFoundError(f"Agent {agent_id!r} not found")
+        self._check_agent_tenant(agent)
         result = self._repos.agents.update(agent_id, fields)
         if result is None:
             raise NotFoundError(f"Agent {agent_id!r} not found")
         return result
 
     def delete_agent(self, agent_id: str) -> None:
+        agent = self._repos.agents.get_agent(agent_id)
+        if agent is None:
+            raise NotFoundError(f"Agent {agent_id!r} not found")
+        self._check_agent_tenant(agent)
         if not self._repos.agents.delete(agent_id):
             raise NotFoundError(f"Agent {agent_id!r} not found")
+
+    def heartbeat(self, agent_id: str, status: str = "healthy") -> dict[str, Any]:
+        """Record an agent heartbeat, updating last_seen and health status."""
+        agent = self._repos.agents.get_agent(agent_id)
+        if agent is None:
+            raise NotFoundError(f"Agent {agent_id!r} not found")
+        self._check_agent_tenant(agent)
+        now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        result = self._repos.agents.update(
+            agent_id,
+            {
+                "last_heartbeat": now,
+                "health_status": status,
+            },
+        )
+        if result is None:
+            raise NotFoundError(f"Agent {agent_id!r} not found")
+        return result
 
 
 class WorkflowService:
@@ -157,10 +212,22 @@ class WorkflowService:
                 raise NotFoundError(f"Project {project_id!r} not found")
         return self._repos.workflows.create_workflow(name.strip(), steps, project_id)
 
+    def _check_workflow_tenant(self, workflow: dict[str, Any]) -> None:
+        from modelbridge.api.middleware.tenant_context import TenantContext
+
+        tenant_id = TenantContext.get_tenant_id()
+        project_id = workflow.get("project_id")
+        if not project_id or not tenant_id:
+            return
+        project = self._repos.projects.get_project(project_id)
+        if project is None or project.get("tenant_id") != tenant_id:
+            raise NotFoundError("Workflow not found in current tenant")
+
     def get_workflow(self, workflow_id: str) -> dict[str, Any]:
         workflow = self._repos.workflows.get_workflow(workflow_id)
         if workflow is None:
             raise NotFoundError(f"Workflow {workflow_id!r} not found")
+        self._check_workflow_tenant(workflow)
         return workflow
 
     def list_workflows(self, project_id: str | None = None) -> list[dict[str, Any]]:
@@ -174,12 +241,17 @@ class WorkflowService:
         workflow = self._repos.workflows.get_workflow(workflow_id)
         if workflow is None:
             raise NotFoundError(f"Workflow {workflow_id!r} not found")
+        self._check_workflow_tenant(workflow)
         result = self._repos.workflows.update(workflow_id, {"status": status})
         if result is None:
             raise NotFoundError(f"Workflow {workflow_id!r} not found")
         return result
 
     def delete_workflow(self, workflow_id: str) -> None:
+        workflow = self._repos.workflows.get_workflow(workflow_id)
+        if workflow is None:
+            raise NotFoundError(f"Workflow {workflow_id!r} not found")
+        self._check_workflow_tenant(workflow)
         if not self._repos.workflows.delete(workflow_id):
             raise NotFoundError(f"Workflow {workflow_id!r} not found")
 
@@ -189,17 +261,24 @@ class ExecutionService:
 
     Allowed transitions:
       queued -> running
+      queued -> cancelled
       running -> completed
       running -> failed
+      running -> paused
+      paused -> running
+      paused -> cancelled
       completed -> (terminal)
       failed -> (terminal)
+      cancelled -> (terminal)
     """
 
     _ALLOWED_TRANSITIONS: ClassVar[dict[str, set[str]]] = {
-        "queued": {"running"},
-        "running": {"completed", "failed"},
+        "queued": {"running", "cancelled"},
+        "running": {"completed", "failed", "paused", "cancelled"},
+        "paused": {"running", "cancelled"},
         "completed": set(),
         "failed": set(),
+        "cancelled": set(),
     }
 
     def __init__(self, repos: Repositories) -> None:
@@ -265,6 +344,15 @@ class ExecutionService:
 
     def fail_execution(self, execution_id: str, error: str) -> dict[str, Any]:
         return self.transition_execution(execution_id, "failed", error=error)
+
+    def pause_execution(self, execution_id: str) -> dict[str, Any]:
+        return self.transition_execution(execution_id, "paused")
+
+    def resume_execution(self, execution_id: str) -> dict[str, Any]:
+        return self.transition_execution(execution_id, "running")
+
+    def cancel_execution(self, execution_id: str) -> dict[str, Any]:
+        return self.transition_execution(execution_id, "cancelled")
 
 
 class AuditService:

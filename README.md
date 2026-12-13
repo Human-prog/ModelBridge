@@ -33,7 +33,7 @@ The ModelBridge dashboard is a local HTML UI served alongside the backend on `ht
 
 ![ModelBridge Dashboard](docs/assets/modelbridge-dashboard.png)
 
-Verified dashboard areas include Overview (system posture, providers, models), System activity, System health, Models, Providers, Platforms, Integrations, Agents, Capabilities, Workflows, Context packages, Transfers, Archives, Transformation history, Activity, Analytics, System health, Security, Credentials, Permissions, Audit logs, and Settings.
+Verified dashboard areas include Overview (system posture, provider/model counts, process-local API requests and token usage, provider distribution, registered agents, and content-free audit summary), System activity, System health, Models, Providers, Platforms, Integrations, Agents, Capabilities, Workflows, Context packages, Transfers, Archives, Transformation history, Activity, Analytics, Security, Credentials, Permissions, Audit logs, and Settings.
 
 Start the backend and dashboard together:
 
@@ -42,6 +42,19 @@ modelbridge serve
 ```
 
 Then open `http://127.0.0.1:8766`. The API is available at `http://127.0.0.1:8765`.
+
+## Public website
+
+The static landing, waitlist, contact, and pricing pages are in `site/` and are
+served by the Cloudflare Worker asset binding in `wrangler.toml`. Preview them
+locally with:
+
+```bash
+npx wrangler pages dev site
+```
+
+Waitlist and contact forms clearly identify themselves as previews and do not
+send or store information. Commercial pricing has not been announced.
 
 ## Architecture
 
