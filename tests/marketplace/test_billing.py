@@ -29,8 +29,18 @@ def _client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return TestClient(api_module.app)
 
 
+def _make_token() -> str:
+    import jwt
+
+    return jwt.encode({"sub": "test"}, "test-billing-secret-min-32-bytes!!", algorithm="HS256")
+
+
+def _auth_headers() -> dict[str, str]:
+    return {"Authorization": "Bearer " + _make_token()}
+
+
 def _post(client: TestClient, path: str, payload: dict[str, Any]) -> Any:
-    return client.post(path, json=payload)
+    return client.post(path, json=payload, headers=_auth_headers())
 
 
 # --------------------------------------------------------------------------- #
@@ -63,11 +73,11 @@ def test_get_customer_ok_and_not_found(tmp_path: Path, monkeypatch: pytest.Monke
     created = _post(client, "/api/marketplace/customers", {"email": "bob@example.com"}).json()
     customer_id = created["id"]
 
-    response = client.get(f"/api/marketplace/customers/{customer_id}")
+    response = client.get(f"/api/marketplace/customers/{customer_id}", headers=_auth_headers())
     assert response.status_code == 200
     assert response.json()["id"] == customer_id
 
-    response = client.get("/api/marketplace/customers/cust_missing")
+    response = client.get("/api/marketplace/customers/cust_missing", headers=_auth_headers())
     assert response.status_code == 404
 
 
@@ -139,7 +149,8 @@ def test_cancel_subscription_at_period_end(tmp_path: Path, monkeypatch: pytest.M
         client, "/api/marketplace/subscriptions", {"customer_id": customer["id"], "plan_id": "pro"}
     ).json()
     response = client.post(
-        f"/api/marketplace/subscriptions/{sub['id']}/cancel", json={"at_period_end": True}
+        f"/api/marketplace/subscriptions/{sub['id']}/cancel", json={"at_period_end": True},
+        headers=_auth_headers(),
     )
     assert response.status_code == 200, response.text
     body = response.json()
@@ -154,7 +165,8 @@ def test_cancel_subscription_immediate(tmp_path: Path, monkeypatch: pytest.Monke
         client, "/api/marketplace/subscriptions", {"customer_id": customer["id"], "plan_id": "pro"}
     ).json()
     response = client.post(
-        f"/api/marketplace/subscriptions/{sub['id']}/cancel", json={"at_period_end": False}
+        f"/api/marketplace/subscriptions/{sub['id']}/cancel", json={"at_period_end": False},
+        headers=_auth_headers(),
     )
     assert response.status_code == 200, response.text
     body = response.json()
@@ -169,7 +181,8 @@ def test_update_subscription_plan_upgrade(tmp_path: Path, monkeypatch: pytest.Mo
         client, "/api/marketplace/subscriptions", {"customer_id": customer["id"], "plan_id": "pro"}
     ).json()
     response = client.post(
-        f"/api/marketplace/subscriptions/{sub['id']}/plan", json={"new_plan_id": "enterprise"}
+        f"/api/marketplace/subscriptions/{sub['id']}/plan", json={"new_plan_id": "enterprise"},
+        headers=_auth_headers(),
     )
     assert response.status_code == 200, response.text
     body = response.json()
@@ -178,7 +191,7 @@ def test_update_subscription_plan_upgrade(tmp_path: Path, monkeypatch: pytest.Mo
     assert body["status"] == "active"
 
     # A proration credit invoice should have been recorded.
-    invoices = client.get(f"/api/marketplace/customers/{customer['id']}/invoices").json()
+    invoices = client.get(f"/api/marketplace/customers/{customer['id']}/invoices", headers=_auth_headers()).json()
     assert any(inv["metadata"].get("type") == "proration_credit" for inv in invoices), invoices
 
 
@@ -188,7 +201,7 @@ def test_list_customer_subscriptions(tmp_path: Path, monkeypatch: pytest.MonkeyP
     _post(
         client, "/api/marketplace/subscriptions", {"customer_id": customer["id"], "plan_id": "pro"}
     )
-    response = client.get(f"/api/marketplace/customers/{customer['id']}/subscriptions")
+    response = client.get(f"/api/marketplace/customers/{customer['id']}/subscriptions", headers=_auth_headers())
     assert response.status_code == 200
     assert len(response.json()) == 1
 
@@ -208,7 +221,7 @@ def test_record_and_pay_invoice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     ).json()
     assert invoice["status"] == "open"
 
-    response = client.post(f"/api/marketplace/invoices/{invoice['id']}/pay")
+    response = client.post(f"/api/marketplace/invoices/{invoice['id']}/pay", headers=_auth_headers())
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["status"] == "paid"
@@ -221,11 +234,11 @@ def test_generate_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     invoice = _post(
         client,
         "/api/marketplace/invoices",
-        {"customer_id": customer["id"], "amount_cents": 2000, "status": "open"},
+        {"customer_id": customer["id"], "amount_cents": 2000, "status": "paid"},
     ).json()
-    client.post(f"/api/marketplace/invoices/{invoice['id']}/pay")
+    client.post(f"/api/marketplace/invoices/{invoice['id']}/pay", headers=_auth_headers())
 
-    response = client.post(f"/api/marketplace/invoices/{invoice['id']}/receipt")
+    response = client.post(f"/api/marketplace/invoices/{invoice['id']}/receipt", headers=_auth_headers())
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["status"] == "issued"
@@ -243,7 +256,7 @@ def test_receipt_requires_paid_invoice(tmp_path: Path, monkeypatch: pytest.Monke
         "/api/marketplace/invoices",
         {"customer_id": customer["id"], "amount_cents": 1000, "status": "open"},
     ).json()
-    response = client.post(f"/api/marketplace/invoices/{invoice['id']}/receipt")
+    response = client.post(f"/api/marketplace/invoices/{invoice['id']}/receipt", headers=_auth_headers())
     assert response.status_code == 400, response.text
 
 
@@ -261,7 +274,7 @@ def test_entitlement_active_subscription_entitled(
         client, "/api/marketplace/subscriptions", {"customer_id": customer["id"], "plan_id": "pro"}
     ).json()
 
-    response = client.get(f"/api/marketplace/entitlements/{customer['id']}/premium_plugin")
+    response = client.get(f"/api/marketplace/entitlements/{customer['id']}/premium_plugin", headers=_auth_headers())
     assert response.status_code == 200
     body = response.json()
     assert body["entitled"] is True
@@ -272,7 +285,7 @@ def test_entitlement_active_subscription_entitled(
 def test_entitlement_no_subscription(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
     customer = _post(client, "/api/marketplace/customers", {"email": "nobody@example.com"}).json()
-    response = client.get(f"/api/marketplace/entitlements/{customer['id']}/premium_plugin")
+    response = client.get(f"/api/marketplace/entitlements/{customer['id']}/premium_plugin", headers=_auth_headers())
     assert response.status_code == 200
     body = response.json()
     assert body["entitled"] is False
@@ -287,7 +300,7 @@ def test_entitlement_plan_does_not_cover_plugin(
     _post(
         client, "/api/marketplace/subscriptions", {"customer_id": customer["id"], "plan_id": "free"}
     )
-    response = client.get(f"/api/marketplace/entitlements/{customer['id']}/premium_plugin")
+    response = client.get(f"/api/marketplace/entitlements/{customer['id']}/premium_plugin", headers=_auth_headers())
     assert response.status_code == 200
     assert response.json()["entitled"] is False
 
@@ -310,7 +323,7 @@ def test_entitlement_expired_trial_is_past_due(
     store[sub["id"]]["trial_end"] = (datetime.now(UTC) - timedelta(days=1)).isoformat()
     store_path.write_text(json.dumps(store))
 
-    response = client.get(f"/api/marketplace/entitlements/{customer['id']}/premium_plugin")
+    response = client.get(f"/api/marketplace/entitlements/{customer['id']}/premium_plugin", headers=_auth_headers())
     assert response.status_code == 200
     body = response.json()
     assert body["entitled"] is False
@@ -322,7 +335,7 @@ def test_entitlement_expired_trial_is_past_due(
 
 def test_entitlement_unknown_customer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(tmp_path, monkeypatch)
-    response = client.get("/api/marketplace/entitlements/cust_missing/premium_plugin")
+    response = client.get("/api/marketplace/entitlements/cust_missing/premium_plugin", headers=_auth_headers())
     assert response.status_code == 200
     assert response.json()["entitled"] is False
     assert response.json()["reason"] == "customer_not_found"
@@ -402,7 +415,7 @@ def test_list_usage_for_customer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         {"customer_id": customer["id"], "metric_type": "requests", "amount": 50.0},
     )
 
-    response = client.get(f"/api/marketplace/customers/{customer['id']}/usage")
+    response = client.get(f"/api/marketplace/customers/{customer['id']}/usage", headers=_auth_headers())
     assert response.status_code == 200, response.text
     records = response.json()
     assert len(records) == 2
@@ -432,6 +445,7 @@ def test_aggregate_usage_with_time_window(
     response = client.get(
         f"/api/marketplace/customers/{customer['id']}/usage/tokens",
         params={"start_time": start, "end_time": end},
+        headers=_auth_headers(),
     )
     assert response.status_code == 200, response.text
     body = response.json()

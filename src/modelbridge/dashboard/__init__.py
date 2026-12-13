@@ -447,9 +447,173 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     .dashboard-grid, .lower-grid { grid-template-columns:1fr; }
     .security-grid { grid-template-columns:1fr; }
   }
+  body[data-theme="light"] {
+    --bg:#303030; --surface:#fff; --surface-hover:#edf2f7; --card:#fff; --card-hover:#fff;
+    --border:#dfe3e8; --border-hover:#c6cdd5; --text:#20252b; --text-muted:#5c6670;
+    --accent:#1769d2; --accent-hover:#1258b5; --success:#147849; --warning:#925900;
+    --danger:#b4232f; --muted-bg:#f1f3f5; --code-bg:#f2f4f6;
+  }
+  body[data-theme="light"] { min-height:100vh; padding:18px; background:var(--bg); color:var(--text); }
+  body[data-theme="light"] .top-nav {
+    top:18px; right:auto; bottom:18px; left:18px; width:220px;
+    background:#fff; border:0; border-right:1px solid var(--border); border-radius:0;
+  }
+  body[data-theme="light"] .workspace-mark { color:#17212b; }
+  body[data-theme="light"] .workspace-mark small, body[data-theme="light"] .workspace-footer small,
+  body[data-theme="light"] .nav-label { color:#68727d; }
+  body[data-theme="light"] .top-nav a { color:#505c68; }
+  body[data-theme="light"] .top-nav a:hover, body[data-theme="light"] .top-nav a.active {
+    color:#174f92; background:#edf4fd; box-shadow:none;
+  }
+  body[data-theme="light"] .top-nav a::before { color:#687c91; }
+  body[data-theme="light"] .workspace-footer { border-color:var(--border); color:#26313b; background:#fff; }
+  body[data-theme="light"] .workspace-avatar, body[data-theme="light"] .top-avatar {
+    color:#1759a4; background:#e9f2ff; border-color:#cddff4;
+  }
+  body[data-theme="light"] header.topbar { background:#fff; border-color:var(--border); color:var(--text); }
+  body[data-theme="light"] .live-strip { color:#147849; }
+  body[data-theme="light"] .strip-divider { background:#d5e5dc; }
+  body[data-theme="light"] .workspace-switcher, body[data-theme="light"] .command-bar {
+    color:#36414b; background:#fff; border-color:var(--border); border-radius:6px;
+  }
+  body[data-theme="light"] .workspace-switcher:hover,
+  body[data-theme="light"] .command-bar:hover { background:#f6f8fa; border-color:var(--border-hover); }
+  body[data-theme="light"] .command-bar kbd { color:#56616d; background:#f3f5f7; border-color:var(--border); }
+  body[data-theme="light"] .top-icon { color:#56616d; }
+  body[data-theme="light"] .container { margin-left:220px; padding:24px 24px 48px; background:#fff; }
+  body[data-theme="light"] .page-heading h1 { color:#1e242a; }
+  body[data-theme="light"] .page-heading p { color:#626d77; }
+  body[data-theme="light"] .overview { grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+  body[data-theme="light"] .metric, body[data-theme="light"] .card {
+    color:var(--text); background:#fff; border:1px solid var(--border); border-radius:7px;
+    box-shadow:none; transition:border-color .16s ease-out;
+  }
+  body[data-theme="light"] .metric { min-height:104px; padding:16px; }
+  body[data-theme="light"] .metric::after { display:none; }
+  body[data-theme="light"] .metric:hover, body[data-theme="light"] .card:hover {
+    transform:none; border-color:var(--border-hover); box-shadow:none;
+  }
+  body[data-theme="light"] .metric-label { color:#5f6973; font-size:10px; letter-spacing:.06em; }
+  body[data-theme="light"] .metric-value { color:#1d252c; font-size:28px; }
+  body[data-theme="light"] .metric-note, body[data-theme="light"] .muted,
+  body[data-theme="light"] .card p, body[data-theme="light"] .card-heading p { color:#626d77; }
+  body[data-theme="light"] .card h2, body[data-theme="light"] .card h3 { color:#20272e; }
+  body[data-theme="light"] .btn {
+    color:#fff; background:#1769d2; border:1px solid #1769d2; border-radius:5px;
+  }
+  body[data-theme="light"] .btn:hover { color:#fff; background:#1258b5; }
+  body[data-theme="light"] .btn-secondary, body[data-theme="light"] .btn-outline,
+  body[data-theme="light"] .refresh-btn {
+    color:#34404b; background:#fff; border:1px solid var(--border); border-radius:5px;
+  }
+  body[data-theme="light"] .btn-secondary:hover, body[data-theme="light"] .btn-outline:hover,
+  body[data-theme="light"] .refresh-btn:hover { color:#174f92; background:#f4f7fa; border-color:var(--border-hover); }
+  body[data-theme="light"] .btn:disabled, body[data-theme="light"] .btn-secondary:disabled {
+    color:#68727d; background:#e7eaee; border-color:#d6dbe0;
+  }
+  body[data-theme="light"] label { color:#333e48; }
+  body[data-theme="light"] select, body[data-theme="light"] input {
+    color:#1e272f; background-color:#fff; border-color:#cfd5dc; border-radius:5px;
+  }
+  body[data-theme="light"] select option { color:#1e272f; background:#fff; }
+  body[data-theme="light"] select:hover, body[data-theme="light"] input:hover { background-color:#f8fafc; }
+  body[data-theme="light"] select:focus, body[data-theme="light"] input:focus {
+    border-color:#1769d2; box-shadow:0 0 0 3px rgb(23 105 210 / 16%); background:#fff;
+  }
+  body[data-theme="light"] table { color:#252d34; }
+  body[data-theme="light"] th, body[data-theme="light"] td { color:#303a43; border-color:#e5e8eb; }
+  body[data-theme="light"] th { color:#626d77; }
+  body[data-theme="light"] tr:hover { background:#f5f8fa; }
+  body[data-theme="light"] .list-row, body[data-theme="light"] .activity-item {
+    border-color:#e6e9ec; color:#303a43;
+  }
+  body[data-theme="light"] .list-row small, body[data-theme="light"] .activity-item small { color:#68727d; }
+  body[data-theme="light"] .activity-item > span:first-child { background:#16834f; }
+  body[data-theme="light"] .activity-status, body[data-theme="light"] .card-link { color:#165ba8; }
+  body[data-theme="light"] .badge-ok, body[data-theme="light"] .badge-verified {
+    color:#12613b; background:#e9f6ef; border-color:#c9e8d5;
+  }
+  body[data-theme="light"] .badge-pending { color:#805000; background:#fff5df; border-color:#f1d89d; }
+  body[data-theme="light"] .badge-unsupported { color:#9d202b; background:#fff0f0; border-color:#f0c5c8; }
+  body[data-theme="light"] .loopback-badge, body[data-theme="light"] .data-chip {
+    color:#1769d2; background:#eef5ff; border-color:#d2e3fa;
+  }
+  body[data-theme="light"] .tab-strip, body[data-theme="light"] .settings-tabs {
+    background:#f4f6f8; border-color:#e0e4e8; border-radius:6px;
+  }
+  body[data-theme="light"] .tab-strip button, body[data-theme="light"] .settings-tab { color:#505c67; }
+  body[data-theme="light"] .tab-strip button:hover { color:#174f92; background:#e9eef4; }
+  body[data-theme="light"] .tab-strip button.active, body[data-theme="light"] .settings-tab.active {
+    color:#174f92; background:#fff; box-shadow:0 1px 2px rgb(20 30 40 / 8%);
+  }
+  body[data-theme="light"] .security-card { color:#303a43; background:#f7f9fa; }
+  body[data-theme="light"] .security-card h2 { color:#20272e; }
+  body[data-theme="light"] .security-card p { color:#626d77; }
+  body[data-theme="light"] .security-card strong { color:#12613b; }
+  body[data-theme="light"] .security-icon { color:#1759a4; background:#e9f2ff; }
+  body[data-theme="light"] .result-panel, body[data-theme="light"] pre {
+    color:#303a43; background:#f3f5f7; border-color:#e0e4e8;
+  }
+  body[data-theme="light"] code { color:#174f92; }
+  body[data-theme="light"] .user-menu, body[data-theme="light"] .notification-center,
+  body[data-theme="light"] .palette {
+    color:#20272e; background:#fff; border-color:#dfe3e8; box-shadow:0 12px 30px rgb(25 35 45 / 16%);
+  }
+  body[data-theme="light"] .user-menu button, body[data-theme="light"] .palette-item { color:#303a43; }
+  body[data-theme="light"] .user-menu button:hover, body[data-theme="light"] .palette-item:hover {
+    color:#174f92; background:#f1f5f9;
+  }
+  body[data-theme="light"] .user-menu .menu-divider { background:#e4e8eb; }
+  body[data-theme="light"] .notification-row { color:#303a43; border-color:#e4e8eb; }
+  body[data-theme="light"] .palette input { color:#20272e; background:#fff; border-color:#e4e8eb; }
+  body[data-theme="light"] .palette-item small, body[data-theme="light"] .user-menu small { color:#68727d; }
+  body[data-theme="light"] .toast { color:#20272e; background:#fff; border-color:#dfe3e8; box-shadow:0 8px 24px rgb(25 35 45 / 16%); }
+  body[data-theme="light"] ::selection { color:#14375f; background:#cfe2fa; }
+  body[data-theme="light"] :focus-visible { outline-color:#1769d2; }
+  body[data-theme="light"] { caret-color:#1769d2; scrollbar-color:#b8c2cd #f1f3f5; }
+  body[data-theme="light"] .top-nav .nav-group a::before { content:none; }
+  body[data-theme="light"] .chevron {
+    display:inline-block; width:6px; height:6px; margin:-3px 4px 0;
+    border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(45deg);
+  }
+  body[data-theme="light"] .workspace-footer > span:nth-child(2) { flex:1; }
+  body[data-theme="light"] .top-icon {
+    display:grid; place-items:center; width:32px; height:32px; padding:0;
+    border:1px solid var(--border); border-radius:5px; background:#fff; cursor:pointer;
+  }
+  body[data-theme="light"] .table-card > .card-heading { padding:18px 18px 0; }
+  body[data-theme="light"] .table-card #overview-agents { padding:0 10px 12px; }
+  body[data-theme="light"] .card-link { text-underline-offset:3px; }
+  body[data-theme="light"] .search-icon { display:inline-flex; width:14px; height:14px; flex:none; }
+  body[data-theme="light"] .search-icon svg { width:14px; height:14px; }
+  @media (max-width:900px) { body[data-theme="light"] .overview { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  @media (max-width:620px) {
+    body[data-theme="light"] { padding:0; }
+    body[data-theme="light"] .top-nav { top:0; right:auto; bottom:auto; left:auto; width:100%; border:0; border-bottom:1px solid var(--border); }
+    body[data-theme="light"] header.topbar { margin-left:0; }
+    body[data-theme="light"] .container { margin-left:0; padding:18px 16px 36px; }
+    body[data-theme="light"] .overview { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    body[data-theme="light"] .live-strip .strip-divider,
+    body[data-theme="light"] .live-strip > span:last-child { display:none; }
+  }
+  .usage-list, .distribution-list { display:grid; gap:12px; }
+  .usage-row { display:grid; grid-template-columns:minmax(90px,1fr) minmax(70px,2fr) auto; align-items:center; gap:12px; font-size:11px; }
+  .usage-model { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .usage-track, .distribution-track { height:8px; overflow:hidden; border-radius:5px; background:#e8edf2; }
+  .usage-fill, .distribution-fill { display:block; height:100%; width:var(--bar-width); border-radius:inherit; background:#2478d4; }
+  .usage-value { min-width:56px; color:#56616b; text-align:right; font-variant-numeric:tabular-nums; }
+  .distribution-row { display:grid; grid-template-columns:minmax(80px,1fr) minmax(50px,2fr) auto; align-items:center; gap:10px; font-size:11px; }
+  .distribution-fill { background:#21a16a; }
+  .overview-table { margin-top:0; font-size:11px; }
+  .overview-table th, .overview-table td { padding:9px 10px; }
+  .overview-table th { font-size:9px; }
+  @media (max-width:620px) {
+    .usage-row, .distribution-row { grid-template-columns:minmax(70px,1fr) minmax(50px,1.3fr) auto; gap:8px; }
+    .overview-table { min-width:440px; }
+  }
 </style>
 </head>
-<body>
+<body data-theme="light">
 <aside class="top-nav" aria-label="Dashboard sections">
   <div class="workspace-mark"><span class="brand-dot"></span><span>MODELBRIDGE</span><small>LOCAL WORKSPACE</small></div>
   <div class="nav-group"><span class="nav-label">WORKSPACE</span><a href="#overview">Overview</a><a href="#connections">Connections</a><a href="#workspaces">Workspaces</a></div>
@@ -460,11 +624,11 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   <div class="nav-group"><span class="nav-label">SECURITY</span><a href="#security">Security</a><a href="#credentials">Credentials</a><a href="#permissions">Permissions</a><a href="#audit-logs">Audit Logs</a></div>
   <div class="nav-group"><span class="nav-label">CONFIGURATION</span><a href="#settings">Settings</a><a href="#api">Local API</a></div>
   <div class="nav-group"><span class="nav-label">BUSINESS</span><a href="#business">Business</a><a href="#team">Team</a><a href="#members">Members</a><a href="#billing">Billing</a></div>
-  <div class="workspace-footer" role="button" tabindex="0" onclick="toggleUserMenu(event)" onkeydown="if(event.key==='Enter'||event.key===' ')toggleUserMenu(event)"><span class="workspace-avatar">MB</span><span><strong>Local user</strong><small>Loopback workspace</small></span><span class="chevron">⌄</span></div>
+  <div class="workspace-footer" role="button" tabindex="0" onclick="toggleUserMenu(event)" onkeydown="if(event.key==='Enter'||event.key===' ')toggleUserMenu(event)"><span class="workspace-avatar">MB</span><span><strong>Local user</strong><small>Loopback workspace</small></span><span class="chevron" aria-hidden="true"></span></div>
 </aside>
 <header class="topbar">
   <div class="live-strip"><span class="live-dot"></span><strong>Local runtime</strong><span id="loopback-indicator">Checking posture...</span><span class="strip-divider"></span><span>Provider-independent routing</span></div>
-  <div class="topbar-row"><button class="workspace-switcher" type="button" onclick="toggleUserMenu(event)"><span class="workspace-avatar">MB</span><span>Local workspace</span><span class="chevron">⌄</span></button><button class="command-bar" type="button" aria-label="Open command palette" onclick="openCommandPalette()"><span class="search-icon">⌕</span><span>Search or run command...</span><kbd>⌘ K</kbd></button><div class="top-actions"><span id="posture-indicator" class="status-indicator status-unknown"></span><button class="top-icon" type="button" aria-label="Open notifications" onclick="toggleNotifications(event)">◐</button><button class="top-avatar" type="button" aria-label="Open user menu" aria-expanded="false" onclick="toggleUserMenu(event)">MB</button><div id="notification-center" class="notification-center" role="status"><h3>Notifications</h3><div id="notification-list"><div class="notification-row">Loading diagnostics...<small>Local runtime</small></div></div></div><div id="user-menu" class="user-menu" role="menu"><strong>Local user</strong><small>ModelBridge workspace</small><div class="menu-divider"></div><button type="button" role="menuitem" onclick="showRoute('settings')">User settings</button><button type="button" role="menuitem" onclick="showRoute('security')">Security & posture</button><div class="menu-divider"></div><button type="button" role="menuitem" onclick="toggleUserMenu(event)">Close menu</button></div></div></div>
+  <div class="topbar-row"><button class="workspace-switcher" type="button" onclick="toggleUserMenu(event)"><span class="workspace-avatar">MB</span><span>Local workspace</span><span class="chevron" aria-hidden="true"></span></button><button class="command-bar" type="button" aria-label="Open command palette" onclick="openCommandPalette()"><span class="search-icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m12.5 12.5 4 4"/></svg></span><span>Search or run command...</span><kbd>Ctrl K</kbd></button><div class="top-actions"><span id="posture-indicator" class="status-indicator status-unknown"></span><button class="top-icon" type="button" aria-label="Open notifications" onclick="toggleNotifications(event)"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg></button><button class="top-avatar" type="button" aria-label="Open user menu" aria-expanded="false" onclick="toggleUserMenu(event)">MB</button><div id="notification-center" class="notification-center" role="status"><h3>Notifications</h3><div id="notification-list"><div class="notification-row">Loading diagnostics...<small>Local runtime</small></div></div></div><div id="user-menu" class="user-menu" role="menu"><strong>Local user</strong><small>ModelBridge workspace</small><div class="menu-divider"></div><button type="button" role="menuitem" onclick="showRoute('settings')">User settings</button><button type="button" role="menuitem" onclick="showRoute('security')">Security & posture</button><div class="menu-divider"></div><button type="button" role="menuitem" onclick="toggleUserMenu(event)">Close menu</button></div></div></div>
 </header>
 
 <div id="command-palette" class="overlay" hidden onclick="if(event.target===this)closeCommandPalette()"><div class="palette" role="dialog" aria-modal="true" aria-label="Command palette"><input id="command-input" type="search" placeholder="Search pages and actions..." oninput="renderCommandPalette(this.value)" /><div id="command-list" class="palette-list"></div></div></div>
@@ -472,9 +636,20 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
 <main class="container">
   <section class="page-heading"><div><h1 id="page-title">Overview</h1><p id="page-subtitle">System health and connected AI infrastructure.</p></div><div class="heading-actions"><button class="refresh-btn" onclick="refreshAll()">Refresh</button><button class="btn" onclick="showRoute('connections')">Connect provider</button></div></section>
   <section id="route-overview" class="route-view" aria-labelledby="page-title">
-    <div class="overview" aria-label="System summary"><div class="metric"><div class="metric-label">System posture</div><div class="metric-value" id="metric-posture">Checking</div><div class="metric-note">Local runtime status</div></div><div class="metric"><div class="metric-label">Providers</div><div class="metric-value" id="metric-providers">—</div><div class="metric-note">Registered connections</div></div><div class="metric"><div class="metric-label">Models</div><div class="metric-value" id="metric-models">—</div><div class="metric-note">Available to route</div></div></div>
-    <div class="dashboard-grid"><div class="card activity-card"><div class="card-heading"><div><h2>System activity</h2><p>Events reported by the local diagnostics layer.</p></div><span class="data-chip">VERIFIED DATA</span></div><div id="system-activity"><p class="muted">Loading activity...</p></div></div><div class="card"><div class="card-heading"><div><h2>System health</h2><p>Current service posture.</p></div></div><div id="status-content"><p class="muted">Loading status...</p></div></div></div>
-    <div class="dashboard-grid lower-grid"><div class="card"><div class="card-heading"><div><h2>Models</h2><p>Available models from the registry.</p></div><a class="card-link" href="#models">View all →</a></div><div id="overview-models"><p class="muted">Loading models...</p></div></div><div class="card"><div class="card-heading"><div><h2>Recent activity</h2><p>Content-free audit summary.</p></div><a class="card-link" href="#activity">View all →</a></div><div id="audit-content"><p class="muted">Loading audit events...</p></div></div></div>
+    <div class="overview" aria-label="System summary">
+      <div class="metric"><div class="metric-label">System posture</div><div class="metric-value" id="metric-posture">Checking</div><div class="metric-note">Local runtime status</div></div>
+      <div class="metric"><div class="metric-label">Providers</div><div class="metric-value" id="metric-providers">—</div><div class="metric-note">Registered connections</div></div>
+      <div class="metric"><div class="metric-label">Models</div><div class="metric-value" id="metric-models">—</div><div class="metric-note">Recorded in registry</div></div>
+      <div class="metric"><div class="metric-label">API requests</div><div class="metric-value" id="metric-requests">—</div><div class="metric-note">Since API process start</div></div>
+    </div>
+    <div class="dashboard-grid">
+      <div class="card chart-card"><div class="card-heading"><div><h2>Usage by model</h2><p>Process-local token totals; reset on API restart.</p></div><a class="card-link" href="#analytics">Full analytics</a></div><div id="overview-usage"><p class="muted">Loading usage...</p></div></div>
+      <div class="card"><div class="card-heading"><div><h2>Model distribution</h2><p>Recorded models by provider.</p></div><a class="card-link" href="#models">All models</a></div><div id="overview-distribution"><p class="muted">Loading model registry...</p></div></div>
+    </div>
+    <div class="dashboard-grid lower-grid">
+      <div class="card table-card"><div class="card-heading"><div><h2>Agents</h2><p>Registered agents and current state.</p></div><a class="card-link" href="#agents">All agents</a></div><div id="overview-agents"><p class="muted">Loading agents...</p></div></div>
+      <div class="card"><div class="card-heading"><div><h2>Recent activity</h2><p>Content-free audit summary.</p></div><a class="card-link" href="#activity">View activity</a></div><div id="audit-content"><p class="muted">Loading audit events...</p></div></div>
+    </div>
   </section>
 
   <section id="route-models" class="route-view" hidden><div class="section-heading"><div><h2>Models</h2><p>Manage and inspect models available to the routing engine.</p></div><button class="btn" onclick="loadModels()">Refresh registry</button></div><div class="overview"><div class="metric"><div class="metric-label">Total models</div><div class="metric-value" id="models-total">—</div><div class="metric-note">Known to ModelBridge</div></div><div class="metric"><div class="metric-label">Route status</div><div class="metric-value">Ready</div><div class="metric-note">Capability discovery</div></div><div class="metric"><div class="metric-label">API</div><div class="metric-value" id="metric-api">Local</div><div class="metric-note">OpenAI-compatible surface</div></div></div><div class="card table-card"><div class="card-heading"><div><h2>All models</h2><p>Canonical registry data from <code>/api/models</code>.</p></div></div><div id="models-content"><p class="muted">Loading models...</p></div></div></section>
@@ -571,7 +746,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   }
 
   function applyPreferences() {
-    const theme = localStorage.getItem('modelbridge-theme') || 'midnight';
+    const theme = localStorage.getItem('modelbridge-theme') || 'light';
     const density = localStorage.getItem('modelbridge-density') || 'comfortable';
     document.body.dataset.theme = theme;
     document.body.dataset.density = density;
@@ -646,12 +821,18 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     refreshAll();
   }
 
+  const FETCH_TIMEOUT_MS = 10000;
+
   async function fetchJSON(path) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
     try {
       const response = await fetch(`${API_BASE}${path}`, {
         headers: apiRequestHeaders(),
         cache: 'no-store',
+        signal: controller.signal,
       });
+      clearTimeout(timeoutId);
       if (response.status === 401) {
         const text = await response.text();
         let message;
@@ -680,6 +861,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
       if (apiBearerToken) setApiAuthStatus('API request succeeded. The token remains only in this page memory.');
       return await response.json();
     } catch (error) {
+      clearTimeout(timeoutId);
       console.error(error);
       return null;
     }
@@ -787,11 +969,23 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
 
   async function loadAgents() {
     const data = await fetchJSON('/api/agents');
-    if (!data) { showUnavailable('agents-content', 'Agent data unavailable.'); return; }
-    const html = (data || []).map((a) => `<tr><td><strong>${esc(a.agent_id)}</strong></td><td>${esc(a.name)}</td><td>${esc(a.framework)}</td><td><span class="badge badge-ok">${esc(a.status)}</span></td></tr>`).join('');
-    document.getElementById('agents-content').innerHTML = (data || []).length === 0
+    const overviewTarget = document.getElementById('overview-agents');
+    if (!data) {
+      showUnavailable('agents-content', 'Agent data unavailable.');
+      if (overviewTarget) {
+        overviewTarget.innerHTML = '<p class="empty-state">Agent data unavailable.</p>';
+      }
+      return;
+    }
+    const overviewHtml = data.slice(0, 5).map((a) => `<tr><td><strong>${esc(a.name)}</strong></td><td>${esc(a.framework)}</td><td><span class="badge badge-ok">${esc(a.status)}</span></td></tr>`).join('');
+    document.getElementById('agents-content').innerHTML = data.length === 0
       ? '<p class="empty-state">No agents registered yet.</p>'
-      : `<table><thead><tr><th>ID</th><th>Name</th><th>Framework</th><th>Status</th></tr></thead><tbody>${html}</tbody></table>`;
+      : `<table><thead><tr><th>ID</th><th>Name</th><th>Framework</th><th>Status</th></tr></thead><tbody>${data.map((a) => `<tr><td><strong>${esc(a.agent_id)}</strong></td><td>${esc(a.name)}</td><td>${esc(a.framework)}</td><td><span class="badge badge-ok">${esc(a.status)}</span></td></tr>`).join('')}</tbody></table>`;
+    if (overviewTarget) {
+      overviewTarget.innerHTML = data.length === 0
+        ? '<p class="empty-state">No agents registered yet.</p>'
+        : `<div style="overflow-x:auto;"><table class="overview-table"><thead><tr><th>Name</th><th>Framework</th><th>Status</th></tr></thead><tbody>${overviewHtml}</tbody></table></div>`;
+    }
   }
 
   async function loadContextPackages() {
@@ -879,6 +1073,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     const models = await fetchJSON('/api/models');
     if (!models) {
       showUnavailable('models-content', 'Stored model registry unavailable.');
+      showUnavailable('overview-distribution', 'Model registry unavailable.');
       return;
     }
     if (models.error) {
@@ -886,6 +1081,10 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
         <p class="empty-state">The model registry could not be read.</p>
         <p class="muted">${esc(models.error)}</p>
         <p class="muted">Run <strong>modelbridge models refresh</strong> after moving the broken file away.</p>
+      `;
+      document.getElementById('overview-distribution').innerHTML = `
+        <p class="empty-state">The model registry could not be read.</p>
+        <p class="muted">${esc(models.error)}</p>
       `;
       return;
     }
@@ -906,11 +1105,22 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
            <span class="muted">Run <strong>modelbridge models refresh</strong>.</span></p>`
       : `<table><thead><tr><th>Model ID</th><th>Provider</th><th>Display Name</th><th>State</th></tr></thead>
          <tbody>${html}</tbody></table>`;
-    const overview = rows.slice(0, 5).map((m) => `
-      <div class="list-row"><span class="model-dot"></span><span><strong>${esc(m.display_name || m.id)}</strong><small>${esc(m.id)}</small></span><span class="badge ${m.stale ? 'badge-pending' : 'badge-verified'}">${m.stale ? 'stale' : 'recorded'}</span></div>
-    `).join('');
-    const overviewTarget = document.getElementById('overview-models');
-    if (overviewTarget) overviewTarget.innerHTML = overview || '<p class="empty-state">No models recorded yet.</p>';
+    const providerCounts = new Map();
+    rows.forEach((model) => {
+      const provider = model.owned_by || 'Unknown';
+      providerCounts.set(provider, (providerCounts.get(provider) || 0) + 1);
+    });
+    const distributions = [...providerCounts.entries()].sort((a, b) => b[1] - a[1]);
+    const maxProviderModels = Math.max(...distributions.map(([, count]) => count), 0);
+    document.getElementById('overview-distribution').innerHTML = distributions.length
+      ? `<div class="distribution-list">${distributions.map(([provider, count]) => `
+          <div class="distribution-row">
+            <span class="usage-model" title="${esc(provider)}">${esc(provider)}</span>
+            <span class="distribution-track"><span class="distribution-fill" style="--bar-width:${Math.round((count / maxProviderModels) * 100)}%"></span></span>
+            <strong class="usage-value">${esc(count)}</strong>
+          </div>
+        `).join('')}</div>`
+      : '<p class="empty-state">No models recorded yet.</p>';
     const totalTarget = document.getElementById('models-total');
     if (totalTarget) totalTarget.textContent = rows.length;
   }
@@ -988,12 +1198,38 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     if (!envelope) {
       document.getElementById('analytics-content').innerHTML =
         '<p class="muted">Analytics unavailable.</p>';
+      document.getElementById('overview-usage').innerHTML =
+        '<p class="muted">Usage metrics unavailable.</p>';
+      document.getElementById('metric-requests').textContent = '—';
       return;
     }
     const metrics = envelope?.metrics || {};
     const tokens = metrics.tokens || {};
     const modelsUsed = metrics.models_used || {};
-    const modelRows = Object.entries(modelsUsed).map(([model, m]) => `
+    const totalRequests = Number(metrics.total_requests ?? 0);
+    const totalTokens = Number(tokens.total_tokens ?? 0);
+    document.getElementById('metric-requests').textContent = totalRequests.toLocaleString();
+    const sortedModels = Object.entries(modelsUsed)
+      .sort(([, a], [, b]) => Number(b.total_tokens ?? 0) - Number(a.total_tokens ?? 0));
+    const maxModelTokens = Math.max(
+      ...sortedModels.map(([, model]) => Number(model.total_tokens ?? 0)),
+      0,
+    );
+    const usageRows = sortedModels.slice(0, 6).map(([model, entry]) => {
+      const modelTokens = Number(entry.total_tokens ?? 0);
+      const width = maxModelTokens ? Math.round((modelTokens / maxModelTokens) * 100) : 0;
+      return `
+        <div class="usage-row">
+          <span class="usage-model" title="${esc(model)}">${esc(model)}</span>
+          <span class="usage-track" role="progressbar" aria-label="${esc(model)} token usage" aria-valuemin="0" aria-valuemax="${esc(maxModelTokens)}" aria-valuenow="${esc(modelTokens)}"><span class="usage-fill" style="--bar-width:${width}%"></span></span>
+          <strong class="usage-value">${modelTokens.toLocaleString()}</strong>
+        </div>
+      `;
+    }).join('');
+    document.getElementById('overview-usage').innerHTML = usageRows
+      ? `<div class="usage-list">${usageRows}</div>`
+      : '<p class="empty-state">No model usage recorded yet.</p>';
+    const modelRows = sortedModels.map(([model, m]) => `
       <tr>
         <td><strong>${esc(model)}</strong></td>
         <td>${esc(m.requests ?? 0)}</td>
@@ -1003,11 +1239,11 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
       </tr>
     `).join('');
     document.getElementById('analytics-content').innerHTML = `
-      <p><strong>Total requests:</strong> ${esc(metrics.total_requests ?? 0)}</p>
-      <p><strong>Successful:</strong> ${esc((metrics.total_requests ?? 0) - (metrics.total_errors ?? 0))}</p>
+      <p><strong>Total requests:</strong> ${esc(totalRequests)}</p>
+      <p><strong>Successful:</strong> ${esc(totalRequests - Number(metrics.total_errors ?? 0))}</p>
       <p><strong>Failures:</strong> ${esc(metrics.total_errors ?? 0)}</p>
-      <p><strong>Total tokens:</strong> ${esc(tokens.total ?? 0)}
-         (prompt: ${esc(tokens.prompt ?? 0)}, completion: ${esc(tokens.completion ?? 0)})</p>
+      <p><strong>Total tokens:</strong> ${esc(totalTokens)}
+         (prompt: ${esc(tokens.prompt_tokens ?? 0)}, completion: ${esc(tokens.completion_tokens ?? 0)})</p>
       <div style="margin-top:12px;">
         <table><thead><tr><th>Model</th><th>Requests</th><th>Prompt Tokens</th><th>Completion Tokens</th><th>Total Tokens</th></tr></thead>
         <tbody>${modelRows || '<tr><td colspan="5" class="empty-state">No model usage yet.</td></tr>'}</tbody></table>
@@ -1047,14 +1283,17 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   /* ---------- Switch preview / approve ---------- */
 
   async function postJSON(path, body) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
     try {
       const response = await fetch(`${API_BASE}${path}`, {
         method: 'POST',
         headers: apiRequestHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(body),
         cache: 'no-store',
+        signal: controller.signal,
       });
-      let json;
+      clearTimeout(timeoutId);
       try { json = await response.json(); } catch { json = {}; }
       if (!response.ok) {
         if (response.status === 401) {
@@ -1071,6 +1310,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
       if (apiBearerToken) setApiAuthStatus('API request succeeded. The token remains only in this page memory.');
       return json;
     } catch (error) {
+      clearTimeout(timeoutId);
       console.error('switch request failed:', error);
       return null;
     }
@@ -1356,7 +1596,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   }
 
   function refreshAll() {
-    refreshStatus(); loadProviders(); loadPlatforms(); loadModels(); loadResources(); loadSwitchCard(); loadApiCard(); loadAnalytics(); loadCostEstimation();
+    refreshStatus(); loadProviders(); loadPlatforms(); loadModels(); loadAgents(); loadResources(); loadSwitchCard(); loadApiCard(); loadAnalytics(); loadCostEstimation();
   }
 
   window.addEventListener('hashchange', () => showRoute(window.location.hash.slice(1)));

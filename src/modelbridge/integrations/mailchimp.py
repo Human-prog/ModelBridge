@@ -170,11 +170,11 @@ class MailchimpConnector:
             ok=True,
             result=[
                 {
-                    "id": l.get("id"),
-                    "name": l.get("name"),
-                    "contact": l.get("contact"),
+                    "id": item.get("id"),
+                    "name": item.get("name"),
+                    "contact": item.get("contact"),
                 }
-                for l in data.get("lists", [])
+                for item in data.get("lists", [])
             ],
         )
 

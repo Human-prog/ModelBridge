@@ -49,6 +49,7 @@ from modelbridge.auth.webauthn import (
 from modelbridge.business import agent_business_permissions, current_business_id, current_project_id
 from modelbridge.capability import BuiltinCapability, CapabilityCatalog
 from modelbridge.config.paths import resolve_paths
+from modelbridge.contracts.connector_v1 import AuthScheme
 from modelbridge.contracts.operation_v1 import (
     OperationOutcome,
     OperationPhase,
@@ -61,13 +62,28 @@ from modelbridge.core.models import ModelRegistry
 from modelbridge.core.registry import create_platform_registry, create_provider_registry
 from modelbridge.core.transactions import ConfigurationTransactionEngine
 from modelbridge.execution import CapabilityExecutionService
-from modelbridge.integration.connectors import ConnectorRegistry
+from modelbridge.integration.connectors import (
+    ConnectorRegistry,
+    DuplicateConnectorError,
+)
 from modelbridge.integration.execution_adapter import IntegrationExecutionAdapter
+from modelbridge.integration.graphql_connector import GraphQLConnector
 from modelbridge.integration.health import HealthService
+from modelbridge.integration.mcp_client import MCPClientConnector
+from modelbridge.integration.native_connector import NativeConnector
+from modelbridge.integration.openapi_connector import OpenAPIConnector
+from modelbridge.integration.plugin_connector import PluginConnector
+from modelbridge.integration.rest_connector import RESTConnector
 from modelbridge.integrations.registry import IntegrationDescriptor, IntegrationRegistry
 from modelbridge.logging.audit import AuditExtension, AuditLogger
 from modelbridge.logging.diagnostics import DiagnosticsExporter
-from modelbridge.permissions import AuthorizationEngine, Permission, Scope
+from modelbridge.observability.debug_tracer import trace_action
+from modelbridge.permissions import (
+    AuthorizationEngine,
+    AuthorizationRequest,
+    Permission,
+    Scope,
+)
 from modelbridge.persistence.repositories import Repositories
 from modelbridge.persistence.services import (
     InvalidTransitionError,
@@ -100,6 +116,12 @@ DEFAULT_PORT = 8765
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _MAX_REQUEST_BYTES = 256 * 1024
+
+# Origins allowed to call the API from non-loopback (e.g. Cloudflare Pages frontend).
+# Never "*" — only explicitly listed origins are reflected back.
+_ALLOWED_ORIGINS = frozenset(
+    o.strip() for o in os.environ.get("MODELBRIDGE_ALLOWED_ORIGINS", "").split(",") if o.strip()
+)
 """Bounded request body: a local control API never needs multi-megabyte JSON. 256 KiB cap limits exposure."""
 
 # Estimated per-1K-token USD planning rates for common providers.
@@ -435,6 +457,15 @@ class LocalAPIServer:
         )
         # Authentication service (Phase 1: password-based accounts)
         self._auth_service: AuthService = AuthService()
+        # Authorization engine (Phase 15: RBAC enforcement for API endpoints)
+        self._authorization_engine: AuthorizationEngine = AuthorizationEngine()
+        self._authorization_engine.register_policy("api.read", Permission.ALLOW, {Scope.READ})
+        self._authorization_engine.register_policy("api.write", Permission.ALLOW, {Scope.WRITE})
+        self._authorization_engine.register_policy("api.admin", Permission.DENY, {Scope.ADMIN})
+        self._authorization_engine.register_policy(
+            "api.credential", Permission.DENY, {Scope.CREDENTIAL}
+        )
+        self._authorization_engine.register_policy("api.execute", Permission.ALLOW, {Scope.EXECUTE})
         # Tenant middleware (Phase 1: multi-tenant)
         self._tenant_middleware: TenantMiddleware | None = None
         self._default_tenant_id: str | None = None
@@ -457,6 +488,7 @@ class LocalAPIServer:
         if webauthn_enabled and webauthn_config is not None:
             self._webauthn_manager = WebAuthnManager(webauthn_config)
         self._connector_registry: ConnectorRegistry = ConnectorRegistry()
+        self._register_default_connectors()
         self._integration_registry: IntegrationRegistry = IntegrationRegistry()
         self._health_service: HealthService = HealthService(
             registry=self._connector_registry,
@@ -860,6 +892,157 @@ class LocalAPIServer:
             "platforms": len(self.platforms),
         }
         return document
+
+    def _register_default_connectors(self) -> None:
+        """Register built-in and env-configured connectors into _connector_registry.
+
+        The NativeConnector is always registered (no network required). Additional
+        connectors are read from the MODELBRIDGE_CONNECTORS env var as a JSON array
+        of connector config objects:
+
+          [{"type":"rest","id":"my-api","base_url":"https://api.example.com",
+            "credential_ref":"env:API_KEY"},
+           {"type":"graphql","id":"gql","endpoint_url":"https://api.example.com/graphql"},
+           {"type":"openapi","id":"petstore","spec":"https://example.com/openapi.json"},
+           {"type":"plugin","id":"my-plugin","module_path":"my.package.connector"},
+           {"type":"native","id":"native"}]
+
+        Registration failures are surfaced via the debug tracer (content-free) and
+        never prevent the server from starting.
+        """
+        import json
+        import os
+
+        registered: list[str] = []
+
+        # Always register the native (in-process) connector.
+        try:
+            self._connector_registry.register(NativeConnector())
+            registered.append("native")
+        except Exception as exc:  # pragma: no cover - defensive
+            trace_action(
+                component="connector.registry",
+                action="register_native",
+                result="error",
+                metadata={"error": type(exc).__name__},
+            )
+
+        # Env-configured connectors from MODELBRIDGE_CONNECTORS.
+        raw = os.environ.get("MODELBRIDGE_CONNECTORS", "")
+        if not raw.strip():
+            return
+
+        try:
+            configs = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            trace_action(
+                component="connector.registry",
+                action="parse_config",
+                result="error",
+                metadata={"error": type(exc).__name__},
+            )
+            return
+
+        if not isinstance(configs, list):
+            trace_action(
+                component="connector.registry",
+                action="parse_config",
+                result="error",
+                metadata={"error": "config is not a JSON array"},
+            )
+            return
+
+        for cfg in configs:
+            if not isinstance(cfg, dict):
+                continue
+            connector_id = cfg.get("id") or cfg.get("connector_id")
+            connector_type = cfg.get("type", "").lower()
+            if not connector_id or not connector_type:
+                continue
+
+            try:
+                adapter = self._build_connector_adapter(connector_type, connector_id, cfg)
+                self._connector_registry.register(adapter)
+                registered.append(connector_id)
+                trace_action(
+                    component="connector.registry",
+                    action="register",
+                    result="ok",
+                    metadata={"connector_id": connector_id, "type": connector_type},
+                )
+            except Exception as exc:
+                trace_action(
+                    component="connector.registry",
+                    action="register",
+                    result="error",
+                    metadata={
+                        "connector_id": connector_id,
+                        "type": connector_type,
+                        "error": type(exc).__name__,
+                    },
+                )
+
+    def _build_connector_adapter(
+        self, connector_type: str, connector_id: str, cfg: dict
+    ):
+        """Build a ConnectorAdapter instance from a config dict.
+
+        Never stores raw secrets — credential_ref values are passed through as
+        opaque references.
+        """
+        credential_ref = cfg.get("credential_ref")
+        auth_scheme = cfg.get("auth_scheme")
+        if auth_scheme is None:
+            auth_scheme = AuthScheme.CREDENTIAL_REF if credential_ref else AuthScheme.NONE
+
+        if connector_type == "rest":
+            return RESTConnector(
+                connector_id=connector_id,
+                base_url=cfg["base_url"],
+                display_name=cfg.get("display_name"),
+                auth_scheme=auth_scheme,
+                credential_ref=credential_ref,
+                timeout=float(cfg.get("timeout", 10.0)),
+                headers=cfg.get("headers"),
+            )
+        if connector_type == "graphql":
+            return GraphQLConnector(
+                connector_id=connector_id,
+                endpoint_url=cfg["endpoint_url"],
+                display_name=cfg.get("display_name"),
+                auth_scheme=auth_scheme,
+                credential_ref=credential_ref,
+                timeout=float(cfg.get("timeout", 30.0)),
+            )
+        if connector_type == "openapi":
+            return OpenAPIConnector(
+                connector_id=connector_id,
+                spec=cfg.get("spec", {}),
+                spec_url=cfg.get("spec_url"),
+                display_name=cfg.get("display_name"),
+                auth_scheme=auth_scheme,
+                credential_ref=credential_ref,
+                timeout=float(cfg.get("timeout", 30.0)),
+            )
+        if connector_type == "plugin":
+            return PluginConnector(
+                connector_id=connector_id,
+                module_path=cfg.get("module_path"),
+                entry_point=cfg.get("entry_point"),
+                create_adapter=cfg.get("create_adapter"),
+                display_name=cfg.get("display_name"),
+                credential_ref=credential_ref,
+            )
+        if connector_type == "native":
+            return NativeConnector()
+        if connector_type == "mcp":
+            return MCPClientConnector(
+                connector_id=connector_id,
+                command=cfg["command"],
+                args=cfg.get("args", []),
+                credential_ref=credential_ref,
+            )
+        raise ValueError(f"unknown connector type: {connector_type!r}")
 
     def _record_request(self, endpoint: str, success: bool = True) -> None:
         """Record a request outcome for analytics (content-free)."""
@@ -2084,6 +2267,63 @@ class LocalAPIServer:
         report = self._health_service.check_all()
         return report.summary()
 
+    def list_connectors(self) -> list[dict[str, Any]]:
+        """List all registered connectors with descriptors and current health.
+
+        Content-free response — no credential values, secrets, or sensitive
+        parameters are ever included.
+        """
+        out: list[dict[str, Any]] = []
+        for adapter in self._connector_registry.all():
+            connector_id = adapter.connector_id
+            descriptor = self._connector_registry.descriptor(connector_id)
+            health = self._connector_registry.health(connector_id)
+            entry = descriptor.model_dump() if descriptor is not None else {}
+            entry["health"] = health.model_dump() if health is not None else None
+            out.append(entry)
+        return out
+
+    def register_connector(self, data: dict[str, Any]) -> dict[str, Any]:
+        """Register a new connector at runtime (credential_ref-only, no raw secrets)."""
+        connector_id = data.get("connector_id") or data.get("id")
+        connector_type = data.get("type", "").lower()
+        if not connector_id or not connector_type:
+            raise ValueError("connector_id and type are required")
+        try:
+            adapter = self._build_connector_adapter(connector_type, connector_id, data)
+            self._connector_registry.register(adapter)
+            descriptor = self._connector_registry.descriptor(connector_id)
+            health = self._connector_registry.health(connector_id)
+            return {
+                "connector_id": connector_id,
+                "type": connector_type,
+                "descriptor": descriptor.model_dump() if descriptor is not None else {},
+                "health": health.model_dump() if health is not None else None,
+            }
+        except DuplicateConnectorError as exc:
+            raise ValueError(str(exc)) from exc
+
+    def connector_health(self, connector_id: str) -> dict[str, Any]:
+        """Return current health for a connector (never throws on unreachable)."""
+        health = self._connector_registry.health(connector_id)
+        if health is None:
+            raise NotFoundError(f"connector not found: {connector_id}")
+        return health.model_dump()
+
+    def invoke_connector(self, connector_id: str, data: dict[str, Any]) -> dict[str, Any]:
+        """Invoke a connector capability.
+
+        Body: {"capability": "<name>", "input": {...}}
+        Returns ConnectorCallResult as a dict.  No credential values are echoed back.
+        """
+        adapter = self._connector_registry.get(connector_id)
+        if adapter is None:
+            raise NotFoundError(f"connector not found: {connector_id}")
+        capability = data.get("capability", "")
+        input_data = data.get("input", {})
+        result = adapter.invoke(capability, input_data)
+        return result.model_dump()
+
     def credential_metadata(self, reference: str) -> dict[str, Any]:
         """Return metadata for a credential without exposing its secret value.
 
@@ -2172,6 +2412,20 @@ class LocalAPIServer:
         return self.services.executions.transition_execution(
             execution_id, new_status, output=output, error=error
         )
+
+    def pause_execution(self, execution_id: str) -> dict[str, Any]:
+        return self.services.executions.pause_execution(execution_id)
+
+    def resume_execution(self, execution_id: str) -> dict[str, Any]:
+        return self.services.executions.resume_execution(execution_id)
+
+    def cancel_execution(self, execution_id: str) -> dict[str, Any]:
+        return self.services.executions.cancel_execution(execution_id)
+
+    def agent_heartbeat(self, agent_id: str, data: dict[str, Any]) -> dict[str, Any]:
+        """Record an agent heartbeat, updating last_seen and health status."""
+        status = data.get("status", "healthy")
+        return self.services.agents.heartbeat(agent_id, status)
 
     def log_audit(self, data: dict[str, Any]) -> dict[str, Any]:
         action = data.get("action", "")
@@ -2427,6 +2681,50 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         )
         return is_valid, error
 
+    def _check_endpoint_authorization(
+        self, path: str, principal: Principal
+    ) -> tuple[bool, str | None]:
+        """RBAC check: map endpoint path to an authorization action and scopes.
+
+        Returns (allowed, error_message). If denied, error explains why.
+        """
+        api = self.server.api
+        action, scopes = self._path_to_authz(path)
+
+        request = AuthorizationRequest(
+            action=action,
+            scopes=scopes,
+            caller="api",
+            context={"path": path, "principal_id": principal.id},
+        )
+
+        decision = api._authorization_engine.check_authorization(request)
+        if decision == Permission.DENY:
+            return False, f"Action '{action}' is denied by authorization policy"
+        return True, None
+
+    @staticmethod
+    def _path_to_authz(path: str) -> tuple[str, set[Scope]]:
+        """Map an API path to an (action, required scopes) pair."""
+        if path.startswith("/api/integrations/") and (
+            path.endswith("/enable") or path.endswith("/disable")
+        ):
+            return "api.credential", {Scope.CREDENTIAL}
+        if path.startswith("/api/executions/") and path.endswith(
+            ("/transition", "/pause", "/resume")
+        ):
+            return "api.write", {Scope.WRITE}
+        if path.startswith("/api/agent/") and "/permissions" in path:
+            return "api.admin", {Scope.ADMIN}
+        if path.startswith("/api/agent/") and "/register" in path:
+            return "api.execute", {Scope.EXECUTE}
+        if path.startswith("/api/projects/"):
+            return "api.write", {Scope.WRITE}
+        if path.startswith("/api/"):
+            return "api.write", {Scope.WRITE}
+        # v1 OpenAI-compatible and other read paths
+        return "api.read", {Scope.READ}
+
     _cached_body: bytes | None = None
 
     def _read_body(self) -> bytes:
@@ -2480,8 +2778,17 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         if not self._check_rate_limit(principal):
             return
         self._principal = principal
+        # --- RBAC authorization check (after authentication, before routing) ---
+        authorized, error = self._check_endpoint_authorization(path, principal)
+        if not authorized:
+            api._record_request(path, success=False)
+            self._send_json(
+                HTTPStatus.FORBIDDEN,
+                {"error": error or "Action not authorized"},
+            )
+            return
         if path.startswith("/api/projects/"):
-            project_id = path[len("/api/projects/") :]
+            project_id = path[len("/api/projects/"):]
             api._record_request("/api/projects/<id>")
             try:
                 api.delete_project(project_id)
@@ -2491,6 +2798,20 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                     HTTPStatus.NOT_FOUND,
                     {"error": "project not found", "project_id": project_id},
                 )
+            return
+        if path.startswith("/api/executions/"):
+            execution_id = path[len("/api/executions/"):]
+            api._record_request("/api/executions/<id>")
+            try:
+                api.cancel_execution(execution_id)
+                self._send_json(HTTPStatus.OK, {"deleted": True, "execution_id": execution_id, "status": "cancelled"})
+            except NotFoundError:
+                self._send_json(
+                    HTTPStatus.NOT_FOUND,
+                    {"error": "execution not found", "execution_id": execution_id},
+                )
+            except InvalidTransitionError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found", "path": path})
 
@@ -2577,6 +2898,15 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         if not self._check_rate_limit(principal):
             return
         self._principal = principal
+        # --- RBAC authorization check (after authentication, before routing) ---
+        authorized, error = self._check_endpoint_authorization(path, principal)
+        if not authorized:
+            api._record_request(path, success=False)
+            self._send_json(
+                HTTPStatus.FORBIDDEN,
+                {"error": error or "Action not authorized"},
+            )
+            return
         if path.startswith("/api/projects/"):
             project_id = path[len("/api/projects/") :]
             api._record_request("/api/projects/<id>")
@@ -2666,6 +2996,8 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, api.list_workspaces())
         elif path == "/api/projects":
             self._send_json(HTTPStatus.OK, api.list_projects())
+        elif path == "/api/connectors":
+            self._send_json(HTTPStatus.OK, api.list_connectors())
         # --- Tenant endpoints (Phase 1: multi-tenant) ---
         elif path == "/api/tenants":
             api._record_request("/api/tenants")
@@ -2963,15 +3295,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         # Read body for signature verification and request processing
         body = self._read_body()
 
-        # Verify request signature if required
-        is_valid, error = self._verify_request_signature(body)
-        if not is_valid:
-            self._send_json(
-                HTTPStatus.BAD_REQUEST, {"error": f"Invalid request signature: {error}"}
-            )
-            return
-
-        # --- OIDC Authentication Endpoints (public) ---
+        # --- Public authentication endpoints (no auth, no request signing required) ---
         if path == "/auth/oidc/callback":
             try:
                 payload = json.loads(self._cached_body or b"")
@@ -3120,6 +3444,27 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         if not self._check_rate_limit(principal):
             return
         self._principal = principal
+        # --- RBAC authorization check (after authentication, before business logic) ---
+        authorized, error = self._check_endpoint_authorization(path, principal)
+        if not authorized:
+            api._record_request(path, success=False)
+            self._send_json(
+                HTTPStatus.FORBIDDEN,
+                {"error": error or "Action not authorized"},
+            )
+            return
+        # --- Request signature verification (after authentication, before business logic) ---
+        # Verify on every authenticated request to prevent replay/forgery,
+        # but only after auth so unauthenticated clients can't cause DoS
+        # by submitting malformed signatures.
+        if api._require_request_signing and api._request_signer is not None and body is not None:
+            is_valid, error = self._verify_request_signature(body)
+            if not is_valid:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error": f"Invalid request signature: {error}"},
+                )
+                return
         if path == "/api/add-key":
             api._record_request(path, success=False)
             self._send_json(
@@ -3153,6 +3498,34 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 return
             try:
                 result = api.transition_execution(execution_id, payload)
+                self._send_json(HTTPStatus.OK, result)
+            except NotFoundError:
+                self._send_json(
+                    HTTPStatus.NOT_FOUND,
+                    {"error": "execution not found", "execution_id": execution_id},
+                )
+            except InvalidTransitionError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        if path.startswith("/api/executions/") and path.endswith("/pause"):
+            execution_id = path[len("/api/executions/") : -len("/pause")]
+            api._record_request("/api/executions/<id>/pause")
+            try:
+                result = api.pause_execution(execution_id)
+                self._send_json(HTTPStatus.OK, result)
+            except NotFoundError:
+                self._send_json(
+                    HTTPStatus.NOT_FOUND,
+                    {"error": "execution not found", "execution_id": execution_id},
+                )
+            except InvalidTransitionError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        if path.startswith("/api/executions/") and path.endswith("/resume"):
+            execution_id = path[len("/api/executions/") : -len("/resume")]
+            api._record_request("/api/executions/<id>/resume")
+            try:
+                result = api.resume_execution(execution_id)
                 self._send_json(HTTPStatus.OK, result)
             except NotFoundError:
                 self._send_json(
@@ -3253,6 +3626,52 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                     api._record_request(f"/api/agent/{agent_id}/revoke", True)
                     self._send_json(HTTPStatus.OK, result)
                     return
+                elif "/heartbeat" in path:
+                    try:
+                        payload = json.loads(self._cached_body or b"")
+                    except (json.JSONDecodeError, ValueError):
+                        payload = {}
+                    result = api.agent_heartbeat(agent_id, payload)
+                    api._record_request(f"/api/agent/{agent_id}/heartbeat", True)
+                    self._send_json(HTTPStatus.OK, result)
+                    return
+
+        if path.startswith("/api/connectors/") and path != "/api/connectors":
+            api._record_request("/api/connectors/<id>/<action>")
+            parts = path[len("/api/connectors/") :].split("/")
+            connector_id = parts[0]
+            action = parts[1] if len(parts) > 1 else ""
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid Content-Length"})
+                return
+            if length <= 0 or length > _MAX_REQUEST_BYTES:
+                self._send_json(
+                    HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                    {"error": "request body must be 1 byte to 1 MiB"},
+                )
+                return
+            try:
+                payload = json.loads(self._cached_body or b"")
+            except (json.JSONDecodeError, ValueError):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
+                return
+            try:
+                if action == "health":
+                    self._send_json(HTTPStatus.OK, api.connector_health(connector_id))
+                elif action == "invoke":
+                    self._send_json(HTTPStatus.OK, api.invoke_connector(connector_id, payload))
+                else:
+                    self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found", "path": path})
+            except NotFoundError:
+                self._send_json(
+                    HTTPStatus.NOT_FOUND,
+                    {"error": "connector not found", "connector_id": connector_id},
+                )
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
 
         _new_post = {
             "/api/agents": lambda p: api.register_agent(p, principal=self._principal),
@@ -3264,6 +3683,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             "/api/business/current": lambda p: api.business_current(),
             "/api/context/provenance": lambda p: api.context_provenance(),
             "/api/agent/register": lambda p: api.register_agent(p, principal=self._principal),
+            "/api/connectors/register": lambda p: api.register_connector(p),
             "/api/workflows": lambda p: api.create_workflow(p),
             "/api/integrations": lambda p: api.register_integration(p),
             "/api/projects": lambda p: api.create_project(p),
@@ -3288,9 +3708,18 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             except (json.JSONDecodeError, ValueError):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
                 return
-            result = _new_post[path](payload)
-            self._send_json(HTTPStatus.CREATED, result)
-            return
+            try:
+                result = _new_post[path](payload)
+                self._send_json(HTTPStatus.CREATED, result)
+                return
+            except ValueError as exc:
+                api._record_request(path, success=False)
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
+            except NotFoundError as exc:
+                api._record_request(path, success=False)
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": str(exc)})
+                return
 
         if path not in ("/v1/chat/completions", "/api/switch/approve"):
             self.server.api._record_request(path, success=False)
@@ -3424,27 +3853,40 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.OK, chat_response.model_dump(mode="json"))
 
     def _send_cors_headers(self) -> None:
-        """Allow same-origin requests for loopback; for remote, require explicit allowed origins."""
+        """Allow same-origin requests for loopback; for remote, require explicit allowed origins.
+
+        Never reflect an arbitrary Origin header — that would allow a malicious
+        site to read cross-origin responses.  Loopback origins are only allowed
+        when the bound host is a loopback address; 0.0.0.0 is NOT treated as
+        loopback-safe because it binds to every network interface.
+        """
         api = self.server.api
         origin = self.headers.get("Origin")
         if not origin:
             return
         parsed = urlsplit(origin)
-        host_header = self.headers.get("Host", "")
-        request_host = host_header.rsplit(":", 1)[0].strip("[]")
 
         # Loopback: allow same-host origins (dashboard on different port)
-        if api.host in _LOOPBACK_HOSTS or api.host == "0.0.0.0":  # noqa: S104 # nosec: B104
-            if parsed.scheme in ("http", "https") and parsed.hostname == request_host:
+        if api.host in _LOOPBACK_HOSTS:
+            if (
+                parsed.scheme in ("http", "https")
+                and parsed.hostname in _LOOPBACK_HOSTS
+                and (not _ALLOWED_ORIGINS or origin in _ALLOWED_ORIGINS or parsed.hostname == api.host)
+            ):
+                # Only reflect origins that are explicitly allowed or same-host loopback
                 self.send_header("Access-Control-Allow-Origin", origin)
                 self.send_header("Vary", "Origin")
                 self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             return
 
-        # Remote (non-loopback): require explicit allowed origins
-        # For now, deny all unless a future --allowed-origins flag is added
-        # This is a security hardening measure
+        # Remote (non-loopback): allow only explicitly listed origins
+        # Never "*" — only origins in MODELBRIDGE_ALLOWED_ORIGINS are reflected.
+        if origin in _ALLOWED_ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 
     def _send_json(
         self, status: HTTPStatus, payload: Any, *, headers: dict[str, str] | None = None

@@ -11,6 +11,7 @@ run without touching the network or Mixpanel.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import Any
 from urllib import parse as _urlparse
@@ -32,6 +33,8 @@ from modelbridge.security.credentials import (
     CredentialNotManagedError,
 )
 from modelbridge.security.redaction import contains_likely_secret
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class MixpanelError(ModelBridgeError):
@@ -172,6 +175,7 @@ class MixpanelConnector:
             try:
                 events.append(json.loads(line))
             except Exception:
+                _LOGGER.warning("Skipping malformed event line", exc_info=True)
                 continue
         return ConnectorCallResult(
             capability_id="mixpanel.events.export",

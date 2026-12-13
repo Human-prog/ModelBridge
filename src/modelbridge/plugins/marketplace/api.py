@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -29,6 +30,13 @@ if not _JWT_SECRET:
         "MODELBRIDGE_MARKETPLACE_SECRET is not set; license verification "
         "will be unavailable until it is configured"
     )
+elif len(_JWT_SECRET.encode("utf-8")) < _MIN_JWT_SECRET_BYTES:
+    raise RuntimeError(
+        f"MODELBRIDGE_MARKETPLACE_SECRET must be at least {_MIN_JWT_SECRET_BYTES} bytes "
+        f"(got {len(_JWT_SECRET.encode('utf-8'))})"
+    )
+
+_STORE_LOCK = threading.RLock()
 
 STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY", "")
 STRIPE_PUBLIC_KEY = os.environ.get("STRIPE_PUBLIC_KEY", "")
@@ -221,9 +229,10 @@ def create_license_key(
         "amount_cents": amount_cents,
         "currency": currency,
     }
-    licenses = _load_licenses()
-    licenses[token] = entry
-    _save_licenses(licenses)
+    with _STORE_LOCK:
+        licenses = _load_licenses()
+        licenses[token] = entry
+        _save_licenses(licenses)
     _LOGGER.info(
         "Issued %s license for %s -> %s (jti=%s)",
         license_type,
@@ -294,25 +303,26 @@ def verify_license_key(license_key: str, plugin_name: str | None = None) -> dict
 def revoke_license(license_key: str) -> bool:
     if not _JWT_SECRET:
         return False
-    licenses = _load_licenses()
-    entry = licenses.get(license_key)
-    if entry is None:
-        try:
-            payload = jwt.decode(license_key, _JWT_SECRET, algorithms=["HS256"])
-            jti = payload.get("jti")
-            if jti:
-                for key, ent in licenses.items():
-                    if ent.get("jti") == jti:
-                        entry = ent
-                        license_key = key
-                        break
-        except jwt.InvalidTokenError:
-            return False
+    with _STORE_LOCK:
+        licenses = _load_licenses()
+        entry = licenses.get(license_key)
         if entry is None:
-            return False
-    entry["revoked"] = True
-    entry["revoked_at"] = _iso_now()
-    _save_licenses(licenses)
+            try:
+                payload = jwt.decode(license_key, _JWT_SECRET, algorithms=["HS256"])
+                jti = payload.get("jti")
+                if jti:
+                    for key, ent in licenses.items():
+                        if ent.get("jti") == jti:
+                            entry = ent
+                            license_key = key
+                            break
+            except jwt.InvalidTokenError:
+                return False
+            if entry is None:
+                return False
+        entry["revoked"] = True
+        entry["revoked_at"] = _iso_now()
+        _save_licenses(licenses)
     _LOGGER.info("Revoked license for %s (jti=%s)", entry.get("plugin_name"), entry.get("jti"))
     return True
 
@@ -323,23 +333,27 @@ def store_license(plugin_name: str, license_key: str, user_id: str | None = None
     if not verification.get("valid"):
         _LOGGER.warning("Attempted to store invalid license key for %s", plugin_name)
         return
-    licenses = _load_licenses()
-    licenses[license_key] = {
-        "key": license_key,
-        "jti": verification.get("jti"),
-        "user_id": user_id,
-        "plugin_name": plugin_name,
-        "type": verification.get("type", "full"),
-        "trial": bool(verification.get("trial", False)),
-        "issued_at": verification.get("issued_at"),
-        "expires_at": verification.get("expires_at"),
-        "revoked": False,
-        "revoked_at": None,
-        "checkout_session": None,
-        "amount_cents": None,
-        "currency": None,
-    }
-    _save_licenses(licenses)
+    with _STORE_LOCK:
+        licenses = _load_licenses()
+        licenses[license_key] = {
+            "key": license_key,
+            "jti": verification.get("jti"),
+            "user_id": user_id,
+            "plugin_name": plugin_name,
+            "type": verification.get("type", "full"),
+            "trial": bool(verification.get("trial", False)),
+            "issued_at": verification.get("issued_at"),
+            "expires_at": verification.get("expires_at"),
+            "revoked": False,
+            "revoked_at": None,
+            "checkout_session": None,
+            "amount_cents": None,
+            "currency": None,
+            # F-17: Provenance — record when and how the license was stored.
+            "created_at": _iso_now(),
+            "source": "api",
+        }
+        _save_licenses(licenses)
 
 
 def get_license_info(license_key: str) -> dict[str, Any]:
@@ -457,6 +471,18 @@ def issue_license_for_session(
     license_type = "subscription" if mode == "subscription" else "perpetual"
     trial = bool(mode == "payment" and plugin.get("trial_days", 0) > 0)
 
+    # F-04: Reconcile Stripe charged amount with pending amount before issuing.
+    session_amount = getattr(session, "amount_total", None) if session else None
+    pending_amount = pending.get("amount_cents")
+    if session_amount is not None and pending_amount is not None and int(session_amount) != int(pending_amount):
+        _LOGGER.warning(
+            "Stripe amount %s does not match pending amount %s for session %s",
+            session_amount,
+            pending_amount,
+            checkout_session_id,
+        )
+        return None
+
     license_key = create_license_key(
         user_id=pending["customer_email"],
         plugin_name=plugin_name,
@@ -564,11 +590,25 @@ def require_license(plugin_name: str) -> Callable[[str | None], dict[str, Any]]:
     def dependency(authorization: str | None = None) -> dict[str, Any]:
         _require_jwt_configured()
         token = _authorization_token(authorization)
+        # F-05: Bind the JWT bearer to the license — decode caller identity first.
+        try:
+            caller_payload = jwt.decode(token, cast(str, _JWT_SECRET), algorithms=["HS256"])
+        except jwt.InvalidTokenError:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="invalid caller token"
+            ) from None
+        caller_sub = caller_payload.get("sub")
         result = verify_license_key(token, plugin_name=plugin_name)
         if not result["valid"]:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=result["error"] or "invalid license",
+            )
+        # F-05: Ensure the caller owns the license they are accessing.
+        if result.get("user_id") and caller_sub and result["user_id"] != caller_sub:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="not authorized to access this license",
             )
         return result
 
@@ -718,27 +758,52 @@ def verify_license_endpoint(body: dict[str, Any]) -> JSONResponse:
 
 
 @app.post("/api/marketplace/license/revoke")
-def revoke_license_endpoint(body: dict[str, Any]) -> JSONResponse:
+def revoke_license_endpoint(body: dict[str, Any], authorization: str | None = Header(None)) -> JSONResponse:
+    _require_jwt_configured()
+    token = _authorization_token(authorization)
+    payload = jwt.decode(token, cast(str, _JWT_SECRET), algorithms=["HS256"])
+    caller_sub = payload.get("sub")
+    license_key = body.get("license_key")
+    if not license_key:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="license_key is required"
+        )
+    with _STORE_LOCK:
+        licenses = _load_licenses()
+        entry = licenses.get(license_key)
+        if entry is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="license not found"
+            )
+        if entry.get("user_id") != caller_sub:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="not authorized to revoke this license",
+            )
+    revoked = revoke_license(license_key)
+    return JSONResponse(content={"revoked": revoked})
+
+
+@app.post("/api/marketplace/verify-license")
+def verify_license_endpoint_post(body: dict[str, Any]) -> JSONResponse:
     _require_jwt_configured()
     license_key = body.get("license_key")
     if not license_key:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="license_key is required"
         )
-    revoked = revoke_license(license_key)
-    return JSONResponse(content={"revoked": revoked})
-
-
-@app.get("/api/marketplace/verify-license")
-def verify_license_endpoint_get(license_key: str, plugin_name: str | None = None) -> JSONResponse:
-    _require_jwt_configured()
-    result = verify_license_key(license_key, plugin_name=plugin_name)
+    result = verify_license_key(license_key, plugin_name=body.get("plugin_name"))
     return JSONResponse(content=result)
 
 
-@app.get("/api/marketplace/trial-status")
-def trial_status_endpoint(license_key: str) -> JSONResponse:
+@app.post("/api/marketplace/trial-status")
+def trial_status_endpoint(body: dict[str, Any]) -> JSONResponse:
     _require_jwt_configured()
+    license_key = body.get("license_key")
+    if not license_key:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="license_key is required"
+        )
     verification = verify_license_key(license_key)
     if not verification.get("valid"):
         return JSONResponse(content={"status": "invalid", "error": verification.get("error")})

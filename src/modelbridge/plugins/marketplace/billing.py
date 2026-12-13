@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Header, HTTPException, status
 from pydantic import BaseModel, Field
 
 _LOGGER = logging.getLogger(__name__)
@@ -43,6 +43,15 @@ _LOGGER = logging.getLogger(__name__)
 # functions internally (e.g. create_subscription -> _attach_subscription_to_customer,
 # update_subscription_plan -> record_invoice).
 _STORE_LOCK = threading.RLock()
+
+
+def _require_auth(authorization: str | None) -> str:
+    if not authorization:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="authorization required")
+    parts = authorization.split()
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid authorization header")
+    return parts[1]
 
 
 def with_store_lock(func):
@@ -834,7 +843,8 @@ class EntitlementResponse(BaseModel):
 
 
 @router.post("/customers", status_code=status.HTTP_201_CREATED)
-def create_customer_endpoint(request: CreateCustomerRequest) -> dict[str, Any]:
+def create_customer_endpoint(request: CreateCustomerRequest, authorization: str | None = Header(None)) -> dict[str, Any]:
+    _require_auth(authorization)
     try:
         customer = create_customer(request.email, request.username)
     except BillingError as exc:
@@ -843,7 +853,8 @@ def create_customer_endpoint(request: CreateCustomerRequest) -> dict[str, Any]:
 
 
 @router.get("/customers/{customer_id}")
-def get_customer_endpoint(customer_id: str) -> dict[str, Any]:
+def get_customer_endpoint(customer_id: str, authorization: str | None = Header(None)) -> dict[str, Any]:
+    _require_auth(authorization)
     customer = get_customer(customer_id)
     if customer is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="customer not found")
@@ -851,7 +862,8 @@ def get_customer_endpoint(customer_id: str) -> dict[str, Any]:
 
 
 @router.post("/subscriptions", status_code=status.HTTP_201_CREATED)
-def create_subscription_endpoint(request: CreateSubscriptionRequest) -> dict[str, Any]:
+def create_subscription_endpoint(request: CreateSubscriptionRequest, authorization: str | None = Header(None)) -> dict[str, Any]:
+    _require_auth(authorization)
     try:
         subscription = create_subscription(request.customer_id, request.plan_id, request.trial_days)
     except BillingError as exc:
@@ -861,8 +873,9 @@ def create_subscription_endpoint(request: CreateSubscriptionRequest) -> dict[str
 
 @router.post("/subscriptions/{subscription_id}/cancel")
 def cancel_subscription_endpoint(
-    subscription_id: str, request: CancelSubscriptionRequest
+    subscription_id: str, request: CancelSubscriptionRequest, authorization: str | None = Header(None)
 ) -> dict[str, Any]:
+    _require_auth(authorization)
     try:
         subscription = cancel_subscription(subscription_id, request.at_period_end)
     except BillingError as exc:
@@ -871,7 +884,8 @@ def cancel_subscription_endpoint(
 
 
 @router.post("/subscriptions/{subscription_id}/plan")
-def update_plan_endpoint(subscription_id: str, request: UpdatePlanRequest) -> dict[str, Any]:
+def update_plan_endpoint(subscription_id: str, request: UpdatePlanRequest, authorization: str | None = Header(None)) -> dict[str, Any]:
+    _require_auth(authorization)
     try:
         subscription = update_subscription_plan(subscription_id, request.new_plan_id)
     except BillingError as exc:
@@ -880,7 +894,8 @@ def update_plan_endpoint(subscription_id: str, request: UpdatePlanRequest) -> di
 
 
 @router.get("/subscriptions/{subscription_id}")
-def get_subscription_endpoint(subscription_id: str) -> dict[str, Any]:
+def get_subscription_endpoint(subscription_id: str, authorization: str | None = Header(None)) -> dict[str, Any]:
+    _require_auth(authorization)
     subscription = get_subscription(subscription_id)
     if subscription is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="subscription not found")
@@ -888,14 +903,16 @@ def get_subscription_endpoint(subscription_id: str) -> dict[str, Any]:
 
 
 @router.get("/customers/{customer_id}/subscriptions")
-def list_customer_subscriptions_endpoint(customer_id: str) -> list[dict[str, Any]]:
+def list_customer_subscriptions_endpoint(customer_id: str, authorization: str | None = Header(None)) -> list[dict[str, Any]]:
+    _require_auth(authorization)
     if get_customer(customer_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="customer not found")
     return [s.to_dict() for s in list_customer_subscriptions(customer_id)]
 
 
 @router.post("/invoices", status_code=status.HTTP_201_CREATED)
-def record_invoice_endpoint(request: RecordInvoiceRequest) -> dict[str, Any]:
+def record_invoice_endpoint(request: RecordInvoiceRequest, authorization: str | None = Header(None)) -> dict[str, Any]:
+    _require_auth(authorization)
     try:
         invoice = record_invoice(
             request.customer_id,
@@ -909,7 +926,8 @@ def record_invoice_endpoint(request: RecordInvoiceRequest) -> dict[str, Any]:
 
 
 @router.post("/invoices/{invoice_id}/pay")
-def pay_invoice_endpoint(invoice_id: str) -> dict[str, Any]:
+def pay_invoice_endpoint(invoice_id: str, authorization: str | None = Header(None)) -> dict[str, Any]:
+    _require_auth(authorization)
     try:
         invoice = pay_invoice(invoice_id)
     except BillingError as exc:
@@ -918,14 +936,16 @@ def pay_invoice_endpoint(invoice_id: str) -> dict[str, Any]:
 
 
 @router.get("/customers/{customer_id}/invoices")
-def list_customer_invoices_endpoint(customer_id: str) -> list[dict[str, Any]]:
+def list_customer_invoices_endpoint(customer_id: str, authorization: str | None = Header(None)) -> list[dict[str, Any]]:
+    _require_auth(authorization)
     if get_customer(customer_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="customer not found")
     return [inv.to_dict() for inv in list_customer_invoices(customer_id)]
 
 
 @router.post("/invoices/{invoice_id}/receipt")
-def generate_receipt_endpoint(invoice_id: str) -> dict[str, Any]:
+def generate_receipt_endpoint(invoice_id: str, authorization: str | None = Header(None)) -> dict[str, Any]:
+    _require_auth(authorization)
     try:
         receipt = generate_receipt(invoice_id)
     except BillingError as exc:
@@ -934,7 +954,8 @@ def generate_receipt_endpoint(invoice_id: str) -> dict[str, Any]:
 
 
 @router.get("/entitlements/{customer_id}/{plugin_name}", response_model=EntitlementResponse)
-def entitlement_endpoint(customer_id: str, plugin_name: str) -> dict[str, Any]:
+def entitlement_endpoint(customer_id: str, plugin_name: str, authorization: str | None = Header(None)) -> dict[str, Any]:
+    _require_auth(authorization)
     return customer_entitlement(customer_id, plugin_name)
 
 
@@ -963,7 +984,8 @@ class GenerateMeteredInvoiceRequest(BaseModel):
 # --------------------------------------------------------------------------- #
 
 @router.post("/usage", status_code=status.HTTP_201_CREATED)
-def record_usage_endpoint(request: RecordUsageRequest) -> dict[str, Any]:
+def record_usage_endpoint(request: RecordUsageRequest, authorization: str | None = Header(None)) -> dict[str, Any]:
+    _require_auth(authorization)
     try:
         record = record_usage(
             request.customer_id,
@@ -977,7 +999,8 @@ def record_usage_endpoint(request: RecordUsageRequest) -> dict[str, Any]:
 
 
 @router.get("/customers/{customer_id}/usage")
-def list_usage_endpoint(customer_id: str) -> list[dict[str, Any]]:
+def list_usage_endpoint(customer_id: str, authorization: str | None = Header(None)) -> list[dict[str, Any]]:
+    _require_auth(authorization)
     if get_customer(customer_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="customer not found")
     return [r.to_dict() for r in list_usage(customer_id)]
@@ -989,7 +1012,9 @@ def aggregate_usage_endpoint(
     metric_type: str,
     start_time: str | None = None,
     end_time: str | None = None,
+    authorization: str | None = Header(None),
 ) -> dict[str, Any]:
+    _require_auth(authorization)
     if get_customer(customer_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="customer not found")
     return aggregate_usage(
@@ -1001,7 +1026,8 @@ def aggregate_usage_endpoint(
 
 
 @router.post("/invoices/metered", status_code=status.HTTP_201_CREATED)
-def generate_metered_invoice_endpoint(request: GenerateMeteredInvoiceRequest) -> dict[str, Any]:
+def generate_metered_invoice_endpoint(request: GenerateMeteredInvoiceRequest, authorization: str | None = Header(None)) -> dict[str, Any]:
+    _require_auth(authorization)
     try:
         invoice = generate_metered_invoice(
             request.customer_id,

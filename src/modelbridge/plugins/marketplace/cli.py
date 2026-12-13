@@ -152,7 +152,7 @@ def purchase_plugin(
                 console.print(f"  Trial: {trial_status['status']} ({remaining} days remaining)")
             else:
                 console.print(f"  License type: {trial_status.get('status', 'full')}")
-            console.print(f"  License key: {json.dumps(license_key)[:80]}...")
+            console.print("  License key: [REDACTED]")
 
             if trial_status.get("status") == "trial":
                 console.print(

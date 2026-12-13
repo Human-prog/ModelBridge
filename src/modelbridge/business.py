@@ -143,6 +143,112 @@ current_organization_id: str | None = None
 agent_business_permissions: dict[str, dict[str, set[str]]] = {}
 
 
+
+
+# -- Organization Switching with Context Invalidation --
+
+def switch_organization(new_business_id: str, project_id: str | None = None) -> bool:
+    global current_business_id, current_project_id
+
+    # Clear existing context (context invalidation) — always clear on any
+    # switch attempt so a failed switch never leaves stale context behind.
+    current_business_id = None
+    current_project_id = None
+
+    # Validate the business_id is a non-empty string
+    if not new_business_id or not isinstance(new_business_id, str):
+        return False
+
+    # Set the new active context
+    current_business_id = new_business_id
+    current_project_id = project_id
+    return True
+def get_organization_context() -> dict:
+    """Get the current organization context including business and project.
+
+    Returns a dict with the current business_id and project_id,
+    or None if no context is active.
+    """
+    if current_business_id is not None:
+        return {
+            "business_id": current_business_id,
+            "project_id": current_project_id,
+            "has_context": True
+        }
+    return {"has_context": False}
+
+def force_clear_context() -> dict:
+    """Force clear all active context with audit trail.
+
+    This function provides a secure way to clear organization/project context,
+    ensuring complete context invalidation and preventing leakage.
+
+    Returns the previous context for audit purposes.
+    """
+    global current_business_id, current_project_id
+    previous = get_organization_context()
+    current_business_id = None
+    current_project_id = None
+    return previous
+
+def validate_business_access(business_id: str) -> bool:
+    """Validate that the current user has access to the specified business.
+
+    This is a security guard to prevent unauthorized business access.
+    In production, this would check permissions, tokens, or user roles.
+
+    Args:
+        business_id: The business ID to validate access for
+
+    Returns:
+        True if access is permitted, False otherwise
+    """
+    # Security: check against current active business
+    ctx = get_organization_context()
+    current = ctx.get("business_id")
+    # In a full implementation, this would check against user permissions
+    # For now, allow if matching or if no context restriction
+    if current is None:
+        return True  # No restriction when no business active
+    return current == business_id
+
+def sanitize_business_id(business_id: str) -> str:
+    """Sanitize and validate business ID to prevent injection attacks.
+
+    Args:
+        business_id: The business ID to sanitize
+
+    Returns:
+        Sanitized business ID
+
+    Raises:
+        ValueError: If the business ID is invalid or potentially malicious
+    """
+    if not business_id or not isinstance(business_id, str):
+        raise ValueError("Business ID must be a non-empty string")
+
+    # Remove potentially dangerous characters
+    dangerous_chars = '<>;|&`$()'
+    for char in dangerous_chars:
+        business_id = business_id.replace(char, '')
+
+    # Trim whitespace
+    business_id = business_id.strip()
+
+    if not business_id:
+        raise ValueError("Business ID must not be empty after sanitization")
+
+    # Validate format: alphanumeric, hyphens, underscores only
+    import re
+    if not re.match(r'^[a-zA-Z0-9_-]+$', business_id):
+        raise ValueError(
+            f"Business ID '{business_id}' contains invalid characters. "
+            "Use only alphanumeric characters, hyphens, and underscores."
+        )
+
+    return business_id
+
+
 def set_active_context(business_id: str, project_id: str | None = None) -> None:
     """Set the active business/project context for the current session.
 

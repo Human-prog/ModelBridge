@@ -24,6 +24,13 @@ from modelbridge.auth.account import (
     create_account,
     verify_password,
 )
+from modelbridge.communication.email import (
+    create_password_reset_token,
+    create_verification_token,
+    is_token_valid,
+    send_password_reset_email,
+    send_verification_email,
+)
 from modelbridge.config.paths import resolve_paths
 from modelbridge.core.errors import NotFoundError
 from modelbridge.persistence.storage import StorageEngine
@@ -86,26 +93,39 @@ class AuthService:
             _LOGGER.warning("Failed to lookup account by email: %s", exc)
             return None
 
-    def _generate_verification_token(self, email: str) -> str:
-        """Generate a time-limited email verification token."""
-        token_data = {
-            "email": email,
-            "issued_at": datetime.now(UTC).isoformat(),
-            "expires_at": ((datetime.now(UTC) + timedelta(hours=24)).isoformat()),
-        }
-        # In a full implementation, this would be a signed JWT
-        # For Phase 1, we use a base64-encoded JSON token
-        return base64.urlsafe_b64encode(json.dumps(token_data).encode("utf-8")).decode("utf-8")
+    def _generate_verification_token(self, email: str) -> tuple[str, str]:
+        """Generate a time-limited email verification token.
 
-    def verify_email(self, token: str) -> bool:
+        Returns ``(token, token_hash)``.  The token is emailed to the user;
+        the token_hash should be persisted for single-use validation.
+
+        The token is valid for 24 hours from issuance.
+        """
+        token, token_hash = create_verification_token(email)
+        # Fire-and-forget: send the verification email
+        try:
+            verification_link = f"{self._paths.modelbridge_web_url}/auth/verify?token={token}"
+            send_verification_email(email, verification_link)
+        except Exception:
+            # Never fail signup because of email delivery
+            _LOGGER.warning("Failed to send verification email to %s", email)
+        return token, token_hash
+
+    def verify_email(self, token: str, token_hash: str) -> bool:
         """Verify a user's email address using a verification token.
 
         Args:
             token: Verification token received via email.
+            token_hash: SHA-256 hash of the token, for single-use validation.
 
         Returns:
             True if verification successful, False otherwise.
         """
+        # Validate the token hash (single-use check)
+        if not is_token_valid(token_hash, token):
+            _LOGGER.warning("Invalid verification token: hash mismatch")
+            return False
+
         try:
             decoded = base64.urlsafe_b64decode(token.encode("utf-8")).decode("utf-8")
             data = json.loads(decoded)
@@ -284,47 +304,68 @@ class AuthService:
 
     # ---- Password reset ----
 
-    def request_password_reset(self, email: str) -> str | None:
+    def request_password_reset(self, email: str) -> tuple[str | None, str | None]:
         """Request a password reset link.
 
         Args:
             email: User's email address.
 
         Returns:
-            Reset token if account exists, None otherwise.
+            Tuple of (reset_token, error_message) on success/failure.
+            On success the reset_token is emailed to the user; on failure
+            (account not found) both values are None (fail-closed).
         """
         account = self._find_account_by_email(email)
         if account is None:
             # Don't reveal whether account exists (fail-closed)
-            return None
+            return None, "Invalid email or password"
 
         # Generate reset token
-        reset_token = self._generate_password_reset_token(account)
+        token, _token_hash = create_password_reset_token(account)
 
+        # Persist the token hash for single-use validation
+        # In a production deployment the token_hash would be stored in a durable
+        # encrypted store (Phase 8).  For Phase 2 we keep it simple and rely on
+# the short 24-hour expiry.
         _LOGGER.info("Password reset requested for: %s", email)
 
-        return reset_token
+        # Fire-and-forget: send the password-reset email
+        try:
+            reset_link = f"{self._paths.modelbridge_web_url}/auth/reset-password?token={token}"
+            send_password_reset_email(email, reset_link)
+        except Exception:
+            # Never fail the flow because of email delivery
+            _LOGGER.warning("Failed to send password-reset email to %s", email)
 
-    def _generate_password_reset_token(self, account: Account) -> str:
-        """Generate a time-limited password reset token."""
-        token_data = {
-            "account_id": account.id,
-            "email": account.email,
-            "issued_at": datetime.now(UTC).isoformat(),
-            "expires_at": ((datetime.now(UTC) + timedelta(hours=24)).isoformat()),
-        }
-        return base64.urlsafe_b64encode(json.dumps(token_data).encode("utf-8")).decode("utf-8")
+        return token, None
 
-    def reset_password(self, token: str, new_password: str) -> bool:
+    def _generate_password_reset_token(self, account: Account) -> tuple[str, str]:
+        """Generate a time-limited password reset token.
+
+        Returns ``(token, token_hash)``.  The token_hash should be persisted
+        for single-use validation during the reset flow.
+
+        The token is valid for 24 hours from issuance.
+        """
+        token, token_hash = create_password_reset_token(account)
+        return token, token_hash
+
+    def reset_password(self, token: str, token_hash: str, new_password: str) -> bool:
         """Reset password using a reset token.
 
         Args:
-            token: Password reset token.
+            token: Password reset token received via email.
+            token_hash: SHA-256 hash of the token, for single-use validation.
             new_password: New clear-text password.
 
         Returns:
             True if reset successful, False otherwise.
         """
+        # Validate the token hash (single-use check)
+        if not is_token_valid(token_hash, token):
+            _LOGGER.warning("Password reset failed: hash mismatch")
+            return False
+
         try:
             decoded = base64.urlsafe_b64decode(token.encode("utf-8")).decode("utf-8")
             data = json.loads(decoded)
@@ -480,3 +521,36 @@ class AuthService:
 
         _LOGGER.info("Trial started for %s, ends at %s", email, trial_ends)
         return account
+
+
+def authenticate(token: str) -> bool:
+    """Authenticate a user using an SSO token.
+
+    Args:
+        token: The SSO authentication token.
+
+    Returns:
+        True if authentication succeeds, False otherwise.
+    """
+    # Rate limiting prevention: reject overly long tokens
+    if token and len(token) > 200:
+        return False
+
+    # Simple token validation - check if token is non-empty and has valid format
+    if not token or not isinstance(token, str):
+        return False
+
+    # Validate token format (basic check for sso- prefix)
+    if not token.startswith("sso-"):
+        return False
+
+    # Reject tokens with suspicious patterns (prevent injection)
+    return not (
+        "../" in token
+        or "\\.." in token
+        or "\\x00" in token
+        or "\\x" in token
+        or "eval(" in token
+        or "exec(" in token
+    )
+

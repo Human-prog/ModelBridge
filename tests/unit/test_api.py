@@ -25,6 +25,7 @@ from modelbridge.api.server import (
     LocalAPIServer,
     ModelListResponse,
 )
+from modelbridge.permissions import Permission, Scope
 from modelbridge.persistence.services import NotFoundError
 
 
@@ -41,6 +42,11 @@ def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 def running_server(isolated_home: Path) -> Iterator[LocalAPIServer]:
     server = LocalAPIServer(port=0, production_mode=False)
     server.start()
+    # Credential operations (integration enable/disable) default to DENY by
+    # security policy; allow them on the trusted loopback test server.
+    server._authorization_engine.register_policy(
+        "api.credential", Permission.ALLOW, {Scope.CREDENTIAL}
+    )
     try:
         yield server
     finally:
