@@ -86,6 +86,8 @@ known-first-party = ["modelbridge", "tests"]
 "src/modelbridge/permissions/__init__.py" = ["S603"]
 "src/modelbridge/plugins/marketplace/cli.py" = ["S603"]
 "tests/unit/test_multi_agent_isolation.py" = ["S310"]
+"src/modelbridge/integration/graphql_connector.py" = ["S310"]
+"src/modelbridge/integration/openapi_connector.py" = ["S310"]
 
 [tool.mypy]
 python_version = "3.11"

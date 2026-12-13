@@ -224,7 +224,7 @@ class GraphQLConnector(ConnectorAdapter):
     def _post(self, body: dict[str, object], extra_headers: dict[str, object]) -> Any:
         payload = json.dumps(body).encode("utf-8")
         _validate_url_scheme(self._endpoint_url)
-        request = urllib.request.Request(  # noqa: S310
+        request = urllib.request.Request(
             self._endpoint_url,
             data=payload,
             headers={
@@ -235,7 +235,7 @@ class GraphQLConnector(ConnectorAdapter):
             method="POST",
         )
         try:
-            with urllib.request.urlopen(  # noqa: S310
+            with urllib.request.urlopen(  # nosec
                 request, timeout=self._timeout
             ) as response:
                 raw = response.read()

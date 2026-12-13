@@ -303,13 +303,13 @@ class OpenAPIConnector(ConnectorAdapter):
 
         data: bytes | None = None
         if body is not None:
-            if isinstance(body, (str, bytes)):
+            if isinstance(body, str | bytes):
                 data = body.encode("utf-8") if isinstance(body, str) else body
             else:
                 data = json.dumps(body).encode("utf-8")
 
         _validate_url_scheme(url)
-        request = urllib.request.Request(  # noqa: S310
+        request = urllib.request.Request(
             url,
             data=data,
             headers={
@@ -319,7 +319,7 @@ class OpenAPIConnector(ConnectorAdapter):
             method=method,
         )
         try:
-            with urllib.request.urlopen(  # noqa: S310
+            with urllib.request.urlopen(  # nosec
                 request, timeout=self._timeout
             ) as response:
                 raw = response.read()
