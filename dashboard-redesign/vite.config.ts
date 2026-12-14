@@ -1,12 +1,16 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
+import tailwindcss from 'tailwindcss';
+import autoprefixer from 'autoprefixer';
 
 export default defineConfig({
   plugins: [react()],
   css: {
     postcss: {
       plugins: [
+        tailwindcss(),
+        autoprefixer(),
         // Fix invalid media queries rejected by lightningcss (vite 8.x)
         {
           postcssPlugin: 'fix-invalid-media-query',
