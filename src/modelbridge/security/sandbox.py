@@ -666,27 +666,30 @@ class InProcessTestBackend:
         """Enforce resource limits on the launched process (best-effort on this platform)."""
         if not limits:
             return
-        try:
-            import resource
 
-            # resource is Unix-only; map our limits to RLIMIT_* where possible.
-            mapping = {
-                ResourceLimit.CPU_TIME_MS: resource.RLIMIT_CPU,  # type: ignore[attr-defined]
-                ResourceLimit.MEMORY_MB: resource.RLIMIT_AS,  # type: ignore[attr-defined]
-            }
-            for limit, value in limits.items():
-                rlimit = mapping.get(limit)
-                if rlimit is None:
-                    continue
-                soft, hard = resource.getrlimit(rlimit)  # type: ignore[attr-defined]
-                if limit == ResourceLimit.CPU_TIME_MS:
-                    soft = max(1, int(value / 1000))  # ms -> seconds
-                elif limit == ResourceLimit.MEMORY_MB:
-                    soft = value * 1024 * 1024  # MB -> bytes
-                resource.setrlimit(rlimit, (soft, hard))  # type: ignore[attr-defined]
-        except (ImportError, OSError, ValueError):
-            # Windows or unsupported limit: cannot enforce in-process.
-            pass
+        # resource is Unix-only; skip on Windows.
+        if sys.platform != "win32":
+            try:
+                import resource
+
+                # resource is Unix-only; map our limits to RLIMIT_* where possible.
+                mapping = {
+                    ResourceLimit.CPU_TIME_MS: resource.RLIMIT_CPU,
+                    ResourceLimit.MEMORY_MB: resource.RLIMIT_AS,
+                }
+                for limit, value in limits.items():
+                    rlimit = mapping.get(limit)
+                    if rlimit is None:
+                        continue
+                    soft, hard = resource.getrlimit(rlimit)
+                    if limit == ResourceLimit.CPU_TIME_MS:
+                        soft = max(1, int(value / 1000))  # ms -> seconds
+                    elif limit == ResourceLimit.MEMORY_MB:
+                        soft = value * 1024 * 1024  # MB -> bytes
+                    resource.setrlimit(rlimit, (soft, hard))
+            except (ImportError, OSError, ValueError):
+                # Windows or unsupported limit: cannot enforce in-process.
+                pass
 
 
 if sys.platform == "win32":
