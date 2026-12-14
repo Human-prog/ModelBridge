@@ -248,7 +248,7 @@ if sys.platform == "win32":
 
             # Structures
             class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
-                _fields_ = [  # noqa: RUF012
+                _fields_ = [
                     ("PerProcessUserTimeLimit", wintypes.LARGE_INTEGER),
                     ("PerJobUserTimeLimit", wintypes.LARGE_INTEGER),
                     ("LimitFlags", wintypes.DWORD),
@@ -261,7 +261,7 @@ if sys.platform == "win32":
                 ]
 
             class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
-                _fields_ = [  # noqa: RUF012
+                _fields_ = [
                     ("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION),
                     ("IoInfo", ctypes.c_ulonglong * 4),  # IO_COUNTERS
                     ("ProcessMemoryLimit", ctypes.c_size_t),
@@ -271,17 +271,17 @@ if sys.platform == "win32":
                 ]
 
             class JOBOBJECT_BASIC_UI_RESTRICTIONS(ctypes.Structure):
-                _fields_ = [("UIRestrictionsClass", wintypes.DWORD)]  # noqa: RUF012
+                _fields_ = [("UIRestrictionsClass", wintypes.DWORD)]
 
             class SECURITY_ATTRIBUTES(ctypes.Structure):
-                _fields_ = [  # noqa: RUF012
+                _fields_ = [
                     ("nLength", wintypes.DWORD),
                     ("lpSecurityDescriptor", wintypes.LPVOID),
                     ("bInheritHandle", wintypes.BOOL),
                 ]
 
             class STARTUPINFO(ctypes.Structure):
-                _fields_ = [  # noqa: RUF012
+                _fields_ = [
                     ("cb", ctypes.c_uint),
                     ("lpReserved", ctypes.c_wchar_p),
                     ("lpDesktop", ctypes.c_wchar_p),
@@ -303,13 +303,13 @@ if sys.platform == "win32":
                 ]
 
             class STARTUPINFOEXW(ctypes.Structure):
-                _fields_ = [  # noqa: RUF012
+                _fields_ = [
                     ("StartupInfo", STARTUPINFO),
                     ("lpAttributeList", wintypes.LPVOID),
                 ]
 
             class PROCESS_INFORMATION(ctypes.Structure):
-                _fields_ = [  # noqa: RUF012
+                _fields_ = [
                     ("hProcess", wintypes.HANDLE),
                     ("hThread", wintypes.HANDLE),
                     ("dwProcessId", wintypes.DWORD),
@@ -730,10 +730,10 @@ if sys.platform == "win32":
                     return None
 
                 class SID_AND_ATTRIBUTES(ctypes.Structure):
-                    _fields_ = [("Sid", wintypes.LPVOID), ("Attributes", wintypes.DWORD)]  # noqa: RUF012
+                    _fields_ = [("Sid", wintypes.LPVOID), ("Attributes", wintypes.DWORD)]
 
                 class TOKEN_USER(ctypes.Structure):
-                    _fields_ = [("User", SID_AND_ATTRIBUTES)]  # noqa: RUF012
+                    _fields_ = [("User", SID_AND_ATTRIBUTES)]
 
                 tu = ctypes.cast(buf, ctypes.POINTER(TOKEN_USER)).contents
 

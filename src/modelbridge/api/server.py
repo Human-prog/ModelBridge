@@ -1016,7 +1016,7 @@ class LocalAPIServer:
             )
         if connector_type == "openapi":
             spec = cfg.get("spec", {})
-            if not isinstance(spec, (str, dict)):
+            if not isinstance(spec, str | dict):
                 spec = {}
             return OpenAPIConnector(
                 connector_id=connector_id,

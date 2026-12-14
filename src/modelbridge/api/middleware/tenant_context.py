@@ -22,7 +22,7 @@ class TenantContext:
     _local = threading.local()
 
     @classmethod
-    def _get(cls) -> tuple:
+    def _get(cls) -> tuple[Tenant | None, str | None]:
         return getattr(cls._local, "context", (None, None))
 
     @classmethod
