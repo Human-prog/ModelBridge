@@ -2,7 +2,7 @@ name: Cloudflare Workers Build Bot
 
 on:
   push:
-    branches: [ "private/pre-main-work", "main" ]
+    branches: [ "private/pre-main-work" ]
   pull_request:
     branches: [ "main" ]
 
