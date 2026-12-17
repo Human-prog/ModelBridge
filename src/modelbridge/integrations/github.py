@@ -1,9 +1,9 @@
-"""Read-only GitHub integration connector (M4.4).
+"""GitHub integration connector (M4.4).
 
-A :class:`ConnectorAdapter` that connects ModelBridge to the GitHub REST API
-(read-only operations only). Authentication is via a ``credential_ref`` that
-resolves to a GitHub personal access token through the credential vault --
-raw tokens are never stored in this module.
+A :class:`ConnectorAdapter` that connects ModelBridge to the GitHub REST API.
+Authentication is via a ``credential_ref`` that resolves to a GitHub personal
+access token through the credential vault -- raw tokens are never stored in
+this module.
 
 All network access goes through an injectable ``fetch`` callable so tests can
 run without touching the network or GitHub.
@@ -26,6 +26,7 @@ from modelbridge.contracts.connector_v1 import (
 )
 from modelbridge.core.errors import ModelBridgeError
 from modelbridge.integration.connectors import ConnectorUnreachableError
+from modelbridge.permissions import Scope
 from modelbridge.security.credentials import (
     CredentialManager,
     CredentialNotManagedError,
@@ -38,7 +39,7 @@ class GitHubError(ModelBridgeError):
 
 
 class GitHubConnector:
-    """Read-only GitHub REST API connector.
+    """GitHub REST API connector.
 
     Implements the :class:`ConnectorAdapter` structural interface.
     """
@@ -49,10 +50,14 @@ class GitHubConnector:
         base_url: str = "https://api.github.com",
         credential_ref: str | None = None,
         credential_manager: CredentialManager | None = None,
-        fetch: Callable[[str, dict[str, str] | None], tuple[int, str]] | None = None,
+        fetch: Callable[
+            [str, dict[str, str] | None, str | None, bytes | None],
+            tuple[int, str],
+        ]
+        | None = None,
     ) -> None:
         self.connector_id = connector_id
-        self.display_name = "GitHub REST (read-only)"
+        self.display_name = "GitHub REST"
         self.connector_type = ConnectorType.REST
         self.base_url = base_url.rstrip("/")
         self.credential_ref = credential_ref
@@ -76,7 +81,9 @@ class GitHubConnector:
 
     def health_check(self) -> ConnectorHealth:
         try:
-            status, _ = self._fetch(f"{self.base_url}/rate_limit", self._auth_headers())
+            status, _ = self._fetch(
+                f"{self.base_url}/rate_limit", self._auth_headers(), "GET", None
+            )
             return ConnectorHealth(
                 connector_id=self.connector_id,
                 reachable=status == 200,
@@ -94,20 +101,44 @@ class GitHubConnector:
             ConnectorCapability.create(
                 name="List repositories",
                 interface="github.repos.list",
-                description="List repositories for the authenticated user (read-only).",
+                description="List repositories for the authenticated user.",
                 credential_ref=self.credential_ref,
+                scopes={Scope.READ},
             ),
             ConnectorCapability.create(
                 name="Get repository",
                 interface="github.repos.get",
-                description="Get a single repository by owner and name (read-only).",
+                description="Get a single repository by owner and name.",
                 credential_ref=self.credential_ref,
+                scopes={Scope.READ},
             ),
             ConnectorCapability.create(
                 name="List issues",
                 interface="github.issues.list",
-                description="List issues for a repository (read-only).",
+                description="List issues for a repository.",
                 credential_ref=self.credential_ref,
+                scopes={Scope.READ},
+            ),
+            ConnectorCapability.create(
+                name="List pull requests",
+                interface="github.pulls.list",
+                description="List pull requests for a repository.",
+                credential_ref=self.credential_ref,
+                scopes={Scope.READ},
+            ),
+            ConnectorCapability.create(
+                name="Create issue",
+                interface="github.issues.create",
+                description="Create a new issue in a repository.",
+                credential_ref=self.credential_ref,
+                scopes={Scope.WRITE},
+            ),
+            ConnectorCapability.create(
+                name="Create pull request",
+                interface="github.pulls.create",
+                description="Create a new pull request in a repository.",
+                credential_ref=self.credential_ref,
+                scopes={Scope.WRITE},
             ),
         ]
 
@@ -115,18 +146,31 @@ class GitHubConnector:
         token = self._resolve_token()
         headers = self._auth_headers(token)
 
-        if capability_id == "github.repos.list":
-            return self._repos_list(headers, params)
-        if capability_id == "github.repos.get":
-            return self._repos_get(headers, params)
-        if capability_id == "github.issues.list":
-            return self._issues_list(headers, params)
+        try:
+            if capability_id == "github.repos.list":
+                return self._repos_list(headers, params)
+            if capability_id == "github.repos.get":
+                return self._repos_get(headers, params)
+            if capability_id == "github.issues.list":
+                return self._issues_list(headers, params)
+            if capability_id == "github.pulls.list":
+                return self._pulls_list(headers, params)
+            if capability_id == "github.issues.create":
+                return self._issues_create(headers, params)
+            if capability_id == "github.pulls.create":
+                return self._pulls_create(headers, params)
 
-        return ConnectorCallResult(
-            capability_id=capability_id,
-            ok=False,
-            error=f"unknown capability {capability_id!r}",
-        )
+            return ConnectorCallResult(
+                capability_id=capability_id,
+                ok=False,
+                error=f"unknown capability {capability_id!r}",
+            )
+        except ConnectorUnreachableError as exc:
+            return ConnectorCallResult(
+                capability_id=capability_id,
+                ok=False,
+                error=f"unreachable: {exc}",
+            )
 
     def shutdown(self) -> None:
         self._token = None
@@ -148,8 +192,7 @@ class GitHubConnector:
 
     def _auth_headers(self, token: str | None = None) -> dict[str, str] | None:
         if token is None:
-            return None
-        token = self._resolve_token() if token is None else token
+            token = self._resolve_token()
         if not token:
             return None
         return {
@@ -161,7 +204,7 @@ class GitHubConnector:
     def _repos_list(
         self, headers: dict[str, str] | None, params: dict[str, Any]
     ) -> ConnectorCallResult:
-        status, body = self._fetch(f"{self.base_url}/user/repos", headers)
+        status, body = self._fetch(f"{self.base_url}/user/repos", headers, "GET", None)
         if status != 200:
             return ConnectorCallResult(
                 capability_id="github.repos.list", ok=False, error=f"HTTP {status}: {body}"
@@ -189,7 +232,7 @@ class GitHubConnector:
                 ok=False,
                 error="owner and repo are required",
             )
-        status, body = self._fetch(f"{self.base_url}/repos/{owner}/{repo}", headers)
+        status, body = self._fetch(f"{self.base_url}/repos/{owner}/{repo}", headers, "GET", None)
         if status != 200:
             return ConnectorCallResult(
                 capability_id="github.repos.get", ok=False, error=f"HTTP {status}: {body}"
@@ -218,7 +261,9 @@ class GitHubConnector:
                 ok=False,
                 error="owner and repo are required",
             )
-        status, body = self._fetch(f"{self.base_url}/repos/{owner}/{repo}/issues", headers)
+        status, body = self._fetch(
+            f"{self.base_url}/repos/{owner}/{repo}/issues", headers, "GET", None
+        )
         if status != 200:
             return ConnectorCallResult(
                 capability_id="github.issues.list", ok=False, error=f"HTTP {status}: {body}"
@@ -239,11 +284,157 @@ class GitHubConnector:
             ],
         )
 
+    def _pulls_list(
+        self, headers: dict[str, str] | None, params: dict[str, Any]
+    ) -> ConnectorCallResult:
+        owner = params.get("owner", "")
+        repo = params.get("repo", "")
+        if not owner or not repo:
+            return ConnectorCallResult(
+                capability_id="github.pulls.list",
+                ok=False,
+                error="owner and repo are required",
+            )
+        state = params.get("state")
+        url = f"{self.base_url}/repos/{owner}/{repo}/pulls"
+        if state:
+            url += f"?state={state}"
+        status, body = self._fetch(url, headers, "GET", None)
+        if status != 200:
+            return ConnectorCallResult(
+                capability_id="github.pulls.list", ok=False, error=f"HTTP {status}: {body}"
+            )
+        import json
+
+        pulls = json.loads(body)
+        return ConnectorCallResult(
+            capability_id="github.pulls.list",
+            ok=True,
+            result=[
+                {
+                    "number": p.get("number"),
+                    "title": p.get("title"),
+                    "state": p.get("state"),
+                    "head": p.get("head", {}).get("ref"),
+                    "base": p.get("base", {}).get("ref"),
+                }
+                for p in pulls
+            ],
+        )
+
+    def _issues_create(
+        self, headers: dict[str, str] | None, params: dict[str, Any]
+    ) -> ConnectorCallResult:
+        owner = params.get("owner", "")
+        repo = params.get("repo", "")
+        title = params.get("title", "")
+        if not owner or not repo or not title:
+            return ConnectorCallResult(
+                capability_id="github.issues.create",
+                ok=False,
+                error="owner, repo, and title are required",
+            )
+        import json
+
+        body_data = {
+            "title": title,
+        }
+        if "body" in params:
+            body_data["body"] = params["body"]
+        if "labels" in params:
+            body_data["labels"] = params["labels"]
+        if "assignees" in params:
+            body_data["assignees"] = params["assignees"]
+
+        body_bytes = json.dumps(body_data).encode("utf-8")
+        post_headers = dict(headers) if headers else {}
+        post_headers["Content-Type"] = "application/json"
+
+        status, body = self._fetch(
+            f"{self.base_url}/repos/{owner}/{repo}/issues",
+            post_headers,
+            "POST",
+            body_bytes,
+        )
+        if status != 201:
+            return ConnectorCallResult(
+                capability_id="github.issues.create", ok=False, error=f"HTTP {status}: {body}"
+            )
+        data = json.loads(body)
+        return ConnectorCallResult(
+            capability_id="github.issues.create",
+            ok=True,
+            result={
+                "number": data.get("number"),
+                "title": data.get("title"),
+                "state": data.get("state"),
+                "url": data.get("html_url"),
+            },
+        )
+
+    def _pulls_create(
+        self, headers: dict[str, str] | None, params: dict[str, Any]
+    ) -> ConnectorCallResult:
+        owner = params.get("owner", "")
+        repo = params.get("repo", "")
+        title = params.get("title", "")
+        head = params.get("head", "")
+        base = params.get("base", "")
+        if not owner or not repo or not title or not head or not base:
+            return ConnectorCallResult(
+                capability_id="github.pulls.create",
+                ok=False,
+                error="owner, repo, title, head, and base are required",
+            )
+        import json
+
+        body_data = {
+            "title": title,
+            "head": head,
+            "base": base,
+        }
+        if "body" in params:
+            body_data["body"] = params["body"]
+
+        body_bytes = json.dumps(body_data).encode("utf-8")
+        post_headers = dict(headers) if headers else {}
+        post_headers["Content-Type"] = "application/json"
+
+        status, body = self._fetch(
+            f"{self.base_url}/repos/{owner}/{repo}/pulls",
+            post_headers,
+            "POST",
+            body_bytes,
+        )
+        if status != 201:
+            return ConnectorCallResult(
+                capability_id="github.pulls.create", ok=False, error=f"HTTP {status}: {body}"
+            )
+        data = json.loads(body)
+        return ConnectorCallResult(
+            capability_id="github.pulls.create",
+            ok=True,
+            result={
+                "number": data.get("number"),
+                "title": data.get("title"),
+                "state": data.get("state"),
+                "url": data.get("html_url"),
+            },
+        )
+
     @staticmethod
-    def _default_fetch(url: str, headers: dict[str, str] | None) -> tuple[int, str]:
-        req = _urlrequest.Request(url, headers=headers or {}, method="GET")  # noqa: S310
+    def _default_fetch(
+        url: str,
+        headers: dict[str, str] | None,
+        method: str | None = "GET",
+        body: bytes | None = None,
+    ) -> tuple[int, str]:
+        # urlopen only used for GitHub API (https://api.github.com) - trusted endpoint
+        req = _urlrequest.Request(  # noqa: S310
+            url, headers=headers or {}, method=method or "GET", data=body
+        )
         try:
-            with _urlrequest.urlopen(req, timeout=10) as resp:  # noqa: S310 - GitHub API  # nosec
+            with _urlrequest.urlopen(req, timeout=10) as resp:  # noqa: S310 # nosec B310
                 return resp.status, resp.read().decode("utf-8", errors="replace")
         except URLError as exc:
             raise ConnectorUnreachableError(f"GitHub API unreachable: {exc}") from exc
