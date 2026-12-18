@@ -69,7 +69,6 @@ class Account:
         "plan",
         "status",
         "trial_ends_at",
-        "business_ids",
     )
 
     def __init__(
@@ -129,7 +128,7 @@ class Account:
             "status": self.status,
             "trial_ends_at": self.trial_ends_at,
             "cancel_at": self.cancel_at,
-            "business_ids": self.business_ids,
+            "business_ids": list(self.business_ids),
         }
 
     @classmethod
@@ -172,7 +171,7 @@ def create_account(email: str, password: str, business_ids: list[str] | None = N
     Args:
         email: User's email address (unique identifier).
         password: Clear-text password (will be hashed immediately).
-        business_ids: Optional list of business IDs the account belongs to.
+        business_ids: Optional list of business IDs associated with the account.
 
     Returns:
         New Account instance with hashed password.
@@ -200,7 +199,7 @@ def create_account(email: str, password: str, business_ids: list[str] | None = N
         email=email.lower().strip(),
         password_hash=password_hash,
         is_verified=False,
-        business_ids=business_ids,
+        business_ids=business_ids or [],
     )
 
     return account

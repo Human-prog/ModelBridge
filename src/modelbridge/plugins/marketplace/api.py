@@ -675,10 +675,24 @@ def plugin_metadata(plugin_name: str) -> dict[str, Any]:
 
 
 @app.post("/api/marketplace/purchase")
-def purchase_plugin(body: dict[str, Any]) -> JSONResponse:
+def purchase_plugin(
+    body: dict[str, Any],
+    authorization: str | None = Header(None),
+) -> JSONResponse:
     _require_jwt_configured()
+    token = _authorization_token(authorization)
+    # Validate the caller's JWT token before issuing any license.
+    try:
+        caller_payload = jwt.decode(token, cast(str, _JWT_SECRET), algorithms=["HS256"])
+    except jwt.InvalidTokenError:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="invalid caller token"
+        ) from None
+    caller_sub = caller_payload.get("sub")
+    if not caller_sub:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="token missing subject")
+
     plugin_name = body.get("plugin_name")
-    customer_email = body.get("customer_email", "")
     success_url = body.get("success_url", "http://127.0.0.1:8765/marketplace/success")
     cancel_url = body.get("cancel_url", "http://127.0.0.1:8765/marketplace/cancel")
 
@@ -700,8 +714,9 @@ def purchase_plugin(body: dict[str, Any]) -> JSONResponse:
     if amount <= 0:
         license_type = "subscription" if plugin.get("is_subscription") else "perpetual"
         trial = bool(plugin.get("trial_days", 0) > 0 and not plugin.get("is_subscription"))
+        # Bind the license to the authenticated caller, not an arbitrary email.
         license_key = create_license_key(
-            user_id=customer_email or "anonymous",
+            user_id=caller_sub,
             plugin_name=plugin_name,
             trial=trial,
             license_type=license_type,
@@ -726,7 +741,7 @@ def purchase_plugin(body: dict[str, Any]) -> JSONResponse:
     try:
         result = create_checkout_session(
             plugin_name=plugin_name,
-            customer_email=customer_email,
+            customer_email=caller_sub,
             success_url=success_url,
             cancel_url=cancel_url,
         )

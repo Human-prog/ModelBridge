@@ -8,8 +8,10 @@ authenticators (YubiKey, etc.).
 from __future__ import annotations
 
 import secrets
+import threading
 import time
 from dataclasses import dataclass, field
+from typing import Any
 
 import webauthn
 from pydantic import BaseModel, Field
@@ -153,6 +155,8 @@ class WebAuthnManager:
         self._username_index: dict[str, str] = {}  # username -> user_id
         self._pending_registrations: dict[str, RegistrationState] = {}  # challenge -> state
         self._pending_authentications: dict[str, AuthenticationState] = {}  # challenge -> state
+        self._pending_lock = threading.Lock()
+        self._max_pending = 1024
 
     # --- User management ---
 
@@ -196,6 +200,13 @@ class WebAuthnManager:
 
     def list_users(self) -> list[WebAuthnUser]:
         return list(self._users.values())
+
+    @staticmethod
+    def _prune_pending(pending: dict[str, Any]) -> None:
+        now = time.time()
+        expired = [key for key, state in pending.items() if state.expires_at < now]
+        for key in expired:
+            pending.pop(key, None)
 
     # --- Registration ---
 
@@ -242,7 +253,15 @@ class WebAuthnManager:
             username=username,
             display_name=display_name,
         )
-        self._pending_registrations[challenge_b64] = state
+        with self._pending_lock:
+            self._prune_pending(self._pending_registrations)
+            if len(self._pending_registrations) >= self._max_pending:
+                oldest = min(
+                    self._pending_registrations,
+                    key=lambda key: self._pending_registrations[key].created_at,
+                )
+                self._pending_registrations.pop(oldest, None)
+            self._pending_registrations[challenge_b64] = state
 
         return options, state
 
@@ -252,7 +271,8 @@ class WebAuthnManager:
         credential: RegistrationCredential,
     ) -> WebAuthnCredential:
         """Complete registration ceremony, verify and store credential."""
-        state = self._pending_registrations.pop(challenge, None)
+        with self._pending_lock:
+            state = self._pending_registrations.pop(challenge, None)
         if not state:
             raise WebAuthnError(
                 "Invalid or expired registration challenge", "invalid_challenge", 400
@@ -348,7 +368,15 @@ class WebAuthnManager:
             user_id=target_user_id,
             allowed_credential_ids=allowed_credential_ids,
         )
-        self._pending_authentications[challenge_b64] = state
+        with self._pending_lock:
+            self._prune_pending(self._pending_authentications)
+            if len(self._pending_authentications) >= self._max_pending:
+                oldest = min(
+                    self._pending_authentications,
+                    key=lambda key: self._pending_authentications[key].created_at,
+                )
+                self._pending_authentications.pop(oldest, None)
+            self._pending_authentications[challenge_b64] = state
 
         return options, state
 
@@ -358,7 +386,8 @@ class WebAuthnManager:
         credential: AuthenticationCredential,
     ) -> tuple[WebAuthnUser, WebAuthnCredential]:
         """Complete authentication ceremony, verify and update sign count."""
-        state = self._pending_authentications.pop(challenge, None)
+        with self._pending_lock:
+            state = self._pending_authentications.pop(challenge, None)
         if not state:
             raise WebAuthnError(
                 "Invalid or expired authentication challenge", "invalid_challenge", 400
