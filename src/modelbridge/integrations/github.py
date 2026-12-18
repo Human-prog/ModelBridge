@@ -27,7 +27,8 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from modelbridge.contracts.connector_v1 import (
     AuthScheme,
@@ -119,10 +120,21 @@ class GitHubConnector(ConnectorAdapter):
                 input_schema={
                     "type": "object",
                     "properties": {
-                        "owner": {"type": "string", "description": "GitHub owner/login; defaults to the authenticated user."},
-                        "per_page": {"type": "integer", "minimum": 1, "maximum": 100, "default": 30},
+                        "owner": {
+                            "type": "string",
+                            "description": "GitHub owner/login; defaults to the authenticated user.",
+                        },
+                        "per_page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100,
+                            "default": 30,
+                        },
                         "page": {"type": "integer", "minimum": 1, "default": 1},
-                        "sort": {"type": "string", "enum": ["created", "updated", "pushed", "full_name"]},
+                        "sort": {
+                            "type": "string",
+                            "enum": ["created", "updated", "pushed", "full_name"],
+                        },
                         "direction": {"type": "string", "enum": ["asc", "desc"]},
                         "paginate": {"type": "boolean", "default": False},
                         "max_pages": {"type": "integer", "minimum": 1, "default": 5},
@@ -152,7 +164,11 @@ class GitHubConnector(ConnectorAdapter):
                     "type": "object",
                     "properties": {"status": {"type": "integer"}, "body": {}},
                 },
-                metadata={"method": "GET", "path": "/repos/{owner}/{repo}", "category": "repositories"},
+                metadata={
+                    "method": "GET",
+                    "path": "/repos/{owner}/{repo}",
+                    "category": "repositories",
+                },
             ),
             ConnectorCapability.create(
                 name="List issues",
@@ -165,7 +181,11 @@ class GitHubConnector(ConnectorAdapter):
                     "properties": {
                         "owner": {"type": "string"},
                         "repo": {"type": "string"},
-                        "state": {"type": "string", "enum": ["open", "closed", "all"], "default": "open"},
+                        "state": {
+                            "type": "string",
+                            "enum": ["open", "closed", "all"],
+                            "default": "open",
+                        },
                         "sort": {"type": "string", "enum": ["created", "updated", "comments"]},
                         "direction": {"type": "string", "enum": ["asc", "desc"]},
                         "paginate": {"type": "boolean", "default": False},
@@ -177,7 +197,11 @@ class GitHubConnector(ConnectorAdapter):
                     "type": "object",
                     "properties": {"status": {"type": "integer"}, "body": {}},
                 },
-                metadata={"method": "GET", "path": "/repos/{owner}/{repo}/issues", "category": "issues"},
+                metadata={
+                    "method": "GET",
+                    "path": "/repos/{owner}/{repo}/issues",
+                    "category": "issues",
+                },
             ),
             ConnectorCapability.create(
                 name="List pull requests",
@@ -190,10 +214,17 @@ class GitHubConnector(ConnectorAdapter):
                     "properties": {
                         "owner": {"type": "string"},
                         "repo": {"type": "string"},
-                        "state": {"type": "string", "enum": ["open", "closed", "all"], "default": "open"},
+                        "state": {
+                            "type": "string",
+                            "enum": ["open", "closed", "all"],
+                            "default": "open",
+                        },
                         "head": {"type": "string"},
                         "base": {"type": "string"},
-                        "sort": {"type": "string", "enum": ["created", "updated", "popularity", "long-running"]},
+                        "sort": {
+                            "type": "string",
+                            "enum": ["created", "updated", "popularity", "long-running"],
+                        },
                         "direction": {"type": "string", "enum": ["asc", "desc"]},
                         "paginate": {"type": "boolean", "default": False},
                         "max_pages": {"type": "integer", "minimum": 1, "default": 5},
@@ -204,7 +235,11 @@ class GitHubConnector(ConnectorAdapter):
                     "type": "object",
                     "properties": {"status": {"type": "integer"}, "body": {}},
                 },
-                metadata={"method": "GET", "path": "/repos/{owner}/{repo}/pulls", "category": "pull-requests"},
+                metadata={
+                    "method": "GET",
+                    "path": "/repos/{owner}/{repo}/pulls",
+                    "category": "pull-requests",
+                },
             ),
             ConnectorCapability.create(
                 name="Create issue",
@@ -226,7 +261,11 @@ class GitHubConnector(ConnectorAdapter):
                     "type": "object",
                     "properties": {"status": {"type": "integer"}, "body": {}},
                 },
-                metadata={"method": "POST", "path": "/repos/{owner}/{repo}/issues", "category": "issues"},
+                metadata={
+                    "method": "POST",
+                    "path": "/repos/{owner}/{repo}/issues",
+                    "category": "issues",
+                },
             ),
         ]
 
@@ -301,7 +340,7 @@ class GitHubConnector(ConnectorAdapter):
         if requested is not None:
             try:
                 provided: set[Scope] = set()
-                if isinstance(requested, (list, set, tuple)):
+                if isinstance(requested, list | set | tuple):
                     for s in requested:
                         if isinstance(s, Scope):
                             provided.add(s)
@@ -380,25 +419,22 @@ class GitHubConnector(ConnectorAdapter):
             latency_ms = (time.perf_counter() - start) * 1000
             return self._error_result(capability_id, exc, latency_ms)
 
-        if status == 401:
+        if status == 401 or (status == 403 and headers.get("X-RateLimit-Remaining") == "0"):
             latency_ms = (time.perf_counter() - start) * 1000
-            return ConnectorCallResult(
-                capability_id=capability_id,
-                ok=False,
-                error=redact_text("GitHub authentication failed: invalid or revoked token"),
-                redacted=True,
-                latency_ms=latency_ms,
-            )
-        if status == 403 and headers.get("X-RateLimit-Remaining") == "0":
-            latency_ms = (time.perf_counter() - start) * 1000
+            if status == 401:
+                return ConnectorCallResult(
+                    capability_id=capability_id,
+                    ok=False,
+                    error=redact_text("GitHub authentication failed: invalid or revoked token"),
+                    redacted=True,
+                    latency_ms=latency_ms,
+                )
             retry_after = headers.get("Retry-After", headers.get("X-RateLimit-Reset", ""))
             return ConnectorCallResult(
                 capability_id=capability_id,
                 ok=False,
                 error=redact_text(
-                    "GitHub rate limit exceeded; retry after "
-                    + str(retry_after)
-                    + " seconds"
+                    "GitHub rate limit exceeded; retry after " + str(retry_after) + " seconds"
                 ),
                 redacted=True,
                 latency_ms=latency_ms,
@@ -410,9 +446,7 @@ class GitHubConnector(ConnectorAdapter):
                 capability_id=capability_id,
                 ok=False,
                 error=redact_text(
-                    "GitHub rate limited (HTTP 429); retry after "
-                    + str(retry_after)
-                    + " seconds"
+                    "GitHub rate limited (HTTP 429); retry after " + str(retry_after) + " seconds"
                 ),
                 redacted=True,
                 latency_ms=latency_ms,
@@ -487,9 +521,7 @@ class GitHubConnector(ConnectorAdapter):
         latency_ms: float,
     ) -> ConnectorCallResult:
         message = redact_text(str(exc))
-        if isinstance(exc, urllib.error.URLError):
-            kind = "unreachable"
-        elif isinstance(exc, (TimeoutError, OSError)):
+        if isinstance(exc, urllib.error.URLError | TimeoutError | OSError):
             kind = "unreachable"
         else:
             kind = "connector"
@@ -507,7 +539,9 @@ class GitHubConnector(ConnectorAdapter):
                 return cap
         return None
 
-    def _default_fetch(self, method: str, url: str, headers: dict[str, str], body: bytes | None = None) -> tuple[int, dict[str, str], bytes]:
+    def _default_fetch(
+        self, method: str, url: str, headers: dict[str, str], body: bytes | None = None
+    ) -> tuple[int, dict[str, str], bytes]:
         """Stdlib fallback; used when no injectable fetch is supplied."""
         try:
             req = urllib.request.Request(url, data=body, method=method, headers=headers)  # noqa: S310
