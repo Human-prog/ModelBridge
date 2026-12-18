@@ -69,6 +69,7 @@ from modelbridge.integration.connectors import (
 )
 from modelbridge.integration.execution_adapter import IntegrationExecutionAdapter
 from modelbridge.integration.graphql_connector import GraphQLConnector
+from modelbridge.integrations.github import GitHubConnector
 from modelbridge.integration.health import HealthService
 from modelbridge.integration.mcp_client import MCPClientConnector
 from modelbridge.integration.native_connector import NativeConnector
@@ -497,6 +498,12 @@ class LocalAPIServer:
         self._integration_adapter: IntegrationExecutionAdapter = IntegrationExecutionAdapter(
             connector_registry=self._connector_registry,
             credential_manager=self._credential_manager,
+        )
+        self._connector_registry.register(
+            GitHubConnector(
+                credential_manager=self._credential_manager,
+                credential_ref="vault:github",
+            )
         )
 
     @property
@@ -3686,6 +3693,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             "/api/context/packages": lambda p: api.create_context_package(p),
             "/api/context/transfers": lambda p: api.create_context_transfer(p),
             "/api/business/current": lambda p: api.business_current(),
+            "/v1/api/business/current": lambda p: api.business_current(),
             "/api/context/provenance": lambda p: api.context_provenance(),
             "/api/agent/register": lambda p: api.register_agent(p, principal=self._principal),
             "/api/connectors/register": lambda p: api.register_connector(p),
