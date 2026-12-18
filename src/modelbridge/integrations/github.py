@@ -419,17 +419,16 @@ class GitHubConnector(ConnectorAdapter):
             latency_ms = (time.perf_counter() - start) * 1000
             return self._error_result(capability_id, exc, latency_ms)
 
-        if status == 401:
+        if status == 401 or (status == 403 and headers.get("X-RateLimit-Remaining") == "0"):
             latency_ms = (time.perf_counter() - start) * 1000
-            return ConnectorCallResult(
-                capability_id=capability_id,
-                ok=False,
-                error=redact_text("GitHub authentication failed: invalid or revoked token"),
-                redacted=True,
-                latency_ms=latency_ms,
-            )
-        if status == 403 and headers.get("X-RateLimit-Remaining") == "0":
-            latency_ms = (time.perf_counter() - start) * 1000
+            if status == 401:
+                return ConnectorCallResult(
+                    capability_id=capability_id,
+                    ok=False,
+                    error=redact_text("GitHub authentication failed: invalid or revoked token"),
+                    redacted=True,
+                    latency_ms=latency_ms,
+                )
             retry_after = headers.get("Retry-After", headers.get("X-RateLimit-Reset", ""))
             return ConnectorCallResult(
                 capability_id=capability_id,

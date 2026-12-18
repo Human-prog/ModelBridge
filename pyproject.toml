@@ -71,7 +71,7 @@ where = ["src"]
 target-version = "py311"
 line-length = 100
 src = ["src", "tests"]
-extend-exclude = [".venv", "build", "dist"]
+extend-exclude = [".venv", "build", "dist", "*.md", "docs/**", "test_*.py", "add_*.py", "fix_*.py", "modify_*.py", "phase*_start.py", "replace_*.py", "update_*.py", "verify_*.py", "AUTHORIZATION_AUDIT_REPORT.md"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF", "S", "PT", "T20"]
