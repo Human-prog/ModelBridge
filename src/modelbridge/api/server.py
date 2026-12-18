@@ -76,6 +76,7 @@ from modelbridge.integration.openapi_connector import OpenAPIConnector
 from modelbridge.integration.plugin_connector import PluginConnector
 from modelbridge.integration.rest_connector import RESTConnector
 from modelbridge.integrations import build_registry
+from modelbridge.integrations.github import GitHubConnector
 from modelbridge.integrations.registry import IntegrationDescriptor, IntegrationRegistry
 from modelbridge.logging.audit import AuditExtension, AuditLogger
 from modelbridge.logging.diagnostics import DiagnosticsExporter
@@ -513,6 +514,12 @@ class LocalAPIServer:
         self._integration_adapter: IntegrationExecutionAdapter = IntegrationExecutionAdapter(
             connector_registry=self._connector_registry,
             credential_manager=self._credential_manager,
+        )
+        self._connector_registry.register(
+            GitHubConnector(
+                credential_manager=self._credential_manager,
+                credential_ref="vault:github",
+            )
         )
 
     @property
@@ -4027,6 +4034,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             "/api/context/packages": lambda p: api.create_context_package(p),
             "/api/context/transfers": lambda p: api.create_context_transfer(p),
             "/api/business/current": lambda p: api.business_current(),
+            "/v1/api/business/current": lambda p: api.business_current(),
             "/api/context/provenance": lambda p: api.context_provenance(),
             "/api/agent/register": lambda p: api.register_agent(p, principal=self._principal),
             "/api/connectors/register": lambda p: api.register_connector(p),
