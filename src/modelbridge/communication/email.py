@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import logging
 import os
 import smtplib
@@ -179,7 +180,9 @@ def is_token_valid(token_hash: str, token: str) -> bool:
     Returns True if the token matches the hash, False otherwise.
     Used to check single-use token validity after the user clicks a link.
     """
-    return _hash_token(token) == token_hash
+    if not token_hash:
+        return False
+    return hmac.compare_digest(_hash_token(token), token_hash)
 
 
 # ---------------------------------------------------------------------------

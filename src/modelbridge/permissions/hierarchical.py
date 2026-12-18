@@ -292,18 +292,21 @@ class HierarchicalPermissionEngine:
 
         # Apply intersection rule
         decision = Permission.ALLOW
+        contributing = False  # at least one grant covers the requested scopes
         for grant in candidates:
             # Check scopes: grant requires its scopes to be subset of request scopes
             if grant.scopes and not grant.scopes.issubset(scopes):
                 continue  # grant doesn't cover required scopes
+            contributing = True
             if grant.decision == Permission.DENY:
                 return Permission.DENY, candidates
             if grant.decision == Permission.ASK:
                 decision = Permission.ASK  # ASK overrides ALLOW, but DENY overrides ASK
             # ALLOW doesn't change a pending ASK or DENY
 
-        # If no grants matched at all, fall back to the base engine
-        if not candidates:
+        # If no grants matched at all, or none covered the requested scopes,
+        # fall back to the base engine.
+        if not candidates or not contributing:
             request = AuthorizationRequest(
                 action=action,
                 scopes=set(scopes),

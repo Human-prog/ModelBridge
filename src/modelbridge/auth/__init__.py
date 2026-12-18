@@ -18,7 +18,7 @@ Design decisions:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from modelbridge.auth.oidc import (
@@ -51,6 +51,7 @@ from modelbridge.auth.webauthn import (
     WebAuthnUser,
     principal_from_webauthn_user,
 )
+from modelbridge.permissions import Scope
 
 __all__ = [
     "AuthenticationState",
@@ -98,13 +99,24 @@ class Principal:
     source: str  # "loopback" | "remote" | "mtls" | "oidc" | "webauthn"
     totp_verified: bool = False
     metadata: dict[str, Any] | None = None
+    scopes: set[Scope] = field(default_factory=set)
+    roles: set[str] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         if self.metadata is None:
             object.__setattr__(self, "metadata", {})
 
+    def has_scope(self, scope: Scope) -> bool:
+        """Return True if the principal holds the given scope."""
+        return scope in self.scopes
+
+    def has_all_scopes(self, scopes: set[Scope]) -> bool:
+        """Return True if the principal holds every scope in the given set."""
+        return scopes.issubset(self.scopes)
+
     def __repr__(self) -> str:
         return (
             f"Principal(id={self.id!r}, source={self.source!r}, "
-            f"totp_verified={self.totp_verified!r}, metadata={self.metadata!r})"
+            f"totp_verified={self.totp_verified!r}, scopes={sorted(s.value for s in self.scopes)!r}, "
+            f"metadata={self.metadata!r})"
         )

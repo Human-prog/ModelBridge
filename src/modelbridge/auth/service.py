@@ -12,6 +12,7 @@ import hmac
 import json
 import logging
 import os
+import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -53,6 +54,30 @@ def _sign_session_token(payload: bytes) -> str:
     return hmac.new(_SESSION_SIGNING_SECRET, payload, hashlib.sha256).hexdigest()
 
 
+def _parse_utc(value: str | None) -> datetime | None:
+    """Parse an ISO-8601 timestamp as a timezone-aware UTC datetime."""
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
+def _token_digest(token: str) -> str:
+    """SHA-256 digest for an opaque token (matches communication.email)."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+_PASSWORD_RESET_COLLECTION = "password_resets"  # noqa: S105
+_EMAIL_VERIFICATION_COLLECTION = "email_verifications"
+_SESSION_COLLECTION = "sessions"
+_TOKEN_TTL_HOURS = 24
+
+
 class AuthService:
     """Local authentication service with password-based accounts."""
 
@@ -62,7 +87,9 @@ class AuthService:
 
     # ---- Account management ----
 
-    def signup(self, email: str, password: str) -> tuple[Account, str]:
+    def signup(
+        self, email: str, password: str, business_ids: list[str] | None = None
+    ) -> tuple[Account, str]:
         """Create a new user account.
 
         Args:
@@ -79,17 +106,18 @@ class AuthService:
         # Check if account already exists
         existing = self._find_account_by_email(email)
         if existing is not None:
-            raise AccountAlreadyExistsError(f"Account already exists with email: {email}")
+            # Do not echo the submitted address or reveal account existence.
+            raise AccountAlreadyExistsError("unable to create account with those details")
 
         # Create the account
-        account = create_account(email, password)
+        account = create_account(email, password, business_ids=business_ids)
 
         # Persist the account
         storage_account = account.to_storage_dict()
         self._storage.upsert_account(storage_account)
 
         # Generate email verification token
-        verification_token = self._generate_verification_token(email)
+        verification_token = self._generate_verification_token(email, account_id=account.id)
 
         _LOGGER.info("New account signed up: %s", email)
 
@@ -108,15 +136,32 @@ class AuthService:
             _LOGGER.warning("Failed to lookup account by email: %s", exc)
             return None
 
-    def _generate_verification_token(self, email: str) -> tuple[str, str]:
-        """Generate a time-limited email verification token.
+    def _purge_token_records(self, collection: str, account_id: str) -> None:
+        """Delete all outstanding token records for an account."""
+        for record in self._storage.list_records(collection):
+            if record.get("account_id") == account_id:
+                record_id = record.get("id")
+                if isinstance(record_id, str):
+                    self._storage.delete_record(collection, record_id)
 
-        Returns ``(token, token_hash)``.  The token is emailed to the user;
-        the token_hash should be persisted for single-use validation.
-
-        The token is valid for 24 hours from issuance.
-        """
+    def _generate_verification_token(
+        self, email: str, *, account_id: str | None = None
+    ) -> tuple[str, str]:
+        """Generate and persist a time-limited, single-use verification token."""
         token, token_hash = create_verification_token(email)
+        if account_id:
+            self._purge_token_records(_EMAIL_VERIFICATION_COLLECTION, account_id)
+            now = datetime.now(UTC)
+            self._storage.write_record(
+                _EMAIL_VERIFICATION_COLLECTION,
+                token_hash,
+                {
+                    "account_id": account_id,
+                    "token_hash": token_hash,
+                    "created_at": now.isoformat(),
+                    "expires_at": (now + timedelta(hours=_TOKEN_TTL_HOURS)).isoformat(),
+                },
+            )
         # Fire-and-forget: send the verification email
         try:
             verification_link = f"{self._paths.web_url}/auth/verify?token={token}"
@@ -126,58 +171,44 @@ class AuthService:
             _LOGGER.warning("Failed to send verification email to %s", email)
         return token, token_hash
 
-    def verify_email(self, token: str, token_hash: str) -> bool:
-        """Verify a user's email address using a verification token.
+    def verify_email(self, token: str, token_hash: str | None = None) -> bool:
+        """Verify a user's email address using a persisted single-use token.
 
-        Args:
-            token: Verification token received via email.
-            token_hash: SHA-256 hash of the token, for single-use validation.
-
-        Returns:
-            True if verification successful, False otherwise.
+        The token hash and expiry are stored server-side; only the SHA-256
+        hash of the presented token is compared (constant time) and the
+        record is deleted on success so a token cannot be replayed.
         """
-        # Validate the token hash (single-use check)
-        if not is_token_valid(token_hash, token):
-            _LOGGER.warning("Invalid verification token: hash mismatch")
+        if not token:
             return False
-
         try:
-            decoded = base64.urlsafe_b64decode(token.encode("utf-8")).decode("utf-8")
-            data = json.loads(decoded)
-            issued_str = data.get("issued_at")
-            expires_str = data.get("expires_at")
-
-            if not issued_str or not expires_str:
-                _LOGGER.warning("Invalid verification token: missing claims")
+            computed_hash = _token_digest(token)
+            if token_hash is not None and not is_token_valid(token_hash, token):
+                _LOGGER.warning("Invalid verification token: hash mismatch")
                 return False
-
-            datetime.fromisoformat(issued_str)
-            expires_at = datetime.fromisoformat(expires_str)
-
-            # Check expiration (24-hour validity)
-            if datetime.now(UTC) > expires_at:
+            record = self._storage.read_record(_EMAIL_VERIFICATION_COLLECTION, computed_hash)
+            if record is None:
+                _LOGGER.warning("Invalid verification token")
+                return False
+            if not hmac.compare_digest(str(record.get("token_hash", "")), computed_hash):
+                return False
+            expires_at = _parse_utc(record.get("expires_at"))
+            if expires_at is None or datetime.now(UTC) > expires_at:
+                self._storage.delete_record(_EMAIL_VERIFICATION_COLLECTION, computed_hash)
                 _LOGGER.warning("Verification token expired")
                 return False
-
-            # Mark account as verified
-            email = data["email"]
-            account = self._find_account_by_email(email)
+            account_id = record.get("account_id")
+            account = self._find_account_by_id(str(account_id)) if account_id else None
             if account is None:
-                _LOGGER.warning("Cannot verify: account not found %s", email)
+                self._storage.delete_record(_EMAIL_VERIFICATION_COLLECTION, computed_hash)
                 return False
-
-            # Update account verification status
+            # Single-use: consume before mutating the account.
+            self._storage.delete_record(_EMAIL_VERIFICATION_COLLECTION, computed_hash)
             account.is_verified = True
-            account.login_attempts = 0  # Reset on successful verification
+            account.login_attempts = 0
             account.locked_until = None
-
-            # Persist updated account
-            storage_account = account.to_storage_dict()
-            self._storage.upsert_account(storage_account)
-
-            _LOGGER.info("Email verified for account: %s", email)
+            self._storage.upsert_account(account.to_storage_dict())
+            _LOGGER.info("Email verified for account: %s", account.email)
             return True
-
         except Exception as exc:
             _LOGGER.error("Email verification failed: %s", exc)
             return False
@@ -249,35 +280,43 @@ class AuthService:
         return datetime.now(UTC) + timedelta(seconds=_LOCKOUT_SECONDS)
 
     def _generate_session_token(self, account: Account) -> str:
-        """Generate a time-limited, HMAC-signed session token for the account."""
+        """Generate a persisted, time-limited, HMAC-signed session token."""
+        now = datetime.now(UTC)
+        expires_at = now + timedelta(hours=12)
+        jti = secrets.token_urlsafe(16)
         token_data = {
             "account_id": account.id,
             "email": account.email,
-            "issued_at": datetime.now(UTC).isoformat(),
-            "expires_at": ((datetime.now(UTC) + timedelta(hours=12)).isoformat()),
+            "issued_at": now.isoformat(),
+            "expires_at": expires_at.isoformat(),
             "verified": account.is_verified,
+            "jti": jti,
         }
         payload = json.dumps(token_data, sort_keys=True).encode("utf-8")
         sig = _sign_session_token(payload)
         token_data["sig"] = sig
+        self._storage.write_record(
+            _SESSION_COLLECTION,
+            jti,
+            {
+                "account_id": account.id,
+                "created_at": now.isoformat(),
+                "expires_at": expires_at.isoformat(),
+                "revoked": False,
+            },
+        )
         return base64.urlsafe_b64encode(json.dumps(token_data).encode("utf-8")).decode("utf-8")
 
-    def validate_session(self, token: str) -> Account | None:
-        """Validate a session token and return the associated account.
-
-        Args:
-            token: Session token (base64-encoded JSON).
-
-        Returns:
-            Account if token is valid, None otherwise.
-        """
+    @staticmethod
+    def _decode_session_claims(token: str) -> dict[str, Any] | None:
+        """Verify a session token signature and return its claims, else None."""
         try:
             decoded = base64.urlsafe_b64decode(token.encode("utf-8")).decode("utf-8")
             data = json.loads(decoded)
-
-            # Verify HMAC signature before trusting any claims
+            if not isinstance(data, dict):
+                return None
             sig = data.pop("sig", None)
-            if not sig:
+            if not sig or not isinstance(sig, str):
                 _LOGGER.warning("Session token missing signature")
                 return None
             payload = json.dumps(data, sort_keys=True).encode("utf-8")
@@ -285,38 +324,75 @@ class AuthService:
             if not hmac.compare_digest(sig, expected):
                 _LOGGER.warning("Session token signature mismatch")
                 return None
+            return data
+        except Exception:
+            return None
 
-            # Check expiration
-            issued_str = data.get("issued_at")
-            expires_str = data.get("expires_at")
-            if not issued_str or not expires_str:
+    def validate_session(self, token: str) -> Account | None:
+        """Validate a session token and return the associated account.
+
+        The token must carry a valid HMAC signature, be unexpired, and match
+        a non-revoked server-side session record (enabling revocation).
+        """
+        try:
+            data = self._decode_session_claims(token)
+            if data is None:
                 return None
-
-            datetime.fromisoformat(issued_str)
-            expires_at = datetime.fromisoformat(expires_str)
-
-            if datetime.now(UTC) > expires_at:
+            expires_at = _parse_utc(data.get("expires_at"))
+            if expires_at is None or datetime.now(UTC) > expires_at:
                 _LOGGER.warning("Session token expired")
                 return None
-
+            jti = data.get("jti")
             account_id = data.get("account_id")
-            if not account_id:
+            if not isinstance(jti, str) or not isinstance(account_id, str):
                 return None
-
-            # Look up the account
+            session_record = self._storage.read_record(_SESSION_COLLECTION, jti)
+            if session_record is None or session_record.get("revoked"):
+                return None
+            if session_record.get("account_id") != account_id:
+                return None
+            session_expiry = _parse_utc(session_record.get("expires_at"))
+            if session_expiry is not None and datetime.now(UTC) > session_expiry:
+                return None
             account = self._find_account_by_id(account_id)
-            if account is None:
+            if account is None or not account.is_verified:
                 return None
-
-            # Check if account is still verified
-            if not account.is_verified:
-                return None
-
             return account
-
         except Exception as exc:
             _LOGGER.warning("Session validation failed: %s", exc)
             return None
+
+    def revoke_session(self, token: str) -> bool:
+        """Revoke a single session token. Returns True if a session was revoked."""
+        data = self._decode_session_claims(token)
+        if data is None:
+            return False
+        jti = data.get("jti")
+        if not isinstance(jti, str):
+            return False
+        record = self._storage.read_record(_SESSION_COLLECTION, jti)
+        if record is None:
+            return False
+        record["revoked"] = True
+        self._storage.write_record(_SESSION_COLLECTION, jti, record)
+        return True
+
+    def revoke_all_sessions(self, account_id: str) -> int:
+        """Revoke every active session for an account. Returns count revoked."""
+        count = 0
+        for record in self._storage.list_records(_SESSION_COLLECTION):
+            if record.get("account_id") != account_id or record.get("revoked"):
+                continue
+            jti = record.get("id")
+            if not isinstance(jti, str):
+                continue
+            stored = self._storage.read_record(_SESSION_COLLECTION, jti)
+            if stored is None:
+                continue
+            stored["revoked"] = True
+            self._storage.write_record(_SESSION_COLLECTION, jti, stored)
+            count += 1
+        return count
 
     def _find_account_by_id(self, account_id: str) -> Account | None:
         """Find an account by its internal ID."""
@@ -349,13 +425,20 @@ class AuthService:
             # Don't reveal whether account exists (fail-closed)
             return None, "Invalid email or password"
 
-        # Generate reset token
-        token, _token_hash = create_password_reset_token(account)
-
-        # Persist the token hash for single-use validation
-        # In a production deployment the token_hash would be stored in a durable
-        # encrypted store (Phase 8).  For Phase 2 we keep it simple and rely on
-        # the short 24-hour expiry.
+        # Generate reset token and persist only its hash with an expiry.
+        token, token_hash = create_password_reset_token(account)
+        self._purge_token_records(_PASSWORD_RESET_COLLECTION, account.id)
+        now = datetime.now(UTC)
+        self._storage.write_record(
+            _PASSWORD_RESET_COLLECTION,
+            token_hash,
+            {
+                "account_id": account.id,
+                "token_hash": token_hash,
+                "created_at": now.isoformat(),
+                "expires_at": (now + timedelta(hours=_TOKEN_TTL_HOURS)).isoformat(),
+            },
+        )
         _LOGGER.info("Password reset requested for: %s", email)
 
         # Fire-and-forget: send the password-reset email
@@ -379,64 +462,48 @@ class AuthService:
         token, token_hash = create_password_reset_token(account)
         return token, token_hash
 
-    def reset_password(self, token: str, token_hash: str, new_password: str) -> bool:
-        """Reset password using a reset token.
+    def reset_password(self, token: str, new_password: str, token_hash: str | None = None) -> bool:
+        """Reset password using a persisted, single-use reset token.
 
-        Args:
-            token: Password reset token received via email.
-            token_hash: SHA-256 hash of the token, for single-use validation.
-            new_password: New clear-text password.
-
-        Returns:
-            True if reset successful, False otherwise.
+        The account is updated in place so identity, plan, status, trial,
+        cancellation state, and business memberships are preserved.  All
+        existing sessions for the account are revoked on success.
         """
-        # Validate the token hash (single-use check)
-        if not is_token_valid(token_hash, token):
-            _LOGGER.warning("Password reset failed: hash mismatch")
+        if not token or not new_password:
             return False
-
         try:
-            decoded = base64.urlsafe_b64decode(token.encode("utf-8")).decode("utf-8")
-            data = json.loads(decoded)
-
-            # Check expiration
-            issued_str = data.get("issued_at")
-            expires_str = data.get("expires_at")
-            if not issued_str or not expires_str:
+            computed_hash = _token_digest(token)
+            if token_hash is not None and not is_token_valid(token_hash, token):
+                _LOGGER.warning("Password reset failed: hash mismatch")
                 return False
-
-            datetime.fromisoformat(issued_str)
-            expires_at = datetime.fromisoformat(expires_str)
-
-            if datetime.now(UTC) > expires_at:
+            record = self._storage.read_record(_PASSWORD_RESET_COLLECTION, computed_hash)
+            if record is None:
+                _LOGGER.warning("Password reset failed: unknown token")
+                return False
+            if not hmac.compare_digest(str(record.get("token_hash", "")), computed_hash):
+                return False
+            expires_at = _parse_utc(record.get("expires_at"))
+            if expires_at is None or datetime.now(UTC) > expires_at:
+                self._storage.delete_record(_PASSWORD_RESET_COLLECTION, computed_hash)
                 _LOGGER.warning("Password reset token expired")
                 return False
-
-            account_id = data.get("account_id")
-            if not account_id:
-                return False
-
-            # Find and update the account
-            account = self._find_account_by_id(account_id)
+            account_id = record.get("account_id")
+            account = self._find_account_by_id(str(account_id)) if account_id else None
             if account is None:
+                self._storage.delete_record(_PASSWORD_RESET_COLLECTION, computed_hash)
                 return False
 
-            # Create new account with new password
-            new_account = create_account(account.email, new_password)
-
-            # Copy over verified status and other metadata
-            new_account.is_verified = account.is_verified
-            new_account.login_attempts = account.login_attempts
-            new_account.locked_until = account.locked_until
-            new_account.created_at = datetime.now(UTC).isoformat()
-
-            # Persist the new account
-            storage_account = new_account.to_storage_dict()
-            self._storage.upsert_account(storage_account)
-
-            _LOGGER.info("Password reset completed for account: %s", account_id)
+            replacement = create_account(account.email, new_password)
+            # Update the existing account in place (preserve id/plan/status/etc).
+            account.password_hash = replacement.password_hash
+            account.login_attempts = 0
+            account.locked_until = None
+            self._storage.upsert_account(account.to_storage_dict())
+            # Single-use: consume the token only after the account update succeeds.
+            self._storage.delete_record(_PASSWORD_RESET_COLLECTION, computed_hash)
+            self.revoke_all_sessions(account.id)
+            _LOGGER.info("Password reset completed for account: %s", account.id)
             return True
-
         except Exception as exc:
             _LOGGER.error("Password reset failed: %s", exc)
             return False

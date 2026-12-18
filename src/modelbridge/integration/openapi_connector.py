@@ -37,6 +37,16 @@ from modelbridge.contracts.connector_v1 import (
 from modelbridge.core.errors import ConnectorError
 from modelbridge.integration.connectors import ConnectorAdapter
 
+_MAX_RESPONSE_BYTES = 10 * 1024 * 1024
+
+
+def _read_bounded(response: Any) -> bytes:
+    """Read a response without allowing an endpoint to exhaust memory."""
+    raw = response.read(_MAX_RESPONSE_BYTES + 1)
+    if len(raw) > _MAX_RESPONSE_BYTES:
+        raise OpenAPIConnectorError("OpenAPI response exceeds the 10 MiB limit")
+    return cast(bytes, raw)
+
 
 class OpenAPIConnectorError(ConnectorError):
     """OpenAPI connector-specific errors."""
@@ -328,7 +338,7 @@ class OpenAPIConnector(ConnectorAdapter):
             with urllib.request.urlopen(  # nosec
                 request, timeout=self._timeout
             ) as response:
-                raw = response.read()
+                raw = _read_bounded(response)
         except urllib.error.HTTPError as exc:
             raise OpenAPIConnectorError(
                 f"OpenAPI endpoint returned HTTP {exc.code}: {exc.reason}"

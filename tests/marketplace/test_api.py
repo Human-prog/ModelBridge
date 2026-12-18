@@ -4,9 +4,11 @@ Run with: python3 -m pytest tests/marketplace/ -q
 """
 
 import importlib
+import os
 import types
 from pathlib import Path
 
+import jwt
 import pytest
 from fastapi.testclient import TestClient
 
@@ -66,6 +68,7 @@ def test_purchase_free_plugin_issues_license(
             "plugin_name": "premium-filters",
             "customer_email": "alice@example.com",
         },
+        headers=_auth_headers(),
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -76,7 +79,8 @@ def test_purchase_free_plugin_issues_license(
     # Verify the key validates
     verify = api_module.verify_license_key(body["license_key"], "premium-filters")
     assert verify["valid"] is True
-    assert verify["user_id"] == "alice@example.com"
+    # License is bound to the authenticated caller (sub = "test")
+    assert verify["user_id"] == "test"
 
 
 def test_create_checkout_session_creates_pending_purchase(
@@ -307,6 +311,7 @@ def test_license_revoke_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     resp = client.post(
         "/api/marketplace/purchase",
         json={"plugin_name": "plumbing-basic", "customer_email": "test"},
+        headers=_auth_headers(),
     )
     key = resp.json()["license_key"]
 
@@ -345,6 +350,7 @@ def test_download_subscription_requires_license(
     purchase = client.post(
         "/api/marketplace/purchase",
         json={"plugin_name": "plumbing-pro", "customer_email": "g@example.com"},
+        headers=_auth_headers(),
     )
     key = purchase.json()["license_key"]
     resp = client.get(
@@ -355,7 +361,8 @@ def test_download_subscription_requires_license(
     body = resp.json()
     assert body["license_required"] is True
     assert body["license_valid"] is True
-    assert body["user_id"] == "g@example.com"
+    # License is bound to the authenticated caller (sub = "test")
+    assert body["user_id"] == "test"
 
 
 def test_download_wrong_plugin_license_rejected(
@@ -366,6 +373,7 @@ def test_download_wrong_plugin_license_rejected(
     purchase = client.post(
         "/api/marketplace/purchase",
         json={"plugin_name": "plumbing-basic", "customer_email": "h@example.com"},
+        headers=_auth_headers(),
     )
     key = purchase.json()["license_key"]
     resp = client.get(
@@ -386,3 +394,93 @@ def test_jwt_not_configured_returns_error(tmp_path: Path, monkeypatch: pytest.Mo
         json={"plugin_name": "premium-filters", "customer_email": "i@example.com"},
     )
     assert resp.status_code in (500, 503)
+
+
+def test_purchase_without_auth_returns_401(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = _fresh_client(tmp_path, monkeypatch)
+    resp = client.post(
+        "/api/marketplace/purchase",
+        json={"plugin_name": "premium-filters", "customer_email": "alice@example.com"},
+    )
+    assert resp.status_code == 401, resp.text
+
+
+def test_purchase_with_invalid_token_returns_403(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _fresh_client(tmp_path, monkeypatch)
+    resp = client.post(
+        "/api/marketplace/purchase",
+        json={"plugin_name": "premium-filters", "customer_email": "alice@example.com"},
+        headers={"Authorization": "Bearer not-a-valid-token"},
+    )
+    assert resp.status_code == 403, resp.text
+
+
+def test_purchase_binds_license_to_authenticated_caller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A free-plugin license must be bound to the authenticated caller's sub,
+    not to an arbitrary customer_email from the request body."""
+    client = _fresh_client(tmp_path, monkeypatch)
+    resp = client.post(
+        "/api/marketplace/purchase",
+        json={
+            "plugin_name": "premium-filters",
+            "customer_email": "someone-else@example.com",
+        },
+        headers=_auth_headers(),
+    )
+    assert resp.status_code == 200, resp.text
+    key = resp.json()["license_key"]
+
+    # The license is bound to the JWT sub ("test"), not the body email.
+    verify = api_module.verify_license_key(key, "premium-filters")
+    assert verify["valid"] is True
+    assert verify["user_id"] == "test"
+    assert verify["user_id"] != "someone-else@example.com"
+
+
+def test_billing_endpoint_rejects_invalid_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Billing (customer/subscription/invoice) endpoints must reject invalid
+    bearer tokens, not just accept any Bearer-prefixed header."""
+    _reload_with_secret()
+    monkeypatch.setattr(api_module, "LICENSE_DB_PATH", tmp_path / "licenses.json")
+    monkeypatch.setattr(api_module, "PENDING_PURCHASES_PATH", tmp_path / "pending.json")
+
+    import modelbridge.plugins.marketplace.billing as billing_mod
+
+    os.environ["MODELBRIDGE_MARKETPLACE_DIR"] = str(tmp_path / "marketplace")
+    importlib.reload(billing_mod)
+
+    # Bind the reloaded billing router into a fresh app
+    from fastapi import FastAPI
+
+    test_app = FastAPI()
+    test_app.include_router(billing_mod.router)
+
+    client = TestClient(test_app)
+    valid_headers = {
+        "Authorization": "Bearer "
+        + jwt.encode({"sub": "test"}, "test-marketplace-secret-min-32-bytes!!", algorithm="HS256")
+    }
+    create_resp = client.post(
+        "/api/marketplace/customers",
+        json={"email": "billing-test@example.com"},
+        headers=valid_headers,
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    customer_id = create_resp.json()["id"]
+
+    # Invalid token should be rejected
+    bad_resp = client.get(
+        f"/api/marketplace/customers/{customer_id}",
+        headers={"Authorization": "Bearer not-a-valid-token"},
+    )
+    assert bad_resp.status_code == 403, bad_resp.text
+
+    # Missing auth should be rejected
+    no_auth_resp = client.get(f"/api/marketplace/customers/{customer_id}")
+    assert no_auth_resp.status_code == 401, no_auth_resp.text
