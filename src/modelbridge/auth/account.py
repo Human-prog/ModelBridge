@@ -128,6 +128,7 @@ class Account:
             "status": self.status,
             "trial_ends_at": self.trial_ends_at,
             "cancel_at": self.cancel_at,
+            "business_ids": list(self.business_ids),
         }
 
     @classmethod

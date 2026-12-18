@@ -1,16 +1,33 @@
 (() => {
   document.querySelectorAll('[data-preview-form]').forEach((form) => {
     const status = form.querySelector('[data-preview-status]');
-    form.addEventListener('submit', (event) => {
+    form.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (!form.checkValidity()) {
         form.reportValidity();
         return;
       }
       const type = form.dataset.previewForm === 'waitlist' ? 'waitlist' : 'message';
-      if (status) status.textContent = type === 'waitlist'
-        ? 'Thanks — your address is ready for the early-access list.'
-        : 'Thanks — this preview form is ready for a live delivery endpoint.';
+      const email = (form.querySelector('input[type="email"]') || {}).value || '';
+
+      if (type === 'waitlist') {
+        if (status) status.textContent = 'Saving…';
+        try {
+          const res = await fetch('https://modelbridge-api.modelbridgehq.workers.dev/waitlist', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: email.trim() }),
+          });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          if (status) status.textContent = 'Thanks — your address is ready for the early-access list.';
+          form.reset();
+        } catch (err) {
+          if (status) status.textContent = 'Something went wrong. Please try again.';
+        }
+        return;
+      }
+
+      if (status) status.textContent = 'Thanks — this preview form is ready for a live delivery endpoint.';
     });
   });
 

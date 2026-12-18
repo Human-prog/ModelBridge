@@ -32,6 +32,9 @@ services:
       - MODELBRIDGE_PORT=8765
       - MODELBRIDGE_DASHBOARD_PORT=8766
       - MODELBRIDGE_ALLOW_REMOTE=1
+      # Non-loopback binding requires an explicit bearer token for auth.
+      # Set MODELBRIDGE_AUTH_TOKEN in your environment or .env file.
+      - MODELBRIDGE_AUTH_TOKEN=${MODELBRIDGE_AUTH_TOKEN}
       - PYTHONUNBUFFERED=1
       - PYTHONDONTWRITEBYTECODE=1
       # Works when the optional ollama profile is enabled.
