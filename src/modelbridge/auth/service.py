@@ -62,7 +62,7 @@ class AuthService:
 
     # ---- Account management ----
 
-    def signup(self, email: str, password: str) -> tuple[Account, str]:
+    def signup(self, email: str, password: str, business_ids: list[str] | None = None) -> tuple[Account, str]:
         """Create a new user account.
 
         Args:
@@ -82,7 +82,7 @@ class AuthService:
             raise AccountAlreadyExistsError(f"Account already exists with email: {email}")
 
         # Create the account
-        account = create_account(email, password)
+        account = create_account(email, password, business_ids=business_ids)
 
         # Persist the account
         storage_account = account.to_storage_dict()
