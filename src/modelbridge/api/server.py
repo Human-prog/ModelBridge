@@ -69,13 +69,13 @@ from modelbridge.integration.connectors import (
 )
 from modelbridge.integration.execution_adapter import IntegrationExecutionAdapter
 from modelbridge.integration.graphql_connector import GraphQLConnector
-from modelbridge.integrations.github import GitHubConnector
 from modelbridge.integration.health import HealthService
 from modelbridge.integration.mcp_client import MCPClientConnector
 from modelbridge.integration.native_connector import NativeConnector
 from modelbridge.integration.openapi_connector import OpenAPIConnector
 from modelbridge.integration.plugin_connector import PluginConnector
 from modelbridge.integration.rest_connector import RESTConnector
+from modelbridge.integrations.github import GitHubConnector
 from modelbridge.integrations.registry import IntegrationDescriptor, IntegrationRegistry
 from modelbridge.logging.audit import AuditExtension, AuditLogger
 from modelbridge.logging.diagnostics import DiagnosticsExporter
@@ -2786,6 +2786,22 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         if not self._check_rate_limit(principal):
             return
         self._principal = principal
+        # --- Tenant authorization: verify principal has access to resolved tenant ---
+        tenant = TenantContext.get_tenant()
+        if tenant and principal.source != "loopback":
+            auth_headers = self._get_auth_headers()
+            authorization = str(auth_headers.get("Authorization", ""))
+            scheme, _, token = authorization.partition(" ")
+            account = None
+            if scheme.lower() == "bearer" and token:
+                account = api._auth_service.validate_session(token)
+            if account is None or tenant.id not in (account.business_ids or []):
+                api._record_request(path, success=False)
+                self._send_json(
+                    HTTPStatus.FORBIDDEN,
+                    {"error": "Tenant access denied"},
+                )
+                return
         # --- RBAC authorization check (after authentication, before routing) ---
         authorized, error = self._check_endpoint_authorization(path, principal)
         if not authorized:
@@ -2909,6 +2925,22 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         if not self._check_rate_limit(principal):
             return
         self._principal = principal
+        # --- Tenant authorization: verify principal has access to resolved tenant ---
+        tenant = TenantContext.get_tenant()
+        if tenant and principal.source != "loopback":
+            auth_headers = self._get_auth_headers()
+            authorization = str(auth_headers.get("Authorization", ""))
+            scheme, _, token = authorization.partition(" ")
+            account = None
+            if scheme.lower() == "bearer" and token:
+                account = api._auth_service.validate_session(token)
+            if account is None or tenant.id not in (account.business_ids or []):
+                api._record_request(path, success=False)
+                self._send_json(
+                    HTTPStatus.FORBIDDEN,
+                    {"error": "Tenant access denied"},
+                )
+                return
         # --- RBAC authorization check (after authentication, before routing) ---
         authorized, error = self._check_endpoint_authorization(path, principal)
         if not authorized:
@@ -3456,6 +3488,22 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         if not self._check_rate_limit(principal):
             return
         self._principal = principal
+        # --- Tenant authorization: verify principal has access to resolved tenant ---
+        tenant = TenantContext.get_tenant()
+        if tenant and principal.source != "loopback":
+            auth_headers = self._get_auth_headers()
+            authorization = str(auth_headers.get("Authorization", ""))
+            scheme, _, token = authorization.partition(" ")
+            account = None
+            if scheme.lower() == "bearer" and token:
+                account = api._auth_service.validate_session(token)
+            if account is None or tenant.id not in (account.business_ids or []):
+                api._record_request(path, success=False)
+                self._send_json(
+                    HTTPStatus.FORBIDDEN,
+                    {"error": "Tenant access denied"},
+                )
+                return
         # --- RBAC authorization check (after authentication, before business logic) ---
         authorized, error = self._check_endpoint_authorization(path, principal)
         if not authorized:
@@ -3880,13 +3928,14 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         parsed = urlsplit(origin)
 
         # Loopback: allow same-host origins (dashboard on different port)
+        # Require explicit origin match even for loopback — never reflect
+        # an arbitrary Origin header just because it's from a loopback host.
         if api.host in _LOOPBACK_HOSTS:
             if (
                 parsed.scheme in ("http", "https")
                 and parsed.hostname in _LOOPBACK_HOSTS
                 and (
-                    not _ALLOWED_ORIGINS
-                    or origin in _ALLOWED_ORIGINS
+                    origin in _ALLOWED_ORIGINS
                     or parsed.hostname == api.host
                 )
             ):

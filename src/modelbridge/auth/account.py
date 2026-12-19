@@ -57,6 +57,7 @@ class Account:
 
     __slots__ = (
         "business_ids",
+        "business_ids",
         "cancel_at",
         "created_at",
         "email",
@@ -69,7 +70,6 @@ class Account:
         "plan",
         "status",
         "trial_ends_at",
-        "business_ids",
     )
 
     def __init__(

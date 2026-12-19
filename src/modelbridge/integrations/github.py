@@ -27,7 +27,8 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from modelbridge.contracts.connector_v1 import (
     AuthScheme,
@@ -487,9 +488,7 @@ class GitHubConnector(ConnectorAdapter):
         latency_ms: float,
     ) -> ConnectorCallResult:
         message = redact_text(str(exc))
-        if isinstance(exc, urllib.error.URLError):
-            kind = "unreachable"
-        elif isinstance(exc, (TimeoutError, OSError)):
+        if isinstance(exc, (urllib.error.URLError, TimeoutError, OSError)):
             kind = "unreachable"
         else:
             kind = "connector"
