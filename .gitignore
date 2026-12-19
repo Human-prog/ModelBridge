@@ -43,6 +43,13 @@ Thumbs.db
 htmlcov/
 .tox/
 
+# Lint / type caches
+.ruff_cache/
+.mypy_cache/
+
+# Rust
+rust/target/
+
 # ModelBridge persistent storage (JSON-backed)
 src/modelbridge/data/storage/
 

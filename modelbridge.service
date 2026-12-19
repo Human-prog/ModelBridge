@@ -1,0 +1,26 @@
+[Unit]
+Description=ModelBridge Business OS - Local-first model provider connection and switching
+After=network.target
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=10
+
+# Main ModelBridge application
+ExecStart=/usr/bin/docker compose -f /opt/modelbridge/docker-compose.yml up -d
+ExecStop=/usr/bin/docker compose -f /opt/modelbridge/docker-compose.yml down
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=modelbridge
+
+# Security
+User=modelbridge
+Group=modelbridge
+
+[Install]
+WantedBy=multi-user.target

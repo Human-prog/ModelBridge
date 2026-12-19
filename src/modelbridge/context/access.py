@@ -41,7 +41,7 @@ class ContextAccessController:
     def can_read(self, package_id: str, principal: str) -> bool:
         policy = self._policies.get(package_id)
         if policy is None:
-            return True  # no policy = open read (default for local)
+            return False  # no policy = deny by default
         if principal == policy.owner:
             return True
         return principal in policy.allowed_readers
@@ -49,7 +49,7 @@ class ContextAccessController:
     def can_write(self, package_id: str, principal: str) -> bool:
         policy = self._policies.get(package_id)
         if policy is None:
-            return True
+            return False  # no policy = deny by default
         if principal == policy.owner:
             return True
         return principal in policy.allowed_writers
@@ -57,7 +57,7 @@ class ContextAccessController:
     def can_transfer(self, package_id: str, source: str, destination: str) -> bool:
         policy = self._policies.get(package_id)
         if policy is None:
-            return True
+            return False  # no policy = deny by default
         if not policy.transfer_authorized:
             return False
         # Both source and destination must have read access

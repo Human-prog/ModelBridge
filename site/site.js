@@ -9,20 +9,42 @@
       }
       const type = form.dataset.previewForm === 'waitlist' ? 'waitlist' : 'message';
       const email = (form.querySelector('input[type="email"]') || {}).value || '';
+      const consent = form.querySelector('input[name="consent"]');
 
       if (type === 'waitlist') {
+        if (!consent || !consent.checked) {
+          if (status) status.textContent = 'Please confirm consent to receive updates.';
+          return;
+        }
         if (status) status.textContent = 'Saving…';
         try {
           const res = await fetch('https://modelbridge-api.modelbridgehq.workers.dev/waitlist', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: email.trim() }),
+            body: JSON.stringify({ email: email.trim(), consent: !!consent?.checked }),
           });
           if (!res.ok) throw new Error('HTTP ' + res.status);
           if (status) status.textContent = 'Thanks — your address is ready for the early-access list.';
-          form.reset();
         } catch (err) {
-          if (status) status.textContent = 'Something went wrong. Please try again.';
+          if (status) status.textContent = 'Something went wrong. Try again.';
+          console.error(err);
+        }
+        return;
+      }
+
+      if (type === 'unsubscribe') {
+        if (status) status.textContent = 'Unsubscribing…';
+        try {
+          const res = await fetch('https://modelbridge-api.modelbridgehq.workers.dev/unsubscribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: email.trim() }),
+          });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          if (status) status.textContent = "You're unsubscribed. We'll miss you.";
+        } catch (err) {
+          if (status) status.textContent = 'Something went wrong. Try again.';
+          console.error(err);
         }
         return;
       }

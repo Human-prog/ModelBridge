@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ModelBridge</title>
+<style>
+  /* =========================================================================
+     ModelBridge — Apple HIG style (self-contained)
+     Design tokens mirror the apple-ui / Human Interface Guidelines system.
+     ========================================================================= */
+  :root {
+    /* Typography (SF Pro) */
+    --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+                    system-ui, -apple-system, sans-serif;
+    --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, -apple-system, sans-serif;
+
+    /* Type scale (pt -> px, ~1.2–1.4 leading) */
+    --size-large-title: 34px;
+    --size-title-1: 28px;
+    --size-title-2: 22px;
+    --size-title-3: 20px;
+    --size-headline: 17px;
+    --size-body: 17px;
+    --size-callout: 16px;
+    --size-subheadline: 15px;
+    --size-footnote: 13px;
+    --size-caption-1: 12px;
+    --size-caption-2: 11px;
+
+    /* 8pt spacing grid */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-8: 32px;
+    --space-10: 40px;
+
+    /* Semantic colors (dark system background by default) */
+    --color-background: oklch(0.205 0.006 240);
+    --color-secondary-background: oklch(0.275 0.006 240);
+    --color-tertiary-background: oklch(0.335 0.006 240);
+    --color-label: oklch(0.995 0 0);
+    --color-secondary-label: oklch(0.72 0.006 240);
+    --color-tertiary-label: oklch(0.52 0.006 240);
+    --color-quaternary-label: oklch(0.36 0.006 240);
+    --color-separator: oklch(0.45 0.006 240 / 0.5);
+    --color-fill: oklch(0.995 0 0 / 0.08);
+    --color-secondary-fill: oklch(0.995 0 0 / 0.16);
+    --color-accent: oklch(0.66 0.26 126);   /* ModelBridge brand green */
+    --color-accent-text: oklch(0.18 0 0);
+    --color-focus: oklch(0.66 0.26 126);
+
+    /* Corner radii & elevation (apple-ui: no hard iOS shadows; border + fill) */
+    --radius: 12px;
+    --radius-pill: 9px;
+    --radius-button: 9999px;
+
+    /* Motion (respects reduced motion) */
+    --motion: 0.35s ease-out;
+  }
+
+  @media (prefers-color-scheme: light) {
+    :root {
+      --color-background: oklch(0.995 0 0);
+      --color-secondary-background: oklch(0.955 0 0);
+      --color-tertiary-background: oklch(0.9 0 0);
+      --color-label: oklch(0.2 0 0);
+      --color-secondary-label: oklch(0.36 0.006 240);
+      --color-tertiary-label: oklch(0.52 0.006 240);
+      --color-quaternary-label: oklch(0.66 0.006 240);
+      --color-separator: oklch(0.72 0.006 240 / 0.6);
+      --color-fill: oklch(0.2 0 0 / 0.06);
+      --color-secondary-fill: oklch(0.2 0 0 / 0.12);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root { --motion: 0s; }
+    *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; }
+  }
+
+  /* =========================================================================
+     Reset / base
+     ========================================================================= */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { overflow-x: clip; }
+  body {
+    font-family: var(--font-body);
+    font-size: var(--size-body);
+    line-height: 1.35;
+    color: var(--label);
+    background: var(--color-background);
+    -webkit-font-smoothing: antialiased;
+    margin: 0;
+  }
+  a { color: var(--color-accent); text-decoration: none; }
+  a:focus-visible, button:focus-visible, input:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  /* =========================================================================
+     Layout shell (edge-to-edge, left-aligned — apple-ui anti-centering)
+     ========================================================================= */
+  .shell { max-width: 1008px; margin: 0 auto; padding: 0 var(--space-6); }
+
+  /* =========================================================================
+     Navigation bar (44pt touch target height)
+     ========================================================================= */
+  nav {
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--color-separator);
+    background: var(--color-background);
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: var(--size-title-3);
+    color: var(--color-label);
+    letter-spacing: -0.02em;
+  }
+  .bird-mark {
+    width: 18px; height: 18px;
+    fill: var(--color-accent);
+  }
+  .nav-links {
+    display: flex;
+    gap: var(--space-6);
+    align-items: center;
+  }
+  .nav-links a {
+    font-size: var(--size-callout);
+    font-weight: 500;
+    color: var(--color-secondary-label);
+    padding: var(--space-2) var(--space-3);
+    min-height: 44px;
+    min-width: 44px;
+    display: inline-flex;
+    align-items: center;
+    border-radius: var(--radius-pill);
+  }
+  .nav-links a:hover { background: var(--color-fill); color: var(--color-label); }
+  .nav-links a:focus-visible { outline-color: var(--color-focus); }
+  .nav-links a[aria-current="page"] { color: var(--color-accent); }
+
+  /* CTA button group — apple-ui: pill / fully rounded buttons */
+  .button-group { display: flex; gap: var(--space-2); align-items: center; }
+  .button {
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: var(--size-callout);
+    border: 1px solid transparent;
+    border-radius: var(--radius-button);
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 var(--space-5);
+    transition: background var(--motion), border-color var(--motion);
+  }
+  .button--filled {
+    background: var(--color-accent);
+    color: var(--color-accent-text);
+  }
+  .button--filled:hover { filter: brightness(1.12); }
+  .button--outlined {
+    background: transparent;
+    color: var(--color-label);
+    border-color: var(--color-separator);
+  }
+  .button--outlined:hover { background: var(--color-fill); border-color: var(--color-secondary-label); }
+  .button:focus-visible { outline-color: var(--color-focus); }
+  .button:active { transform: scale(0.97); }
+
+  /* =========================================================================
+     Hero — headline + one sentence + primary action (visible without scroll)
+     ========================================================================= */
+  .hero {
+    padding: var(--space-10) 0 var(--space-8);
+    text-align: left;
+  }
+  .hero .eyebrow { display: none; } /* apple-ui: no eyebrow labels */
+  .hero h1 {
+    font-family: var(--font-display);
+    font-size: var(--size-large-title);
+    font-weight: 700;
+    color: var(--color-label);
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    max-width: 640px;
+    margin-bottom: var(--space-4);
+  }
+  .hero p {
+    font-size: var(--size-callout);
+    color: var(--color-secondary-label);
+    max-width: 480px;
+    margin-bottom: var(--space-6);
+  }
+  .hero-actions { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
+
+  /* =========================================================================
+     Section
+     ========================================================================= */
+  section { padding: var(--space-10) 0; }
+  .section-head { margin-bottom: var(--space-8); text-align: left; }
+  .section-head h2 {
+    font-family: var(--font-display);
+    font-size: var(--size-title-2);
+    font-weight: 700;
+    color: var(--color-label);
+    letter-spacing: -0.02em;
+    margin-bottom: var(--space-2);
+  }
+  .section-head p {
+    color: var(--color-secondary-label);
+    font-size: var(--size-callout);
+    max-width: 560px;
+  }
+
+  /* =========================================================================
+     Card grid — 12px radius, separator border, subtle fill, no hard shadow
+     ========================================================================= */
+  .card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: var(--space-5);
+  }
+  .card {
+    background: var(--color-secondary-background);
+    border: 1px solid var(--color-separator);
+    border-radius: var(--radius);
+    padding: var(--space-6);
+  }
+  .card h3 {
+    font-family: var(--font-display);
+    font-size: var(--size-title-3);
+    font-weight: 600;
+    color: var(--color-label);
+    margin-bottom: var(--space-2);
+  }
+  .card p {
+    color: var(--color-secondary-label);
+    font-size: var(--size-callout);
+    line-height: 1.4;
+  }
+
+  /* =========================================================================
+     Pricing — honest "not published" message, no invented metrics
+     ========================================================================= */
+  .pricing-notice {
+    background: var(--color-tertiary-background);
+    border: 1px solid var(--color-separator);
+    border-radius: var(--radius);
+    padding: var(--space-6);
+    text-align: center;
+    max-width: 560px;
+    margin: 0 auto var(--space-8);
+  }
+  .pricing-notice p {
+    color: var(--color-secondary-label);
+    font-size: var(--size-callout);
+    margin-bottom: var(--space-3);
+  }
+  .pricing-notice p:last-child { margin-bottom: 0; }
+
+  /* =========================================================================
+     Footer
+     ========================================================================= */
+  footer {
+    border-top: 1px solid var(--color-separator);
+    padding: var(--space-8) 0 var(--space-10);
+    text-align: left;
+  }
+  .footer-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: var(--space-6);
+    margin-bottom: var(--space-6);
+  }
+  .footer-col h4 {
+    font-size: var(--size-caption-1);
+    font-weight: 600;
+    color: var(--color-tertiary-label);
+    margin-bottom: var(--space-3);
+  }
+  .footer-col ul { list-style: none; display: flex; flex-direction: column; gap: var(--space-2); }
+  .footer-col a {
+    color: var(--color-secondary-label);
+    font-size: var(--size-callout);
+  }
+  .footer-col a:hover { color: var(--color-accent); }
+  .footer-note {
+    color: var(--color-quaternary-label);
+    font-size: var(--size-caption-2);
+    border-top: 1px solid var(--color-separator);
+    padding-top: var(--space-4);
+  }
+
+  /* SF Symbol-style decorative icons (single accent, variable scale) */
+  .symbol { fill: var(--color-accent); display: inline-block; }
+  .symbol--secondary { fill: var(--color-secondary-label); }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="brand">
+    <svg class="bird-mark" viewBox="0 0 24 24" aria-label="ModelBridge" role="img">
+      <path d="M12 2c-3.9 0-7 3.1-7 7s3.1 7 7 7c1.2 0 2.3-.2 3.4-.6l4.2 2.1c0.3 0.1 0.7 0 0.9-0.3 0.2-0.3 0.1-0.7-0.2-0.9l-3.3-2c1.1-1.4 1.8-3.2 1.8-5.2 0-3.9-3.1-7-7-7m0 2c2.8 0 5 2.2 5 5s-2.2 5-5 5-5-2.2-5-5 2.2-5 5-5"/>
+    </svg>
+    ModelBridge
+  </div>
+  <div class="nav-links">
+    <a href="#">Product</a>
+    <a href="#">Capabilities</a>
+    <a href="#">Waitlist</a>
+    <a href="#" aria-current="page">Pricing</a>
+    <a href="#">Contact</a>
+  </div>
+  <div class="button-group">
+    <a class="button button--outlined" href="#">GitHub</a>
+    <a class="button button--filled" href="#">Read the quick start</a>
+  </div>
+</nav>
+
+<main class="shell">
+  <section class="hero">
+    <h1>ModelBridge</h1>
+    <p>Open-source software for orchestrating local models. Commercial plans and prices are not published.</p>
+    <div class="hero-actions">
+      <a class="button button--filled" href="#">Get started</a>
+      <a class="button button--outlined" href="#">View on GitHub</a>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2>What it does</h2>
+      <p>Run, route, and observe models on your own hardware with a single config file.</p>
+    </div>
+    <div class="card-grid">
+      <div class="card">
+        <h3>Local-first</h3>
+        <p>Models run on your machine. Nothing leaves your device unless you choose to share it.</p>
+      </div>
+      <div class="card">
+        <h3>Single config</h3>
+        <p>One YAML file defines models, providers, and routing rules across environments.</p>
+      </div>
+      <div class="card">
+        <h3>Observable</h3>
+        <p>Built-in telemetry for latency, token usage, and error rates without extra tooling.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="pricing-notice">
+      <p><strong>Pricing</strong></p>
+      <p>ModelBridge is open-source software. Commercial plans and prices are not published.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="footer-grid">
+    <div class="footer-col">
+      <h4>Product</h4>
+      <ul>
+        <li><a href="#">Capabilities</a></li>
+        <li><a href="#">Waitlist</a></li>
+        <li><a href="#">Contact</a></li>
+      </ul>
+    </div>
+    <div class="footer-col">
+      <h4>Resources</h4>
+      <ul>
+        <li><a href="#">GitHub</a></li>
+        <li><a href="#">Quick start</a></li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer-note">ModelBridge · Open-source software</div>
+</footer>
+
+</body>
+</html>

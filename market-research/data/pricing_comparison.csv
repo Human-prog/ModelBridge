@@ -1,0 +1,26 @@
+competitor,plan,price,included_units,overage,seats/users,key_features,deployment,source
+LangSmith,Developer,$0/seat/mo,5,000 base traces/mo,Pay-as-you-go (0.005 LSU/base trace above),1 seat (free),Community support,Cloud,langchain.com/pricing
+LangSmith,Plus,$39/seat/mo,10,000 base traces/mo,Pay-as-you-go (0.005 LSU/base trace above),Unlimited seats,Agent Server/Engine, 1 free serverless deployment, Cloud,langchain.com/pricing
+LangSmith,Enterprise,Custom,Custom,Custom (annual upfront),Custom seats/workspaces,Custom SSO/ABAC/RBAC, SLA, self-hosted/hybrid, Self-hosted/Cloud,langchain.com/pricing
+LlamaParse,Pay-as-you-go,$0/mo,10,000 credits/mo,$1.50/1,000 credits,100 users,Email support, 5 concurrent jobs, SaaS,llamaindex.ai/pricing
+LlamaParse,Pro,$500/mo,400,000 credits/mo,$1.25/1,000 credits,100 users,Priority Slack, 20 concurrent jobs, SaaS,llamaindex.ai/pricing
+LlamaParse,Enterprise,Custom,Custom,Volume discount,Custom users,Dedicated support, SSO, HIPAA/BAA, single-tenant/on-prem, Self-hosted/Cloud,llamaindex.ai/pricing
+LiteLLM,Open Source,$0,Unlimited (self-hosted),N/A (free),Unlimited users,100+ providers, virtual keys, spend tracking, fallbacks, Self-hosted,litellm.ai/pricing
+LiteLLM,Enterprise,Annual (sized to capacity),Sized to gateway request capacity,Never per token,Custom org/team admins,SSO/SCIM, audit logs, RBAC, air-gap, 24/7 SLA, Self-hosted/air-gap,litellm.ai/pricing
+Zep,Free,$0,10,000 credits/mo,N/A,Unlimited,Context graph, temporal memory, Cloud,getzep.com/pricing
+Zep,Flex,$125/mo,50,000 credits/mo,$25/10,000 credits,5 projects, 5 MCP seats,Agent Skills (free til Jan 2027), 600 req/min, Cloud,getzep.com/pricing
+Zep,Flex Plus,$375/mo,200,000 credits/mo,$75/40,000 credits,10 projects, 15 MCP seats,Agent Skills, 1,000 req/min, Cloud,getzep.com/pricing
+Zep,Enterprise,Custom,Custom,Negotiated,Unlimited projects,VPC/own keys, SLA, SSO/SCIM, SOC-2/HIPAA, VPC/Cloud,getzep.com/pricing
+Mem0,Free,$0,10,000 adds/1,000 retrievals (first 30 days),then BYOK: 50K adds/10K retrievals,Unlimited end users,Community support, Cloud,mem0.ai/pricing
+Mem0,Starter,$19/mo,50,000 adds/5,000 retrievals,Usage-based,N/A,Legacy plan (no longer sold), Cloud,mem0.ai/pricing
+Mem0,Pro,$249/mo,500,000 adds/50,000 retrievals,Usage-based,N/A,Graph memory, user profiles, Dream, advanced analytics, Cloud,mem0.ai/pricing
+Mem0,Enterprise,Custom,Custom,Custom,Custom,On-prem, SSO, audit logs, SLA, private Slack, Self-hosted/Cloud,mem0.ai/pricing
+Letta,Free,$0,3 stateful agents,5 MiB storage,BYOK,3 agents,BYO model key, Cloud,docs.letta.com/pricing
+Letta,Pro,$20/mo,$20 credits included,20 stateful agents,50 MiB storage,BYO key or credits, Remote sandboxes, Cloud,docs.letta.com/pricing
+Letta,Teams Pro,$20/seat/mo,Shared agents + permissions,API $0.10/active agent/mo + $0.00015/sec tool exec,Per seat,Shared agents, org permissions, Cloud,docs.letta.com/pricing
+Helicone,Hobby,$0,1 GB storage,1 seat,N/A,1 seat,1 org,Logging, Cloud,helicone.ai (snippet)
+Helicone,Kickstart,$79/mo,Usage-based,Usage-based,Growing teams,Logging, Cloud,helicone.ai (snippet)
+Helicone,Team,$799/mo,Usage-based,Usage-based,5 orgs,SOC-2 & HIPAA, dedicated Slack, Cloud,helicone.ai (snippet)
+Portkey,Dev (discontinued),$0/mo,10,000 requests/mo,N/A,N/A,AI gateway, Cloud (now Prisma AIRS),portkey.ai (acquired May 2026)
+Portkey,Pro,$49/mo,100,000 requests,Overage $9/mo per 100K,N/A,AI gateway, Cloud (now Prisma AIRS),portkey.ai (acquired May 2026)
+Portkey,Enterprise,Custom,Custom,Custom,Custom,Governance/security (Prisma AIRS), Cloud/Enterprise,portkey.ai (acquired May 2026)

@@ -85,3 +85,37 @@ jobs:
           name: coverage-xml
           path: coverage.xml
           if-no-files-found: error
+
+  rust:
+    name: Rust CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+      - name: Rust fmt check
+        working-directory: rust
+        run: cargo fmt --check
+      - name: Rust clippy
+        working-directory: rust
+        run: cargo clippy -D warnings --workspace
+      - name: Rust tests
+        working-directory: rust
+        run: cargo test --workspace
+      - name: Rust build (Linux target)
+        working-directory: rust
+        run: cargo build --release --target x86_64-unknown-linux-gnu

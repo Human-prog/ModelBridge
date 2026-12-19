@@ -1,0 +1,96 @@
+........................................................................ [  5%]
+........................................................................ [ 11%]
+............ssss.....ssssssssss............ssss......................... [ 17%]
+.............................................s....................ssssss [ 23%]
+ssss.................................................................... [ 29%]
+........................................................................ [ 35%]
+........................................................................ [ 40%]
+.......................sssssssssssssssssssssss........................s. [ 46%]
+........................................................................ [ 52%]
+........................................................................ [ 58%]
+........................................................................ [ 64%]
+........................................................................ [ 70%]
+....................................F................................... [ 75%]
+...............sssssssss................................................ [ 81%]
+.......................F................................................ [ 87%]
+........................................................................ [ 93%]
+........................................................................ [ 99%]
+.........                                                                [100%]
+================================== FAILURES ===================================
+________ TestSwitchOrganizationEdgeCases.test_switch_with_empty_string ________
+
+self = <tests.unit.test_organization_switching.TestSwitchOrganizationEdgeCases object at 0x000002565DEBE850>
+
+    def test_switch_with_empty_string(self) -> None:
+        """ switching with an empty string should fail."""
+        result = switch_organization("")
+        assert result is False
+        # Context should remain unchanged
+        ctx = get_organization_context()
+>       assert ctx.get("has_context") is False
+E       AssertionError: assert True is False
+E        +  where True = <built-in method get of dict object at 0x000002565FBE2740>('has_context')
+E        +    where <built-in method get of dict object at 0x000002565FBE2740> = {'business_id': 'corp-integration', 'project_id': None, 'has_context': True}.get
+
+tests\unit\test_organization_switching.py:19: AssertionError
+_____________ TestInProcessTestBackend.test_launch_and_terminate ______________
+
+self = <tests.unit.test_sandbox.TestInProcessTestBackend object at 0x000002565E000A50>
+
+    def test_launch_and_terminate(self) -> None:
+        backend = InProcessTestBackend()
+        policy = SandboxPolicy(component_id="test")
+    
+        # Launch a simple process that exits quickly
+        info = backend.launch(policy, [sys.executable, "-c", "pass"], {})
+    
+        assert info.sandbox_id is not None
+        assert info.pid > 0
+        assert info.status == SandboxStatus.RUNNING
+    
+        # Give it a moment to finish
+        time.sleep(0.1)
+    
+        status = backend.get_status(info)
+>       assert status == SandboxStatus.STOPPED
+E       AssertionError: assert <SandboxStatus.RUNNING: 'running'> == <SandboxStatus.STOPPED: 'stopped'>
+E        +  where <SandboxStatus.STOPPED: 'stopped'> = SandboxStatus.STOPPED
+
+tests\unit\test_sandbox.py:121: AssertionError
+============================== warnings summary ===============================
+src\modelbridge\auth\oidc.py:18
+  C:\Users\Arega\Desktop\Projects\01 - High Priority Projects\Modelbridge\src\modelbridge\auth\oidc.py:18: AuthlibDeprecationWarning: authlib.jose module is deprecated, please use joserfc instead.
+  It will be compatible before version 2.0.0.
+    from authlib.jose import JsonWebKey, JsonWebToken
+
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  C:\Users\Arega\Desktop\Projects\01 - High Priority Projects\Modelbridge\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+src\modelbridge\plugins\marketplace\api.py:818: 1 warning
+tests/marketplace/test_api.py: 14 warnings
+tests/marketplace/test_billing.py: 19 warnings
+  C:\Users\Arega\Desktop\Projects\01 - High Priority Projects\Modelbridge\src\modelbridge\plugins\marketplace\api.py:818: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    @app.on_event("startup")
+
+.venv\Lib\site-packages\fastapi\applications.py:5037: 1 warning
+tests/marketplace/test_api.py: 14 warnings
+tests/marketplace/test_billing.py: 19 warnings
+  C:\Users\Arega\Desktop\Projects\01 - High Priority Projects\Modelbridge\.venv\Lib\site-packages\fastapi\applications.py:5037: DeprecationWarning: 
+          on_event is deprecated, use lifespan dependencies instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Dependencies](https://fastapi.tiangolo.com/advanced/lifespan/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/unit/test_organization_switching.py::TestSwitchOrganizationEdgeCases::test_switch_with_empty_string
+FAILED tests/unit/test_sandbox.py::TestInProcessTestBackend::test_launch_and_terminate
+EXIT=1

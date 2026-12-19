@@ -1,0 +1,25 @@
+[package]
+name = "modelbridge-auth"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
+chrono = { workspace = true }
+
+# Cryptography
+bcrypt = { workspace = true }
+sha2 = { workspace = true }
+
+# Random
+rand = { workspace = true }
+
+# Encoding
+base64 = { workspace = true }
+hex = { workspace = true }
+
+# JWT
+jsonwebtoken = { workspace = true }

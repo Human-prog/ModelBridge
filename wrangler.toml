@@ -1,0 +1,115 @@
+# ModelBridge Cloudflare Workers Deployment Configuration
+# https://developers.cloudflare.com/workers/wrangler/configuration/
+
+name = "modelbridge"
+main = "src/workers/index.ts"
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat", "streams_enable_constructors"]
+
+# Build configuration
+[build]
+command = "npm run build:worker"
+watch_dir = "src/workers"
+
+# Environment variables (set via wrangler secret put or dashboard)
+[vars]
+# API Configuration
+API_HOST = "0.0.0.0"
+API_PORT = "8765"
+MODELBRIDGE_CONFIG_DIR = "/data/config"
+MODELBRIDGE_DATA_DIR = "/data/data"
+MODELBRIDGE_CACHE_DIR = "/data/cache"
+
+# Feature flags
+ENABLE_MTLS = "true"
+ENABLE_BILLING_ENFORCEMENT = "true"
+ENABLE_MARKETPLACE = "true"
+
+# Production settings
+PRODUCTION_MODE = "true"
+LOG_LEVEL = "info"
+
+# Durable Objects (for stateful services)
+[[durable_objects.bindings]]
+name = "MODELBRIDGE_SESSIONS"
+class_name = "SessionManager"
+
+[[durable_objects.bindings]]
+name = "MODELBRIDGE_WORKFLOWS"
+class_name = "WorkflowExecutor"
+
+# KV Namespaces for caching and rate limiting
+[[kv_namespaces]]
+binding = "MODELBRIDGE_KV"
+id = "your-kv-namespace-id"
+preview_id = "your-preview-kv-namespace-id"
+
+[[kv_namespaces]]
+binding = "MODELBRIDGE_RATE_LIMIT"
+id = "your-rate-limit-kv-id"
+preview_id = "your-preview-rate-limit-kv-id"
+
+# R2 Buckets for artifact storage
+[[r2_buckets]]
+binding = "MODELBRIDGE_ARTIFACTS"
+bucket_name = "modelbridge-artifacts"
+preview_bucket_name = "modelbridge-artifacts-preview"
+
+# D1 Database for persistence
+[[d1_databases]]
+binding = "MODELBRIDGE_DB"
+database_name = "modelbridge-prod"
+database_id = "your-d1-database-id"
+preview_database_id = "your-preview-d1-id"
+
+# AI Gateway binding (for model routing)
+[[ai_gateway]]
+binding = "MODELBRIDGE_AI"
+gateway_id = "your-ai-gateway-id"
+
+# Service bindings (for microservices)
+[[services]]
+binding = "MODELBRIDGE_AUTH"
+service = "modelbridge-auth"
+environment = "production"
+
+[[services]]
+binding = "MODELBRIDGE_INTEGRATIONS"
+service = "modelbridge-integrations"
+environment = "production"
+
+# Triggers
+[triggers]
+crons = ["*/5 * * * *"]  # Every 5 minutes for background jobs
+
+# Tail consumers for observability
+[observability]
+enabled = true
+head_sampling_rate = 0.1
+tail_sampling_rate = 1.0
+
+# Custom domain routes (configure in dashboard)
+# [[routes]]
+# pattern = "api.modelbridge.io/*"
+# zone_name = "modelbridge.io"
+
+# [[routes]]
+# pattern = "modelbridge.io/api/*"
+# zone_name = "modelbridge.io"
+
+# Secrets (set via: wrangler secret put SECRET_NAME)
+# - JWT_SECRET
+# - ENCRYPTION_MASTER_KEY
+# - OIDC_CLIENT_SECRET
+# - WEBHOOK_SIGNING_KEY
+# - STRIPE_SECRET_KEY
+# - STRIPE_WEBHOOK_SECRET
+# - GITHUB_APP_PRIVATE_KEY
+# - SLACK_SIGNING_SECRET
+
+# Local development overrides
+[dev]
+port = 8765
+host = "127.0.0.1"
+local_protocol = "http"
+ip = "127.0.0.1"

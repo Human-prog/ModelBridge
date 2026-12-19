@@ -1,0 +1,50 @@
+........................................................................ [  5%]
+........................................................................ [ 10%]
+............ssss.....ssssssssss.......ssss.............................. [ 15%]
+........................................s....................ssssssssss. [ 20%]
+........................................................................ [ 25%]
+........................................................................ [ 30%]
+........................................................................ [ 36%]
+..............................................................ssssssssss [ 41%]
+sssssssssssss.................................s......................... [ 46%]
+........................................................................ [ 51%]
+........................................................................ [ 56%]
+........................................................................ [ 61%]
+........................................................................ [ 66%]
+........................................................................ [ 72%]
+.................................sssssssss.............................. [ 77%]
+........................................................................ [ 82%]
+........................................................................ [ 87%]
+........................................................................ [ 92%]
+........................................................................ [ 97%]
+...............................                                          [100%]
+============================== warnings summary ===============================
+src\modelbridge\auth\oidc.py:18
+  C:\Users\Arega\Desktop\Projects\01 - High Priority Projects\Modelbridge\src\modelbridge\auth\oidc.py:18: AuthlibDeprecationWarning: authlib.jose module is deprecated, please use joserfc instead.
+  It will be compatible before version 2.0.0.
+    from authlib.jose import JsonWebKey, JsonWebToken
+
+src\modelbridge\plugins\marketplace\api.py:818: 1 warning
+tests/marketplace/test_api.py: 14 warnings
+tests/marketplace/test_billing.py: 19 warnings
+  C:\Users\Arega\Desktop\Projects\01 - High Priority Projects\Modelbridge\src\modelbridge\plugins\marketplace\api.py:818: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("startup")
+
+..\..\..\..\AppData\Local\hermes\installs\739140c2c3c1eb07\environments\ed85d326f99f4d15873c6bda573bd1df\venv\Lib\site-packages\fastapi\applications.py:4599: 1 warning
+tests/marketplace/test_api.py: 14 warnings
+tests/marketplace/test_billing.py: 19 warnings
+  C:\Users\Arega\AppData\Local\hermes\installs\739140c2c3c1eb07\environments\ed85d326f99f4d15873c6bda573bd1df\venv\Lib\site-packages\fastapi\applications.py:4599: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    return self.router.on_event(event_type)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1337 passed, 62 skipped, 69 warnings in 181.87s (0:03:01)

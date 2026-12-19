@@ -116,6 +116,7 @@ class GitHubConnector(ConnectorAdapter):
                 interface="github.repos.list",
                 description="List repositories for the authenticated user (or an owner when ``owner`` is given).",
                 scopes={Scope.READ},
+                credential_ref="github-token",
                 state=CapabilityState.SUPPORTED,
                 input_schema={
                     "type": "object",
@@ -151,6 +152,7 @@ class GitHubConnector(ConnectorAdapter):
                 interface="github.repos.get",
                 description="Get a single repository by owner and name.",
                 scopes={Scope.READ},
+                credential_ref="github-token",
                 state=CapabilityState.SUPPORTED,
                 input_schema={
                     "type": "object",
@@ -175,6 +177,7 @@ class GitHubConnector(ConnectorAdapter):
                 interface="github.issues.list",
                 description="List issues for a repository.",
                 scopes={Scope.READ},
+                credential_ref="github-token",
                 state=CapabilityState.SUPPORTED,
                 input_schema={
                     "type": "object",
@@ -208,6 +211,7 @@ class GitHubConnector(ConnectorAdapter):
                 interface="github.prs.list",
                 description="List pull requests for a repository.",
                 scopes={Scope.READ},
+                credential_ref="github-token",
                 state=CapabilityState.SUPPORTED,
                 input_schema={
                     "type": "object",
@@ -246,6 +250,7 @@ class GitHubConnector(ConnectorAdapter):
                 interface="github.issues.create",
                 description="Create an issue in a repository (write operation).",
                 scopes={Scope.WRITE},
+                credential_ref="github-token",
                 state=CapabilityState.SUPPORTED,
                 input_schema={
                     "type": "object",
@@ -488,7 +493,10 @@ class GitHubConnector(ConnectorAdapter):
     # -- internals ----------------------------------------------------------
 
     def _resolve_token(self) -> str | None:
-        if self._credential_manager is None or not self._credential_ref:
+        if self._credential_manager is None:
+            # No credential manager; use credential_ref directly as the token
+            return self._credential_ref
+        if not self._credential_ref:
             return None
         try:
             return self._credential_manager.get_credential(self._credential_ref)
@@ -535,7 +543,7 @@ class GitHubConnector(ConnectorAdapter):
 
     def _find_capability(self, capability_id: str) -> ConnectorCapability | None:
         for cap in self._capabilities:
-            if cap.id == capability_id:
+            if cap.interface == capability_id:
                 return cap
         return None
 

@@ -1,0 +1,29 @@
+[package]
+name = "modelbridge-business"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# Shared types and errors
+modelbridge-common = { path = "../modelbridge-common" }
+modelbridge-database = { path = "../modelbridge-database" }
+modelbridge-tenancy = { path = "../modelbridge-tenancy" }
+modelbridge-permissions = { path = "../modelbridge-permissions" }
+
+# Serialization
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
+chrono = { workspace = true }
+
+# Async runtime and database
+tokio = { workspace = true }
+sqlx = { workspace = true, features = ["sqlite"] }
+
+# Error handling
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+
+[dev-dependencies]
+tokio-test = { workspace = true }

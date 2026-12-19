@@ -1,0 +1,12 @@
+[package]
+name = "modelbridge-credentials"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+chrono = { workspace = true }
+keyring = { version = "4.2.0", default-features = true }
+uuid = { workspace = true, features = ["v4"] }
+thiserror = { workspace = true }

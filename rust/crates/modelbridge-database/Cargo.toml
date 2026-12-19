@@ -1,0 +1,19 @@
+[package]
+name = "modelbridge-database"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
+chrono = { workspace = true }
+tokio = { workspace = true }
+sqlx = { workspace = true, features = ["sqlite"] }
+
+[dev-dependencies]
+tokio-test = { workspace = true }
