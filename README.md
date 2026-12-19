@@ -4,24 +4,10 @@ One infrastructure layer. Connected AI systems.
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
-[![Early Access](https://img.shields.io/badge/status-early%20access-orange.svg)](https://modelbridge.modelbridgehq.workers.dev/waitlist)
 
 **ModelBridge** is an open-source AI infrastructure bridge that connects agents, models, tools, APIs, and integrations through centralized infrastructure, permissions, context management, routing, and observability.
 
 It provides a shared infrastructure layer between AI agents and the resources they interact with — so teams stop managing models, agents, APIs, external services, tools, and project-specific context as disconnected silos.
-
-## Get Early Access
-
-> [!IMPORTANT]
-> 🚀 **Join the ModelBridge early-access waitlist:** https://modelbridge.modelbridgehq.workers.dev/waitlist
->
-> Stay informed about development progress, early access opportunities, and upcoming releases.
-
-Interested in ModelBridge?
-
-ModelBridge is building the operating and connectivity layer for AI-powered businesses, bringing together AI agents, models, business tools, integrations, and workflows through a unified infrastructure platform.
-
-We're preparing for early access and looking for developers, AI builders, and teams interested in shaping the future of connected AI infrastructure.
 
 ## What ModelBridge is
 
