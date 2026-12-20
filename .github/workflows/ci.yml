@@ -51,8 +51,8 @@ jobs:
       - name: Mypy
         run: python -m mypy
 
-  tests:
-    name: Tests (Python ${{ matrix.python-version }})
+  tests-unit:
+    name: Unit tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -67,14 +67,86 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev,marketplace,auth]"
-          # Tests import optional extras (authlib, fastapi); ensure they're present.
           python -m pip install fastapi authlib
-      - name: Pytest
-        run: python -m pytest tests/ -q
-      - name: Upload coverage report
-        if: false
-        uses: actions/upload-artifact@v7.0.2
+      - name: Pytest unit tests
+        run: python -m pytest tests/unit/ -q
+
+  tests-integration:
+    name: Integration tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
         with:
-          name: coverage-xml
-          path: coverage.xml
-          if-no-files-found: error
+          python-version: ${{ matrix.python-version }}
+      - name: Install package and dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,marketplace,auth]"
+          python -m pip install fastapi authlib
+      - name: Pytest integration tests
+        run: python -m pytest tests/integration/ -q
+
+  tests-contract:
+    name: Contract tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install package and dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,marketplace,auth]"
+          python -m pip install fastapi authlib
+      - name: Pytest contract tests
+        run: python -m pytest tests/contract/ -q
+
+  tests-marketplace:
+    name: Marketplace tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install package and dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,marketplace,auth]"
+          python -m pip install fastapi authlib
+      - name: Pytest marketplace tests
+        run: python -m pytest tests/marketplace/ -q
+
+  tests-security:
+    name: Security tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install package and dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,marketplace,auth]"
+          python -m pip install fastapi authlib
+      - name: Pytest security tests
+        run: python -m pytest tests/security/ -q
