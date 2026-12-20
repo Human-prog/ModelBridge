@@ -35,8 +35,8 @@
 | Transaction engine (`core/transactions.py`) | Python | Rust | Auth, permissions, database | High | ✅ Ported (core crate, trait + default) |
 | Adapter registries (`core/registry.py`) | Python | Rust | Providers, platforms | High | ✅ Ported (core crate) |
 | Business management (`business.py`, `workspaces/service.py`) | Python | Rust | Database | High | ✅ Ported (business crate) |
-| Project management (`persistence/services.py` — projects repo) | Python | Rust | Database, tenancy | High | Pending |
-| Context Engine (`context/`) | Python | Rust | Business/project data | High | Pending |
+| Project management (`persistence/services.py` — projects repo) | Python | Rust | Database, tenancy | High | ✅ Ported (projects crate) |
+| Context Engine (`context/`) | Python | Rust | Business/project data | High | ✅ Ported |
 | Connector framework (`integration/`) | Python | Rust | Capability system | High | Pending |
 | Integrations (`integrations/`) | Python | Rust | Provider APIs | High | Pending |
 | Workflow engine (`workflow/`, `orchestration/engine.py`) | Python | Rust | Execution gateway | High | Pending |
@@ -287,8 +287,22 @@ Background workers. Target: `modelbridge-execution` or separate worker crate. Pr
     - ✅ Workspace CRUD and membership management
     - ✅ Team management with ownership transfer
     - **41 tests pass**
-12. [ ] `modelbridge-projects` — Project management
-13. [ ] `modelbridge-context` — Context Engine
+12. ✅ `modelbridge-projects` — Project management:
+    - ✅ Project model: `Project`, `ProjectStage` enum — 4 tests pass
+    - [x] Project repository: CRUD, tenant-scoped listing, count, delete — 11 tests pass
+    - [x] Project service: validation, tenant isolation, delete guards — 5 tests pass
+    - **15 tests pass**
+13. ✅ `modelbridge-context` — Context Engine:
+    - [x] Models: `ContextPackage`, `ContextSource`, `ContextTransferStatus`, `TransformationType`, `ContextPreservationStatus` — 6 tests pass
+    - [x] Store: `SQLiteContextStore` — store/retrieve/delete/list/count/health — 8 tests pass
+    - [x] Ingestion: `ContextIngester` — validate and create canonical ContextPackage — 5 tests pass
+    - [x] Normalization: `ContextNormalizer` — sort keys, canonical form — 3 tests pass
+    - [x] Transform: `LossAwareTransformer` — transform, recover_original, verify_chain — 9 tests pass
+    - [x] Delivery: `ContextDeliveryService`, `DeliveryResult` — 4 tests pass
+    - [x] Access control: `ContextAccessController`, `AccessPolicy` — 6 tests pass
+    - [x] Audit: `ContextAuditLog` — append-only redaction, events — 3 tests pass
+    - [x] OTEL: `init_otel`, `trace_context_operation`, `tracer` — 2 tests pass
+    - **40 tests pass**
 14. [ ] `modelbridge-models` — Model registry, providers
 15. [ ] `modelbridge-connectors` — Connector framework
 16. [ ] `modelbridge-integrations` — Tier 1-4 integrations

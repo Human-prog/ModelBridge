@@ -1720,6 +1720,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "modelbridge-context"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "modelbridge-common",
+ "modelbridge-database",
+ "modelbridge-tenancy",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tokio-test",
+ "uuid",
+ "validator",
+]
+
+[[package]]
 name = "modelbridge-core"
 version = "1.0.0"
 dependencies = [
@@ -1796,6 +1816,24 @@ dependencies = [
  "chrono",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "modelbridge-projects"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "modelbridge-common",
+ "modelbridge-database",
+ "modelbridge-tenancy",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror 1.0.69",
+ "tokio",
+ "tokio-test",
+ "uuid",
 ]
 
 [[package]]

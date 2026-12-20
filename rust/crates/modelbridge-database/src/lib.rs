@@ -28,6 +28,31 @@ pub enum DatabaseError {
     PoolClosed,
 }
 
+/// Row representation of a context package from the database.
+#[derive(Debug, sqlx::FromRow)]
+pub struct ContextPackageRow {
+    pub id: String,
+    pub schema_version: i32,
+    pub version: i32,
+    pub source: String,
+    pub source_type: String,
+    pub source_platform: String,
+    pub source_model: String,
+    pub source_agent: String,
+    pub destination_agent: String,
+    pub destination_platform: String,
+    pub destination_model: String,
+    pub task_id: String,
+    pub content: String,
+    pub credential_refs: String,
+    pub redacted: i32,
+    pub parent_id: Option<String>,
+    pub transform_type: Option<String>,
+    pub checksum: String,
+    pub created_at: String,
+    pub preservation_report: String,
+}
+
 /// Manages the database connection pool and lifecycle.
 pub struct DatabaseManager {
     pool: SqlitePool,
@@ -297,6 +322,48 @@ impl DatabaseManager {
         .await
         .map_err(|e| DatabaseError::Migration(e.to_string()))?;
 
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS context_packages (
+                id TEXT PRIMARY KEY,
+                schema_version INTEGER NOT NULL DEFAULT 1,
+                version INTEGER NOT NULL DEFAULT 1,
+                source TEXT NOT NULL,
+                source_type TEXT NOT NULL,
+                source_platform TEXT NOT NULL DEFAULT '',
+                source_model TEXT NOT NULL DEFAULT '',
+                source_agent TEXT NOT NULL DEFAULT '',
+                destination_agent TEXT NOT NULL DEFAULT '',
+                destination_platform TEXT NOT NULL DEFAULT '',
+                destination_model TEXT NOT NULL DEFAULT '',
+                task_id TEXT NOT NULL DEFAULT '',
+                content TEXT NOT NULL,
+                credential_refs TEXT NOT NULL DEFAULT '[]',
+                redacted INTEGER NOT NULL DEFAULT 0,
+                parent_id TEXT,
+                transform_type TEXT,
+                checksum TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                preservation_report TEXT NOT NULL DEFAULT '{}'
+            );
+            "#,
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|e| DatabaseError::Migration(e.to_string()))?;
+        sqlx::query(
+            "CREATE INDEX IF NOT EXISTS idx_ctx_source ON context_packages(source)"
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|e| DatabaseError::Migration(e.to_string()))?;
+        sqlx::query(
+            "CREATE INDEX IF NOT EXISTS idx_ctx_parent ON context_packages(parent_id)"
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|e| DatabaseError::Migration(e.to_string()))?;
+
         Ok(())
     }
 
@@ -317,6 +384,19 @@ impl DatabaseManager {
     /// Close the connection pool.
     pub async fn close(self) {
         self.pool.close().await;
+    }
+
+    /// Query a context package by id from the context_packages table.
+    pub async fn get_context_package(&self, package_id: &str) -> Result<ContextPackageRow, DatabaseError> {
+        let row = sqlx::query_as::<_, ContextPackageRow>(
+            "SELECT id, schema_version, version, source, source_type, source_platform, source_model, source_agent, destination_agent, destination_platform, destination_model, task_id, content, credential_refs, redacted, parent_id, transform_type, checksum, created_at, preservation_report FROM context_packages WHERE id = ?1"
+        )
+        .bind(package_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| DatabaseError::Query(e.to_string()))?
+        .ok_or_else(|| DatabaseError::Query(format!("context package {} not found", package_id)))?;
+        Ok(row)
     }
 }
 

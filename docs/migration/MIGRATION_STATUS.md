@@ -152,12 +152,28 @@ rust/
   - [x] Team service: create/list teams, team members, ownership transfer — 11 tests pass
   - **Total: 41 tests pass**
 
-**Total: 8 crates, 114 tests passing.**
+- [x] `modelbridge-projects` — Project management:
+  - [x] Project model: `Project`, `ProjectStage` enum — 4 tests pass
+  - [x] Project repository: CRUD, tenant-scoped listing, count, delete — 11 tests pass
+  - [x] Project service: validation, tenant isolation, delete guards — 5 tests pass
+  - **Total: 15 tests pass**
+
+- [x] `modelbridge-context` — Context Engine:
+  - [x] Models: `ContextPackage`, `ContextSource`, `ContextTransferStatus`, `TransformationType`, `ContextPreservationStatus` — 6 tests pass
+  - [x] Store: `SQLiteContextStore` — store/retrieve/delete/list/count/health — 8 tests pass
+  - [x] Ingestion: `ContextIngester` — validate and create canonical ContextPackage — 5 tests pass
+  - [x] Normalization: `ContextNormalizer` — sort keys, canonical form — 3 tests pass
+  - [x] Transform: `LossAwareTransformer` — transform, recover_original, verify_chain — 9 tests pass
+  - [x] Delivery: `ContextDeliveryService`, `DeliveryResult`, `DeliveryResult` — 4 tests pass
+  - [x] Access control: `ContextAccessController`, `AccessPolicy` — 6 tests pass
+  - [x] Audit: `ContextAuditLog` — append-only redaction, events — 3 tests pass
+  - [x] OTEL: `init_otel`, `trace_context_operation`, `tracer` — 2 tests pass
+  - **Total: 40 tests pass**
+
+**Total: 9 crates, 154 tests passing.**
 
 ### Pending Crates
 
-- [ ] `modelbridge-projects` — Project management
-- [ ] `modelbridge-context` — Context Engine
 - [ ] `modelbridge-connectors` — Connector framework
 - [ ] `modelbridge-integrations` — Tier 1-4 integrations
 - [ ] `modelbridge-models` — Model registry, providers

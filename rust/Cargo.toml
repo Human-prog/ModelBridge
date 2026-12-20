@@ -2,9 +2,18 @@
 name = "modelbridge-workspace"
 version = "1.0.0"
 resolver = "2"
-members = ["crates/modelbridge-auth",
+members = [
+    "crates/modelbridge-auth",
     "crates/modelbridge-common",
-    "crates/modelbridge-business", "crates/modelbridge-credentials", "crates/modelbridge-core", "crates/modelbridge-database", "crates/modelbridge-infrastructure-monitor", "crates/modelbridge-permissions", "crates/modelbridge-tenancy",
+    "crates/modelbridge-business",
+    "crates/modelbridge-context",
+    "crates/modelbridge-credentials",
+    "crates/modelbridge-core",
+    "crates/modelbridge-database",
+    "crates/modelbridge-infrastructure-monitor",
+    "crates/modelbridge-permissions",
+    "crates/modelbridge-projects",
+    "crates/modelbridge-tenancy",
 ]
 exclude = []
 
