@@ -38,11 +38,13 @@ from modelbridge.contracts.operation_v1 import (
 from modelbridge.contracts.platform_v1 import (
     ConfigurationMechanism,
     ConfigurationSummary,
+    DetectionStatus,
     PlatformDescriptor,
     PlatformDetection,
     PlatformFeature,
 )
 from modelbridge.contracts.profile_v1 import ConnectionProfile
+from modelbridge.contracts.provider_v1 import CapabilityState
 from modelbridge.platforms.base import PlatformAdapter
 
 
@@ -142,7 +144,9 @@ class ApplePlatformAdapter(PlatformAdapter):
             notes.append(f"Not running on macOS (platform: {self._system})")
 
         return PlatformDetection(
-            status="detected" if self._system == "Darwin" else "not_installed",
+            status=DetectionStatus.DETECTED
+            if self._system == "Darwin"
+            else DetectionStatus.NOT_INSTALLED,
             checked_at=datetime.now(UTC),
             version=self._macos_version,
             notes=tuple(notes),
@@ -150,13 +154,13 @@ class ApplePlatformAdapter(PlatformAdapter):
 
     def describe(self) -> PlatformDescriptor:
         """Return the platform's capability card."""
-        features: dict[PlatformFeature, str] = {
-            PlatformFeature.PROVIDER_SWITCH: "unsupported",
-            PlatformFeature.MODEL_SELECT: "unsupported",
-            PlatformFeature.CUSTOM_ENDPOINT: "unsupported",
-            PlatformFeature.CONNECTION_VERIFY: "unknown",
-            PlatformFeature.AUTOMATED_APPLY: "unsupported",
-            PlatformFeature.AUTOMATED_ROLLBACK: "unsupported",
+        features: dict[PlatformFeature, CapabilityState] = {
+            PlatformFeature.PROVIDER_SWITCH: CapabilityState.UNSUPPORTED,
+            PlatformFeature.MODEL_SELECT: CapabilityState.UNSUPPORTED,
+            PlatformFeature.CUSTOM_ENDPOINT: CapabilityState.UNSUPPORTED,
+            PlatformFeature.CONNECTION_VERIFY: CapabilityState.UNKNOWN,
+            PlatformFeature.AUTOMATED_APPLY: CapabilityState.UNSUPPORTED,
+            PlatformFeature.AUTOMATED_ROLLBACK: CapabilityState.UNSUPPORTED,
         }
 
         limitations: list[str] = []
@@ -191,7 +195,7 @@ class ApplePlatformAdapter(PlatformAdapter):
             active_model_ref=None,
             notes=(
                 "macOS does not have a single model-provider configuration file. "
-                "Use provider-specific configuration (Ollama, OpenCode, etc.) instead."
+                "Use provider-specific configuration (Ollama, OpenCode, etc.) instead.",
             ),
         )
 
