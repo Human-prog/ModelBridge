@@ -1,0 +1,1738 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark light">
+<title>ModelBridge Dashboard</title>
+<style>
+/*__DASHBOARD_CSS__*/
+</style>
+</head>
+<body data-theme="light">
+<script>
+(function () {
+  try {
+    var theme = localStorage.getItem('modelbridge-theme');
+    document.body.dataset.theme = (theme === 'light' || theme === 'dark') ? theme : 'dark';
+    var contrast = localStorage.getItem('modelbridge-contrast');
+    document.body.dataset.contrast = contrast === 'high' ? 'high' : 'normal';
+    var motion = localStorage.getItem('modelbridge-motion');
+    document.body.dataset.motion = (motion === 'reduced' || motion === 'full') ? motion : 'system';
+    var density = localStorage.getItem('modelbridge-density');
+    document.body.dataset.density = density === 'compact' ? 'compact' : 'comfortable';
+  } catch (error) {
+    document.body.dataset.theme = 'dark';
+  }
+})();
+</script>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<div class="app-shell">
+  <aside id="sidebar" class="sidebar" aria-label="Primary navigation">
+    <div class="sidebar-brand">
+      <span class="brand-mark" aria-hidden="true">M</span>
+      <div>
+        <strong>ModelBridge</strong>
+        <small>Local control plane</small>
+      </div>
+    </div>
+    <nav class="sidebar-nav" aria-label="Dashboard sections">
+      <div class="nav-group nav-primary">
+        <span class="nav-label">Command</span>
+        <a class="nav-link" data-route="overview" href="#overview">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>Overview</span>
+        </a>
+        <a class="nav-link" data-route="workforce" href="#workforce">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/><path d="M8.5 8a3.5 3.5 0 0 0 7 0"/></svg>
+          <span>AI Workforce</span>
+        </a>
+        <a class="nav-link" data-route="models" href="#models">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 7h6l3 5h7"/><path d="M4 17h6l2-3"/><circle cx="5" cy="7" r="1.4"/><circle cx="19" cy="12" r="1.4"/><circle cx="5" cy="17" r="1.4"/></svg>
+          <span>Model Routing</span>
+        </a>
+        <a class="nav-link" data-route="integrations" href="#integrations">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-10 0V8Z"/><path d="M12 17v4"/></svg>
+          <span>Integrations</span>
+        </a>
+        <a class="nav-link" data-route="permissions" href="#permissions">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.4 7.7 8 9 4.6-1.3 8-4 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+          <span>Permissions &amp; Policies</span>
+        </a>
+        <a class="nav-link" data-route="context-packages" href="#context-packages">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m12 3 8 4.5-8 4.5-8-4.5L12 3Z"/><path d="m4 12 8 4.5 8-4.5"/><path d="m4 16.5 8 4.5 8-4.5"/></svg>
+          <span>Context</span>
+        </a>
+        <a class="nav-link" data-route="audit-logs" href="#audit-logs">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M6 3h9l4 4v14H6V3Z"/><path d="M14 3v5h5M9 12h6M9 16h6"/></svg>
+          <span>Audit Logs</span>
+        </a>
+      </div>
+      <details class="nav-more">
+        <summary>More tools</summary>
+        <div class="nav-group">
+          <span class="nav-label">Workspace</span>
+          <a class="nav-link" data-route="workspaces" href="#workspaces">Workspaces</a>
+          <a class="nav-link" data-route="executions" href="#executions">Execution Center</a>
+        </div>
+        <div class="nav-group">
+          <span class="nav-label">Operations</span>
+          <a class="nav-link" data-route="observability" href="#observability">Observability</a>
+          <a class="nav-link" data-route="approvals" href="#approvals">Approvals</a>
+          <a class="nav-link" data-route="credentials" href="#credentials">Credentials</a>
+          <a class="nav-link" data-route="billing" href="#billing">Billing &amp; Usage</a>
+          <a class="nav-link" data-route="notifications" href="#notifications">Notifications</a>
+        </div>
+        <div class="nav-group">
+          <span class="nav-label">Inspect</span>
+          <a class="nav-link" data-route="system-health" href="#system-health">System Health</a>
+          <a class="nav-link" data-route="capabilities" href="#capabilities">Capabilities</a>
+          <a class="nav-link" data-route="api" href="#api">Local API</a>
+          <a class="nav-link" data-route="security" href="#security">Security</a>
+        </div>
+        <div class="nav-group">
+          <span class="nav-label">Context engine</span>
+          <a class="nav-link" data-route="transfers" href="#transfers">Transfers</a>
+          <a class="nav-link" data-route="archives" href="#archives">Archives</a>
+          <a class="nav-link" data-route="transformations" href="#transformations">Transformations</a>
+        </div>
+      </details>
+      <div class="nav-group nav-settings">
+        <a class="nav-link" data-route="settings" href="#settings">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+          <span>Settings</span>
+        </a>
+      </div>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="runtime-pill">
+        <span id="sidebar-status-dot" class="status-dot status-unknown" aria-hidden="true"></span>
+        <span id="sidebar-status-text">Local runtime</span>
+      </div>
+      <small>Loopback-only dashboard. Assets are local and no external requests are made.</small>
+    </div>
+  </aside>
+
+  <div class="main-shell">
+    <header class="topbar">
+      <div class="topbar-status" aria-live="polite">
+        <button id="mobile-menu-btn" class="icon-btn mobile-only" type="button" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false" onclick="toggleMobileSidebar()">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <span id="posture-indicator" class="status-dot status-unknown" aria-hidden="true"></span>
+        <span id="loopback-indicator">Checking local API...</span>
+      </div>
+      <div class="topbar-actions">
+        <button class="command-trigger" type="button" aria-label="Open command palette" aria-haspopup="dialog" onclick="openCommandPalette()">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m12.5 12.5 4 4"/></svg>
+          <span>Search or jump to...</span>
+          <kbd>Ctrl K</kbd>
+        </button>
+        <button id="theme-toggle" class="icon-btn theme-toggle" type="button" aria-label="Switch to light theme" title="Switch to light theme" onclick="toggleTheme()">
+          <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></svg>
+        </button>
+        <button id="notifications-btn" class="icon-btn" type="button" aria-label="Open notifications" aria-haspopup="true" aria-expanded="false" onclick="toggleNotifications(event)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
+          <span id="notification-badge" class="badge-count" hidden>0</span>
+        </button>
+        <button id="user-menu-btn" class="avatar-btn" type="button" aria-label="Open user menu" aria-haspopup="menu" aria-expanded="false" onclick="toggleUserMenu(event)">LU</button>
+        <div id="notification-center" class="popover notification-center" hidden role="region" aria-label="Notifications">
+          <div class="popover-header">
+            <h3>Notifications</h3>
+            <a href="#notifications">View all</a>
+          </div>
+          <div id="notification-list" class="popover-body">
+            <div class="notification-row">Loading notifications...<small>Local API</small></div>
+          </div>
+        </div>
+        <div id="user-menu" class="popover user-menu" hidden role="menu" aria-label="User menu">
+          <div class="menu-header">
+            <strong>Local operator</strong>
+            <small>Loopback workspace</small>
+          </div>
+          <button type="button" role="menuitem" onclick="showRoute('settings')">Settings</button>
+          <button type="button" role="menuitem" onclick="showRoute('security')">Security posture</button>
+          <button type="button" role="menuitem" onclick="showRoute('api')">Local API</button>
+          <button type="button" role="menuitem" onclick="showRoute('notifications')">Notifications</button>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content" class="content" tabindex="-1">
+      <div class="page-heading">
+        <div class="page-heading-copy">
+          <span class="eyebrow">Local-first control plane</span>
+          <h1 id="page-title">Command Center</h1>
+          <p id="page-subtitle">Infrastructure status, agent activity, and routing across your stack.</p>
+        </div>
+        <div class="heading-actions">
+          <div id="hero-status-pill" class="status-pill is-unknown">
+            <span id="hero-status-dot" class="status-dot status-unknown" aria-hidden="true"></span>
+            <span id="hero-status-text">Checking local API...</span>
+          </div>
+          <span id="last-refreshed" class="last-refreshed">Not refreshed yet</span>
+          <button type="button" class="btn btn-secondary" onclick="refreshAll(true)">Refresh data</button>
+          <button type="button" class="btn btn-primary" onclick="showRoute('approvals')">Preview a change</button>
+        </div>
+      </div>
+
+      <!-- Overview -->
+      <section id="route-overview" class="route-view" aria-label="Overview">
+        <div class="route-toolbar">
+          <nav class="subnav" aria-label="Overview sections">
+            <a class="subnav-link" data-route="overview" href="#overview">Command Center</a>
+            <a class="subnav-link" data-route="workspaces" href="#workspaces">Workspaces</a>
+            <a class="subnav-link" data-route="observability" href="#observability">Observability</a>
+          </nav>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="loadOverview()">Refresh overview</button>
+        </div>
+
+        <section class="panel-wrap" aria-label="Command center layers">
+          <div class="panel">
+            <div class="panel-tabs" role="tablist" aria-label="Command center layers">
+              <button type="button" class="tab active" role="tab" id="overview-tab-overview" aria-selected="true" aria-controls="overview-layer-overview" data-overview-layer="overview" onclick="showOverviewLayer('overview')">Overview</button>
+              <button type="button" class="tab" role="tab" id="overview-tab-activity" aria-selected="false" aria-controls="overview-layer-activity" data-overview-layer="activity" tabindex="-1" onclick="showOverviewLayer('activity')">Activity</button>
+              <button type="button" class="tab" role="tab" id="overview-tab-configuration" aria-selected="false" aria-controls="overview-layer-configuration" data-overview-layer="configuration" tabindex="-1" onclick="showOverviewLayer('configuration')">Configuration</button>
+              <button type="button" class="tab" role="tab" id="overview-tab-permissions" aria-selected="false" aria-controls="overview-layer-permissions" data-overview-layer="permissions" tabindex="-1" onclick="showOverviewLayer('permissions')">Permissions</button>
+              <button type="button" class="tab" role="tab" id="overview-tab-context" aria-selected="false" aria-controls="overview-layer-context" data-overview-layer="context" tabindex="-1" onclick="showOverviewLayer('context')">Context</button>
+            </div>
+
+            <div id="overview-layer-overview" class="overview-layer" role="tabpanel" aria-labelledby="overview-tab-overview">
+              <div class="stat-strip">
+                <article class="stat-tile">
+                  <span class="stat-label">Connected providers</span>
+                  <strong class="stat-value" id="metric-providers">&#8212;</strong>
+                  <span class="stat-note">Registered adapter descriptors</span>
+                </article>
+                <article class="stat-tile">
+                  <span class="stat-label">Active agents</span>
+                  <strong class="stat-value" id="metric-agents">&#8212;</strong>
+                  <span class="stat-note">Registered in /api/agents</span>
+                </article>
+                <article class="stat-tile stat-tile-ask">
+                  <span class="stat-label">Pending approvals</span>
+                  <strong class="stat-value" id="metric-approvals">&#8212;</strong>
+                  <span class="stat-note">No approvals queue API; use Approvals</span>
+                </article>
+                <article class="stat-tile">
+                  <span class="stat-label">Routing calls / hr</span>
+                  <strong class="stat-value" id="metric-routing-rate">&#8212;</strong>
+                  <span class="stat-note">Chat completions rate &middot; <span id="metric-requests">&#8212;</span> total API requests</span>
+                </article>
+              </div>
+            </div>
+
+            <div id="overview-layer-activity" class="overview-layer" role="tabpanel" aria-labelledby="overview-tab-activity" hidden>
+              <div class="layer-head">
+                <div>
+                  <h2>Operational activity</h2>
+                  <p>Newest content-free events recorded by the local API.</p>
+                </div>
+                <a class="link" href="#observability">Open Observability</a>
+              </div>
+              <div id="overview-layer-activity-content">
+                <div class="skeleton-stack compact" aria-hidden="true">
+                  <div class="skeleton-line w-70"></div>
+                  <div class="skeleton-line w-85"></div>
+                  <div class="skeleton-line w-55"></div>
+                </div>
+              </div>
+            </div>
+
+            <div id="overview-layer-configuration" class="overview-layer" role="tabpanel" aria-labelledby="overview-tab-configuration" hidden>
+              <div class="layer-head">
+                <div>
+                  <h2>Runtime configuration</h2>
+                  <p>Live values from /api/status, /api/models, and /api/providers.</p>
+                </div>
+                <a class="link" href="#models">Model Routing</a>
+              </div>
+              <div class="layer-grid">
+                <article class="layer-card">
+                  <span class="stat-label">System posture</span>
+                  <strong class="layer-value" id="metric-posture">&#8212;</strong>
+                  <span class="stat-note">Local API posture</span>
+                </article>
+                <article class="layer-card">
+                  <span class="stat-label">Models in registry</span>
+                  <strong class="layer-value" id="metric-models">&#8212;</strong>
+                  <span class="stat-note">Known to ModelBridge</span>
+                </article>
+                <article class="layer-card">
+                  <span class="stat-label">API endpoint</span>
+                  <strong class="layer-value mono" id="overview-config-api">&#8212;</strong>
+                  <span class="stat-note">Local OpenAI-compatible surface</span>
+                </article>
+              </div>
+              <div id="overview-config-detail" class="layer-detail">
+                <div class="skeleton-stack compact" aria-hidden="true">
+                  <div class="skeleton-line w-50"></div>
+                  <div class="skeleton-line w-70"></div>
+                </div>
+              </div>
+            </div>
+
+            <div id="overview-layer-permissions" class="overview-layer" role="tabpanel" aria-labelledby="overview-tab-permissions" hidden>
+              <div class="layer-head">
+                <div>
+                  <h2>Permission posture</h2>
+                  <p>Read from /api/permissions and /api/status — never assumed.</p>
+                </div>
+                <a class="link" href="#permissions">Open Permissions &amp; Policies</a>
+              </div>
+              <div id="overview-layer-permissions-content">
+                <div class="skeleton-stack compact" aria-hidden="true">
+                  <div class="skeleton-line w-70"></div>
+                  <div class="skeleton-line w-55"></div>
+                </div>
+              </div>
+            </div>
+
+            <div id="overview-layer-context" class="overview-layer" role="tabpanel" aria-labelledby="overview-tab-context" hidden>
+              <div class="layer-head">
+                <div>
+                  <h2>Context engine</h2>
+                  <p>Records returned by the local /api/context endpoints.</p>
+                </div>
+                <a class="link" href="#context-packages">Open Context</a>
+              </div>
+              <div id="overview-layer-context-content">
+                <div class="skeleton-stack compact" aria-hidden="true">
+                  <div class="skeleton-line w-70"></div>
+                  <div class="skeleton-line w-55"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Recent operations</h2>
+                <p>Newest content-free records from /api/audits.</p>
+              </div>
+              <a class="link" href="#audit-logs">Audit logs</a>
+            </div>
+            <div id="overview-operations">
+              <div class="skeleton-stack" aria-hidden="true">
+                <div class="skeleton-line w-85"></div>
+                <div class="skeleton-line w-70"></div>
+                <div class="skeleton-line w-55"></div>
+              </div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Awaiting approval</h2>
+                <p>Changes that need explicit sign-off before anything is written.</p>
+              </div>
+              <a class="link" href="#approvals">Open approvals</a>
+            </div>
+            <div id="overview-awaiting">
+              <div class="skeleton-stack" aria-hidden="true">
+                <div class="skeleton-line w-70"></div>
+                <div class="skeleton-line w-55"></div>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Usage by model</h2>
+                <p>Process-local token totals; reset on API restart.</p>
+              </div>
+              <a class="link" href="#observability">Observability</a>
+            </div>
+            <div id="overview-usage" class="card-body">
+              <div class="skeleton-stack compact" aria-hidden="true">
+                <div class="skeleton-line w-70"></div>
+                <div class="skeleton-line w-85"></div>
+                <div class="skeleton-line w-55"></div>
+              </div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Model distribution</h2>
+                <p>Recorded models grouped by provider.</p>
+              </div>
+              <a class="link" href="#models">All models</a>
+            </div>
+            <div id="overview-distribution" class="card-body">
+              <div class="skeleton-stack compact" aria-hidden="true">
+                <div class="skeleton-line w-55"></div>
+                <div class="skeleton-line w-85"></div>
+                <div class="skeleton-line w-70"></div>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>AI workforce</h2>
+                <p>Registered agents and their current state.</p>
+              </div>
+              <a class="link" href="#workforce">All agents</a>
+            </div>
+            <div id="overview-agents" class="card-body">
+              <div class="skeleton-stack compact" aria-hidden="true">
+                <div class="skeleton-line w-70"></div>
+                <div class="skeleton-line w-55"></div>
+                <div class="skeleton-line w-85"></div>
+              </div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Audit summary</h2>
+                <p>Content-free event totals from the diagnostics layer.</p>
+              </div>
+              <a class="link" href="#audit-logs">Audit logs</a>
+            </div>
+            <div id="overview-audit" class="card-body">
+              <div class="skeleton-stack compact" aria-hidden="true">
+                <div class="skeleton-line w-55"></div>
+                <div class="skeleton-line w-85"></div>
+                <div class="skeleton-line w-40"></div>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Quick actions</h2>
+              <p>Jump to the most common local control-plane tasks.</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="inline-actions">
+              <a class="btn btn-secondary" href="#workspaces">Manage workspaces</a>
+              <a class="btn btn-secondary" href="#models">Inspect model routing</a>
+              <a class="btn btn-secondary" href="#executions">Open execution center</a>
+              <a class="btn btn-secondary" href="#integrations">Review integrations</a>
+              <a class="btn btn-secondary" href="#billing">View plans &amp; usage</a>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Workspaces -->
+      <section id="route-workspaces" class="route-view" hidden aria-label="Workspaces">
+        <div class="route-toolbar">
+          <p class="toolbar-note">Workspace defaults, durable tenants, and projects exposed by the local API.</p>
+          <button type="button" class="btn btn-secondary" onclick="loadWorkspacesSection()">Refresh</button>
+        </div>
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Active workspaces</h2>
+                <p>Returned by /api/workspaces (process-local list).</p>
+              </div>
+            </div>
+            <div id="workspaces-content">
+              <div class="skeleton-stack" aria-hidden="true">
+                <div class="skeleton-line w-55"></div>
+                <div class="skeleton-line w-85"></div>
+              </div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Tenants</h2>
+                <p>Durable tenant records from /api/tenants.</p>
+              </div>
+            </div>
+            <div id="tenants-content">
+              <div class="skeleton-stack" aria-hidden="true">
+                <div class="skeleton-line w-70"></div>
+                <div class="skeleton-line w-55"></div>
+              </div>
+            </div>
+            <form id="tenant-form" class="inline-form" onsubmit="createTenant(event)" novalidate>
+              <h3>Create tenant</h3>
+              <div class="form-row">
+                <label class="field" for="tenant-slug">
+                  <span>Slug</span>
+                  <input id="tenant-slug" name="slug" type="text" required pattern="[a-z0-9][a-z0-9-]*" placeholder="acme" autocomplete="off">
+                  <small class="field-hint">Lowercase letters, digits, and hyphens.</small>
+                </label>
+                <label class="field" for="tenant-name">
+                  <span>Name</span>
+                  <input id="tenant-name" name="name" type="text" required placeholder="Acme Inc." autocomplete="off">
+                </label>
+                <label class="field" for="tenant-plan">
+                  <span>Plan</span>
+                  <select id="tenant-plan" name="plan">
+                    <option value="free">Free</option>
+                    <option value="pro">Pro</option>
+                    <option value="enterprise">Enterprise</option>
+                  </select>
+                </label>
+              </div>
+              <p id="tenant-form-error" class="field-error" role="alert"></p>
+              <div class="form-actions">
+                <button class="btn btn-primary" type="submit">Create tenant</button>
+              </div>
+            </form>
+            <p class="note">/api/tenants validates plans against free, pro, and enterprise. Creating a tenant also creates two default durable projects for it.</p>
+          </article>
+        </div>
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Projects</h2>
+              <p>Durable projects from /api/projects.</p>
+            </div>
+          </div>
+          <div id="projects-content">
+            <div class="skeleton-stack" aria-hidden="true">
+              <div class="skeleton-line w-70"></div>
+              <div class="skeleton-line w-85"></div>
+            </div>
+          </div>
+          <form id="project-form" class="inline-form" onsubmit="createProject(event)" novalidate>
+            <h3>Create project</h3>
+            <div class="form-row">
+              <label class="field" for="project-name">
+                <span>Name</span>
+                <input id="project-name" name="name" type="text" required placeholder="Production">
+              </label>
+              <label class="field wide" for="project-description">
+                <span>Description</span>
+                <input id="project-description" name="description" type="text" placeholder="Optional description">
+              </label>
+            </div>
+            <p id="project-form-error" class="field-error" role="alert"></p>
+            <div class="form-actions">
+              <button class="btn btn-primary" type="submit">Create project</button>
+            </div>
+          </form>
+          <p class="note">The local /api/projects create endpoint accepts name and description only; tenant selection is not supported by this API.</p>
+        </article>
+      </section>
+
+      <!-- AI Workforce -->
+      <section id="route-workforce" class="route-view" hidden aria-label="AI Workforce">
+        <div class="route-toolbar">
+          <nav class="subnav" aria-label="AI workforce sections">
+            <a class="subnav-link" data-route="workforce" href="#workforce">AI Workforce</a>
+            <a class="subnav-link" data-route="capabilities" href="#capabilities">Capabilities</a>
+          </nav>
+          <button type="button" class="btn btn-secondary" onclick="loadWorkforce()">Refresh</button>
+        </div>
+        <div class="metric-grid">
+          <article class="metric-card">
+            <span class="metric-label">Registered agents</span>
+            <strong class="metric-value" id="workforce-total">&#8212;</strong>
+            <span class="metric-note">From /api/agents</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Frameworks</span>
+            <strong class="metric-value" id="workforce-frameworks">&#8212;</strong>
+            <span class="metric-note">Distinct agent frameworks</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Declared capabilities</span>
+            <strong class="metric-value" id="workforce-capabilities">&#8212;</strong>
+            <span class="metric-note">Across registered agents</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Project-linked</span>
+            <strong class="metric-value" id="workforce-projects">&#8212;</strong>
+            <span class="metric-note">Agents associated with a project</span>
+          </article>
+        </div>
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Agents</h2>
+                <p>Live records returned by /api/agents.</p>
+              </div>
+              <a class="link" href="#capabilities">Capability view</a>
+            </div>
+            <div id="agents-content">
+              <div class="skeleton-stack" aria-hidden="true">
+                <div class="skeleton-line w-85"></div>
+                <div class="skeleton-line w-70"></div>
+                <div class="skeleton-line w-55"></div>
+              </div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Register agent</h2>
+                <p>Creates a durable agent record through POST /api/agents.</p>
+              </div>
+            </div>
+            <form id="agent-form" class="inline-form" onsubmit="createAgent(event)" novalidate>
+              <div class="form-row">
+                <label class="field" for="agent-name">
+                  <span>Name</span>
+                  <input id="agent-name" name="name" type="text" required placeholder="Research assistant">
+                </label>
+                <label class="field" for="agent-framework">
+                  <span>Framework</span>
+                  <input id="agent-framework" name="framework" type="text" value="generic_http" required autocomplete="off">
+                </label>
+              </div>
+              <div class="form-row">
+                <label class="field" for="agent-capabilities">
+                  <span>Capabilities</span>
+                  <input id="agent-capabilities" name="capabilities" type="text" placeholder="search, summarize">
+                  <small class="field-hint">Comma-separated labels; optional.</small>
+                </label>
+                <label class="field" for="agent-project">
+                  <span>Project</span>
+                  <select id="agent-project" name="project_id">
+                    <option value="">No project</option>
+                  </select>
+                </label>
+              </div>
+              <p id="agent-form-error" class="field-error" role="alert"></p>
+              <div class="form-actions">
+                <button class="btn btn-primary" type="submit">Register agent</button>
+              </div>
+            </form>
+            <p class="note">Agent records are stored through the persistence service. Capabilities are informational labels declared on the record.</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- Model Routing -->
+      <section id="route-models" class="route-view" hidden aria-label="Model Routing">
+        <div class="route-toolbar">
+          <nav class="subnav" aria-label="Model routing sections">
+            <a class="subnav-link" data-route="models" href="#models">Model Routing</a>
+            <a class="subnav-link" data-route="providers" href="#providers">Providers</a>
+            <a class="subnav-link" data-route="platforms" href="#platforms">Platforms</a>
+          </nav>
+          <button type="button" class="btn btn-secondary" onclick="loadRouting()">Refresh</button>
+        </div>
+        <div class="metric-grid">
+          <article class="metric-card">
+            <span class="metric-label">Total models</span>
+            <strong class="metric-value" id="models-total">&#8212;</strong>
+            <span class="metric-note">Known to ModelBridge</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Stale entries</span>
+            <strong class="metric-value" id="models-stale">&#8212;</strong>
+            <span class="metric-note">Flagged stale in the registry</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Providers</span>
+            <strong class="metric-value" id="providers-total">&#8212;</strong>
+            <span class="metric-note">Adapter descriptors</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">API endpoint</span>
+            <strong class="metric-value mono" id="metric-api">&#8212;</strong>
+            <span class="metric-note">Local OpenAI-compatible surface</span>
+          </article>
+        </div>
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Model registry</h2>
+              <p>Canonical registry data from /api/models.</p>
+            </div>
+          </div>
+          <div id="models-content">
+            <div class="skeleton-stack" aria-hidden="true">
+              <div class="skeleton-line w-85"></div>
+              <div class="skeleton-line w-70"></div>
+              <div class="skeleton-line w-55"></div>
+            </div>
+          </div>
+          <p class="note">Run <code>modelbridge models refresh</code> from the CLI to rebuild a missing or corrupt registry file.</p>
+        </article>
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Providers</h2>
+                <p>Adapter descriptors from /api/providers.</p>
+              </div>
+            </div>
+            <div id="providers-content">
+              <div class="skeleton-stack" aria-hidden="true">
+                <div class="skeleton-line w-70"></div>
+                <div class="skeleton-line w-55"></div>
+              </div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Platforms</h2>
+                <p>Detection state from /api/platforms.</p>
+              </div>
+            </div>
+            <div id="platforms-content">
+              <div class="skeleton-stack" aria-hidden="true">
+                <div class="skeleton-line w-55"></div>
+                <div class="skeleton-line w-85"></div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Integrations -->
+      <section id="route-integrations" class="route-view" hidden aria-label="Integrations">
+        <div class="route-toolbar">
+          <nav class="subnav" aria-label="Integration sections">
+            <a class="subnav-link" data-route="integrations" href="#integrations">Integrations</a>
+            <a class="subnav-link" data-route="executions" href="#executions">Execution Center</a>
+          </nav>
+          <button type="button" class="btn btn-secondary" onclick="loadIntegrations()">Refresh</button>
+        </div>
+        <div class="metric-grid">
+          <article class="metric-card">
+            <span class="metric-label">Integrations</span>
+            <strong class="metric-value" id="integrations-total">&#8212;</strong>
+            <span class="metric-note">Registered descriptors</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Enabled</span>
+            <strong class="metric-value" id="integrations-enabled">&#8212;</strong>
+            <span class="metric-note">Currently enabled</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Connectors</span>
+            <strong class="metric-value" id="connectors-total">&#8212;</strong>
+            <span class="metric-note">Registered runtime connectors</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Health</span>
+            <strong class="metric-value" id="integrations-health">&#8212;</strong>
+            <span class="metric-note">Latest integration health report</span>
+          </article>
+        </div>
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Integration registry</h2>
+              <p>Descriptors from /api/integrations. Enable or disable an integration through the existing API.</p>
+            </div>
+          </div>
+          <div id="integrations-content">
+            <div class="skeleton-stack" aria-hidden="true">
+              <div class="skeleton-line w-85"></div>
+              <div class="skeleton-line w-70"></div>
+              <div class="skeleton-line w-55"></div>
+            </div>
+          </div>
+          <p class="note">Enable/disable sends a POST to /api/integrations/&lt;id&gt;/enable or /disable, which is gated by the api.credential RBAC policy. LocalAPIServer defaults that policy to DENY, so the API returns 403 unless an operator explicitly configures it; this dashboard reports that rejection and never bypasses authorization.</p>
+        </article>
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Integration health</h2>
+                <p>Report from /api/integrations/health.</p>
+              </div>
+            </div>
+            <div id="integrations-health-content">
+              <div class="skeleton-stack" aria-hidden="true">
+                <div class="skeleton-line w-70"></div>
+                <div class="skeleton-line w-55"></div>
+              </div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Connectors</h2>
+                <p>Runtime connectors from /api/connectors. Health checks run through the connector API.</p>
+              </div>
+            </div>
+            <div id="connectors-content">
+              <div class="skeleton-stack" aria-hidden="true">
+                <div class="skeleton-line w-55"></div>
+                <div class="skeleton-line w-85"></div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Permissions & Policies -->
+      <section id="route-permissions" class="route-view" hidden aria-label="Permissions and Policies">
+        <div class="route-toolbar">
+          <nav class="subnav" aria-label="Permissions and governance sections">
+            <a class="subnav-link" data-route="permissions" href="#permissions">Policies</a>
+            <a class="subnav-link" data-route="approvals" href="#approvals">Approvals</a>
+            <a class="subnav-link" data-route="credentials" href="#credentials">Credentials</a>
+            <a class="subnav-link" data-route="security" href="#security">Security</a>
+          </nav>
+          <button type="button" class="btn btn-secondary" onclick="loadPermissions()">Refresh</button>
+        </div>
+
+        <div class="policy-grid" aria-label="Permission model">
+          <article class="card policy-card policy-card-allow">
+            <div class="policy-head">
+              <span class="status-dot status-ok" aria-hidden="true"></span>
+              <h2>Allow — autonomous</h2>
+            </div>
+            <div class="policy-list">
+              <div class="policy-item">Read local API status, models, providers, and audit metadata</div>
+              <div class="policy-item">Preview configuration switches through /api/switch/preview (dry-run)</div>
+              <div class="policy-item">Read non-secret credential metadata for connector references</div>
+            </div>
+          </article>
+          <article class="card policy-card policy-card-ask">
+            <div class="policy-head">
+              <span class="status-dot status-warn" aria-hidden="true"></span>
+              <h2>Ask for approval</h2>
+            </div>
+            <div class="policy-list">
+              <div class="policy-item">Apply configuration switches via /api/switch/approve</div>
+              <div class="policy-item">Enable or disable integrations — gated by the api.credential RBAC policy (defaults DENY)</div>
+              <div class="policy-item">Create tenants, projects, agents, workflows, and executions — confirm before POST</div>
+            </div>
+          </article>
+          <article class="card policy-card policy-card-deny">
+            <div class="policy-head">
+              <span class="status-dot status-error" aria-hidden="true"></span>
+              <h2>Deny — always blocked</h2>
+            </div>
+            <div class="policy-list">
+              <div class="policy-item">Bypass api.credential RBAC or any API denial</div>
+              <div class="policy-item">Accept, display, or persist raw provider secrets in the dashboard</div>
+              <div class="policy-item">Delete audit records or rewrite immutable context archives</div>
+            </div>
+          </article>
+        </div>
+
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Approval history</h2>
+              <p>Content-free approval and switch records from /api/audits.</p>
+            </div>
+            <a class="link" href="#approvals">Open approvals</a>
+          </div>
+          <div id="permissions-approval-history">
+            <div class="skeleton-stack" aria-hidden="true">
+              <div class="skeleton-line w-85"></div>
+              <div class="skeleton-line w-70"></div>
+              <div class="skeleton-line w-55"></div>
+            </div>
+          </div>
+          <p class="note">The local API exposes no policy CRUD or approvals queue endpoint. Records shown here come from the append-only audit trail.</p>
+        </article>
+
+        <div class="metric-grid">
+          <article class="metric-card">
+            <span class="metric-label">Permission records</span>
+            <strong class="metric-value" id="permissions-count">&#8212;</strong>
+            <span class="metric-note">Returned by /api/permissions</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Dashboard binding</span>
+            <strong class="metric-value" id="permissions-loopback">&#8212;</strong>
+            <span class="metric-note">From /api/status</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">API authentication</span>
+            <strong class="metric-value" id="permissions-auth">&#8212;</strong>
+            <span class="metric-note">From /api/status</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">mTLS</span>
+            <strong class="metric-value" id="permissions-mtls">&#8212;</strong>
+            <span class="metric-note">From /api/status</span>
+          </article>
+        </div>
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Permission records</h2>
+              <p>Read-only view of /api/permissions.</p>
+            </div>
+          </div>
+          <div id="permissions-content">
+            <div class="skeleton-stack" aria-hidden="true">
+              <div class="skeleton-line w-70"></div>
+              <div class="skeleton-line w-55"></div>
+            </div>
+          </div>
+          <p class="note">The local API exposes only the read-only permission list, which is held in process memory and starts empty. Role assignment and policy CRUD endpoints are not exposed by this server.</p>
+        </article>
+      </section>
+
+      <!-- Execution Center -->
+      <section id="route-executions" class="route-view" hidden aria-label="Execution Center">
+        <div class="route-toolbar">
+          <p class="toolbar-note">Durable workflows and executions with status transitions enforced by the execution service.</p>
+          <button type="button" class="btn btn-secondary" onclick="loadExecutionCenter()">Refresh</button>
+        </div>
+        <div class="metric-grid">
+          <article class="metric-card">
+            <span class="metric-label">Workflows</span>
+            <strong class="metric-value" id="workflows-total">&#8212;</strong>
+            <span class="metric-note">Durable workflow records</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Executions</span>
+            <strong class="metric-value" id="executions-total">&#8212;</strong>
+            <span class="metric-note">All durable executions</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Active</span>
+            <strong class="metric-value" id="executions-active">&#8212;</strong>
+            <span class="metric-note">Queued or running</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Paused</span>
+            <strong class="metric-value" id="executions-paused">&#8212;</strong>
+            <span class="metric-note">Waiting to resume</span>
+          </article>
+        </div>
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Workflows</h2>
+              <p>Definitions returned by /api/workflows.</p>
+            </div>
+          </div>
+          <div id="workflows-content">
+            <div class="skeleton-stack" aria-hidden="true">
+              <div class="skeleton-line w-85"></div>
+              <div class="skeleton-line w-55"></div>
+            </div>
+          </div>
+          <form id="workflow-form" class="inline-form" onsubmit="createWorkflow(event)" novalidate>
+            <h3>Create workflow</h3>
+            <div class="form-row">
+              <label class="field" for="workflow-name">
+                <span>Name</span>
+                <input id="workflow-name" name="name" type="text" required placeholder="Nightly triage">
+              </label>
+              <label class="field wide" for="workflow-tasks">
+                <span>Tasks (JSON array, at least one step)</span>
+                <input id="workflow-tasks" name="tasks" type="text" placeholder='[{"name": "triage"}]'>
+                <small class="field-hint">Required JSON array with at least one step, stored as the workflow steps.</small>
+              </label>
+            </div>
+            <p id="workflow-form-error" class="field-error" role="alert"></p>
+            <div class="form-actions">
+              <button class="btn btn-primary" type="submit">Create workflow</button>
+            </div>
+          </form>
+        </article>
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Executions</h2>
+              <p>Executions returned by /api/executions. Available actions depend on the current state.</p>
+            </div>
+          </div>
+          <div id="executions-content">
+            <div class="skeleton-stack" aria-hidden="true">
+              <div class="skeleton-line w-85"></div>
+              <div class="skeleton-line w-70"></div>
+              <div class="skeleton-line w-55"></div>
+            </div>
+          </div>
+          <form id="execution-form" class="inline-form" onsubmit="createExecution(event)" novalidate>
+            <h3>Create execution</h3>
+            <div class="form-row">
+              <label class="field" for="execution-workflow">
+                <span>Workflow</span>
+                <select id="execution-workflow" name="workflow_id" required>
+                  <option value="">Select workflow</option>
+                </select>
+              </label>
+              <label class="field wide" for="execution-input">
+                <span>Input data (JSON object)</span>
+                <input id="execution-input" name="input_data" type="text" placeholder='{"topic": "status"}'>
+                <small class="field-hint">Optional JSON object passed to the new execution.</small>
+              </label>
+            </div>
+            <p id="execution-form-error" class="field-error" role="alert"></p>
+            <div class="form-actions">
+              <button class="btn btn-primary" type="submit">Create execution</button>
+            </div>
+          </form>
+        </article>
+      </section>
+
+      <!-- Observability -->
+      <section id="route-observability" class="route-view" hidden aria-label="Observability">
+        <div class="route-toolbar">
+          <p class="toolbar-note">Process-local usage metrics, planning estimates, diagnostics, and integration health.</p>
+          <button type="button" class="btn btn-secondary" onclick="loadObservability()">Refresh</button>
+        </div>
+        <div class="metric-grid">
+          <article class="metric-card">
+            <span class="metric-label">Total requests</span>
+            <strong class="metric-value" id="obs-requests">&#8212;</strong>
+            <span class="metric-note">Process-local API requests</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Errors</span>
+            <strong class="metric-value" id="obs-errors">&#8212;</strong>
+            <span class="metric-note">Process-local failed requests</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Tokens</span>
+            <strong class="metric-value" id="obs-tokens">&#8212;</strong>
+            <span class="metric-note">Prompt + completion tokens</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Audit records</span>
+            <strong class="metric-value" id="obs-audit-total">&#8212;</strong>
+            <span class="metric-note">Append-only audit entries</span>
+          </article>
+        </div>
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Usage metrics</h2>
+                <p>From /api/analytics/metrics. Process-local metrics reset when the API restarts.</p>
+              </div>
+            </div>
+            <div id="analytics-content">
+              <div class="skeleton-stack" aria-hidden="true">
+                <div class="skeleton-line w-70"></div>
+                <div class="skeleton-line w-85"></div>
+                <div class="skeleton-line w-55"></div>
+              </div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Estimated cost</h2>
+                <p>Planning estimate from /api/analytics/cost. Actual provider pricing may differ.</p>
+              </div>
+            </div>
+            <div id="cost-content">
+              <div class="skeleton-stack" aria-hidden="true">
+                <div class="skeleton-line w-55"></div>
+                <div class="skeleton-line w-70"></div>
+              </div>
+            </div>
+          </article>
+        </div>
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Integration health</h2>
+                <p>Latest report from /api/integrations/health.</p>
+              </div>
+            </div>
+            <div id="observability-health">
+              <div class="skeleton-stack" aria-hidden="true">
+                <div class="skeleton-line w-70"></div>
+                <div class="skeleton-line w-55"></div>
+              </div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Recent audit records</h2>
+                <p>Content-free records from /api/audits.</p>
+              </div>
+              <a class="link" href="#audit-logs">Audit logs</a>
+            </div>
+            <div id="observability-audit">
+              <div class="skeleton-stack" aria-hidden="true">
+                <div class="skeleton-line w-85"></div>
+                <div class="skeleton-line w-55"></div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Credentials -->
+      <section id="route-credentials" class="route-view" hidden aria-label="Credentials">
+        <div class="route-toolbar">
+          <p class="toolbar-note">Non-secret credential metadata and local store guidance.</p>
+          <button type="button" class="btn btn-secondary" onclick="loadCredentials()">Refresh</button>
+        </div>
+        <div class="callout callout-info">
+          <div>
+            <strong>Credentials stay outside the dashboard.</strong>
+            <p>Provider credentials are stored in the OS-native vault with <code>modelbridge credential store</code> and are never written to disk in plain text. This page never accepts raw keys and only requests non-secret metadata from <code>/api/integrations/credential-metadata/&lt;reference&gt;</code> for connector references.</p>
+          </div>
+        </div>
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Credential metadata</h2>
+              <p>References declared by registered connectors, without secret values.</p>
+            </div>
+          </div>
+          <div id="credentials-content">
+            <div class="skeleton-stack" aria-hidden="true">
+              <div class="skeleton-line w-70"></div>
+              <div class="skeleton-line w-85"></div>
+            </div>
+          </div>
+          <p class="note">Metadata fields are purpose, creation time, rotation time, and last-used time. Raw secret values are not exposed by the local API to this dashboard.</p>
+        </article>
+      </section>
+
+      <!-- Approvals -->
+      <section id="route-approvals" class="route-view" hidden aria-label="Approvals">
+        <div class="route-toolbar">
+          <p class="toolbar-note">Preview and approve configuration switches through the existing transaction engine.</p>
+          <button type="button" class="btn btn-secondary" onclick="loadApprovals()">Refresh</button>
+        </div>
+        <div class="callout callout-warning">
+          <div>
+            <strong>No dedicated approvals API is exposed by the local server.</strong>
+            <p>The local server does not provide <code>/api/approvals</code>. Approval-gated configuration changes are handled by <code>/api/switch/preview</code> followed by <code>/api/switch/approve</code>, and nothing is written until approval succeeds.</p>
+          </div>
+        </div>
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Configuration switch</h2>
+                <p>Preview uses the existing transaction engine. Nothing is written until approval.</p>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="form-row">
+                <label class="field" for="switch-provider">
+                  <span>Provider</span>
+                  <select id="switch-provider">
+                    <option value="">Select provider</option>
+                  </select>
+                </label>
+                <label class="field" for="switch-model">
+                  <span>Model</span>
+                  <select id="switch-model">
+                    <option value="">Select model</option>
+                  </select>
+                </label>
+                <label class="field" for="switch-platform">
+                  <span>Platform</span>
+                  <select id="switch-platform">
+                    <option value="">Select platform</option>
+                  </select>
+                </label>
+              </div>
+              <div class="form-actions">
+                <button type="button" class="btn btn-primary" onclick="previewSwitch()">Preview change</button>
+                <button type="button" class="btn btn-secondary" id="switch-approve" onclick="approveSwitch()" disabled>Approve change</button>
+                <button type="button" class="btn btn-ghost" onclick="loadSwitchCard()">Reload options</button>
+              </div>
+              <div id="switch-result" class="result-area" aria-live="polite"></div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Approval-related audit records</h2>
+                <p>Records from /api/audits filtered for approval or switch actions.</p>
+              </div>
+            </div>
+            <div id="approvals-audit">
+              <div class="skeleton-stack" aria-hidden="true">
+                <div class="skeleton-line w-85"></div>
+                <div class="skeleton-line w-55"></div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Billing & Usage -->
+      <section id="route-billing" class="route-view" hidden aria-label="Billing and Usage">
+        <div class="route-toolbar">
+          <p class="toolbar-note">Plan reference and local usage estimates. Billing remains informational only.</p>
+          <button type="button" class="btn btn-secondary" onclick="loadBilling()">Refresh</button>
+        </div>
+        <div class="callout callout-info">
+          <div>
+            <strong>Billing is informational only.</strong>
+            <p>The local API exposes no checkout, invoice, subscription, or payment-method endpoints. No payment can be initiated from this dashboard, and no payment operations are simulated.</p>
+          </div>
+        </div>
+        <div class="pricing-grid" aria-label="Plan pricing baseline">
+          <article class="price-card">
+            <h3>FREE</h3>
+            <p class="price">$0</p>
+            <p class="price-note">Baseline plan</p>
+          </article>
+          <article class="price-card">
+            <h3>PRO</h3>
+            <p class="price">$29<small>/mo</small></p>
+            <p class="price-note">Paid plan</p>
+          </article>
+          <article class="price-card">
+            <h3>TEAM</h3>
+            <p class="price">$99<small>/mo</small></p>
+            <p class="price-note">Paid plan</p>
+          </article>
+          <article class="price-card">
+            <h3>ENTERPRISE</h3>
+            <p class="price">Custom</p>
+            <p class="price-note">Custom pricing</p>
+          </article>
+        </div>
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Usage</h2>
+                <p>Process-local token and request totals from /api/analytics/metrics.</p>
+              </div>
+            </div>
+            <div id="billing-usage-content">
+              <div class="skeleton-stack" aria-hidden="true">
+                <div class="skeleton-line w-70"></div>
+                <div class="skeleton-line w-55"></div>
+              </div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Estimated cost</h2>
+                <p>Planning estimate only; not an invoice.</p>
+              </div>
+            </div>
+            <div id="billing-cost-content">
+              <div class="skeleton-stack" aria-hidden="true">
+                <div class="skeleton-line w-55"></div>
+                <div class="skeleton-line w-70"></div>
+              </div>
+            </div>
+          </article>
+        </div>
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Tenant plan assignments</h2>
+              <p>Current plan values from /api/tenants.</p>
+            </div>
+          </div>
+          <div id="billing-tenants-content">
+            <div class="skeleton-stack" aria-hidden="true">
+              <div class="skeleton-line w-70"></div>
+              <div class="skeleton-line w-55"></div>
+            </div>
+          </div>
+          <p class="note">No invoices, payment methods, or live payment processing exist in this local API surface.</p>
+        </article>
+      </section>
+
+      <!-- Settings -->
+      <section id="route-settings" class="route-view" hidden aria-label="Settings">
+        <div class="route-toolbar">
+          <nav class="subnav" aria-label="Settings and utility sections">
+            <a class="subnav-link" data-route="settings" href="#settings">Settings</a>
+            <a class="subnav-link" data-route="billing" href="#billing">Billing &amp; Usage</a>
+            <a class="subnav-link" data-route="notifications" href="#notifications">Notifications</a>
+            <a class="subnav-link" data-route="api" href="#api">Local API</a>
+          </nav>
+        </div>
+        <nav class="tabs" role="tablist" aria-label="Settings sections">
+          <button type="button" class="tab active" role="tab" id="settings-tab-general" aria-selected="true" aria-controls="settings-general" data-settings-tab="general" onclick="showSettingsTab('general')">General</button>
+          <button type="button" class="tab" role="tab" id="settings-tab-api" aria-selected="false" aria-controls="settings-api-panel" data-settings-tab="api" onclick="showSettingsTab('api')" tabindex="-1">API access</button>
+          <button type="button" class="tab" role="tab" id="settings-tab-credentials" aria-selected="false" aria-controls="settings-credentials" data-settings-tab="credentials" onclick="showSettingsTab('credentials')" tabindex="-1">Credentials</button>
+        </nav>
+
+        <div id="settings-general" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-general">
+          <div class="grid-2">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Appearance</h2>
+                  <p>Theme, contrast, motion, and density preferences are stored in localStorage only.</p>
+                </div>
+              </div>
+              <div class="card-body">
+                <label class="field" for="theme-setting">
+                  <span>Theme</span>
+                  <select id="theme-setting">
+                    <option value="dark">Command — Dark</option>
+                    <option value="light">Paper — Light</option>
+                  </select>
+                  <small class="field-hint">Command uses the dark control-plane palette; Paper uses ModelBridge&rsquo;s editorial light palette.</small>
+                </label>
+                <label class="field mt-16" for="contrast-setting">
+                  <span>Contrast</span>
+                  <select id="contrast-setting">
+                    <option value="normal">Standard</option>
+                    <option value="high">High contrast</option>
+                  </select>
+                </label>
+                <label class="field mt-16" for="motion-setting">
+                  <span>Motion</span>
+                  <select id="motion-setting">
+                    <option value="system">Follow system</option>
+                    <option value="full">Full motion</option>
+                    <option value="reduced">Reduced motion</option>
+                  </select>
+                </label>
+                <label class="field mt-16" for="density-setting">
+                  <span>Density</span>
+                  <select id="density-setting">
+                    <option value="comfortable">Comfortable</option>
+                    <option value="compact">Compact</option>
+                  </select>
+                </label>
+              </div>
+            </article>
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Refresh</h2>
+                  <p>Choose how often live dashboard data is refreshed.</p>
+                </div>
+              </div>
+              <div class="card-body">
+                <label class="field" for="refresh-setting">
+                  <span>Auto-refresh</span>
+                  <select id="refresh-setting">
+                    <option value="30">Every 30 seconds</option>
+                    <option value="60">Every 60 seconds</option>
+                    <option value="never">Never</option>
+                  </select>
+                </label>
+                <p class="muted small mt-16">Auto-refresh only polls the local API from this browser tab. It stops when the tab is closed.</p>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <div id="settings-api-panel" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-api" hidden>
+          <div class="grid-2">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2>API access</h2>
+                  <p>Bearer authentication required when the local API enables authentication.</p>
+                </div>
+              </div>
+              <form class="card-body api-auth-form" onsubmit="connectApi(event)">
+                <label class="field" for="api-token-input">
+                  <span>API bearer token</span>
+                  <input id="api-token-input" class="api-token-input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste bearer token">
+                </label>
+                <label class="field" for="api-totp-input">
+                  <span>TOTP code (2FA)</span>
+                  <input id="api-totp-input" class="api-token-input" type="text" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" placeholder="6-digit code from authenticator app" maxlength="6">
+                </label>
+                <div class="form-actions mt-16">
+                  <button class="btn btn-primary" type="submit">Connect</button>
+                  <button class="btn btn-secondary" type="button" onclick="clearApiToken()">Clear token</button>
+                </div>
+                <p id="api-auth-status" class="muted small mt-16" aria-live="polite">Bearer authentication required only when the API enforces it. The token stays in this page's memory and is never persisted.</p>
+              </form>
+            </article>
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Connection posture</h2>
+                  <p>Live values from /api/status.</p>
+                </div>
+              </div>
+              <div class="card-body">
+                <div id="settings-posture">
+                  <div class="skeleton-stack compact" aria-hidden="true">
+                    <div class="skeleton-line w-70"></div>
+                    <div class="skeleton-line w-55"></div>
+                    <div class="skeleton-line w-85"></div>
+                  </div>
+                </div>
+                <div id="settings-api-info" class="mt-16"></div>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <div id="settings-credentials" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-credentials" hidden>
+          <div class="grid-2">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Credential management</h2>
+                  <p>Secrets are managed outside the dashboard.</p>
+                </div>
+              </div>
+              <div class="card-body">
+                <p class="muted small">Provider credentials are not accepted or displayed in this dashboard. Store them in the OS-native vault with <code>modelbridge credential store</code>, then reference them from a connection profile. This dashboard never calls any plaintext credential endpoint.</p>
+                <div class="inline-actions mt-16">
+                  <a class="btn btn-secondary" href="#credentials">View credential metadata</a>
+                </div>
+              </div>
+            </article>
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Security</h2>
+                  <p>Local dashboard boundary.</p>
+                </div>
+              </div>
+              <div class="card-body">
+                <p class="muted small">The dashboard has no separate authentication and is intentionally loopback-only. The API bearer token authenticates API requests only; it does not enable remote dashboard access. Non-loopback dashboard binds are rejected by the local server.</p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- System Health -->
+      <section id="route-system-health" class="route-view" hidden aria-label="System Health">
+        <div class="route-toolbar">
+          <p class="toolbar-note">Live status and content-free runtime diagnostics from the local API process.</p>
+          <button type="button" class="btn btn-secondary" onclick="loadSystemHealth()">Refresh</button>
+        </div>
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>API status</h2>
+                <p>Returned by /api/status.</p>
+              </div>
+            </div>
+            <div id="health-status" class="card-body">
+              <div class="skeleton-stack compact" aria-hidden="true">
+                <div class="skeleton-line w-55"></div>
+                <div class="skeleton-line w-70"></div>
+              </div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Runtime diagnostics</h2>
+                <p>Content-free system information and registry statistics.</p>
+              </div>
+            </div>
+            <div id="health-runtime" class="card-body">
+              <div class="skeleton-stack compact" aria-hidden="true">
+                <div class="skeleton-line w-70"></div>
+                <div class="skeleton-line w-55"></div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Audit Logs -->
+      <section id="route-audit-logs" class="route-view" hidden aria-label="Audit Logs">
+        <div class="route-toolbar">
+          <nav class="subnav" aria-label="Audit and activity sections">
+            <a class="subnav-link" data-route="audit-logs" href="#audit-logs">Audit Logs</a>
+            <a class="subnav-link" data-route="observability" href="#observability">Observability</a>
+          </nav>
+          <button type="button" class="btn btn-secondary" onclick="loadAuditLogs()">Refresh</button>
+        </div>
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Audit summary</h2>
+              <p>Aggregate counts from the diagnostics layer.</p>
+            </div>
+          </div>
+          <div id="audit-summary-content" class="card-body">
+            <div class="skeleton-stack compact" aria-hidden="true">
+              <div class="skeleton-line w-55"></div>
+              <div class="skeleton-line w-70"></div>
+            </div>
+          </div>
+        </article>
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Recent records</h2>
+              <p>Newest records returned by /api/audits.</p>
+            </div>
+          </div>
+          <div id="audit-logs-content">
+            <div class="skeleton-stack" aria-hidden="true">
+              <div class="skeleton-line w-85"></div>
+              <div class="skeleton-line w-70"></div>
+              <div class="skeleton-line w-55"></div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Capabilities -->
+      <section id="route-capabilities" class="route-view" hidden aria-label="Capabilities">
+        <div class="route-toolbar">
+          <p class="toolbar-note">Capabilities declared by locally registered agents.</p>
+          <button type="button" class="btn btn-secondary" onclick="loadCapabilities()">Refresh</button>
+        </div>
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Agent capability inventory</h2>
+              <p>Derived from /api/agents. No capability execution is triggered from this view.</p>
+            </div>
+          </div>
+          <div id="capabilities-content">
+            <div class="skeleton-stack" aria-hidden="true">
+              <div class="skeleton-line w-70"></div>
+              <div class="skeleton-line w-55"></div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Local API -->
+      <section id="route-api" class="route-view" hidden aria-label="Local API">
+        <div class="route-toolbar">
+          <p class="toolbar-note">Local API endpoint status and configuration.</p>
+          <button type="button" class="btn btn-secondary" onclick="loadApiCard()">Refresh</button>
+        </div>
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Connection</h2>
+                <p>Base URL and client surface.</p>
+              </div>
+            </div>
+            <div id="api-info-content" class="card-body">
+              <div class="skeleton-stack compact" aria-hidden="true">
+                <div class="skeleton-line w-70"></div>
+                <div class="skeleton-line w-55"></div>
+              </div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Authentication</h2>
+                <p>Requests from this dashboard use the page-memory bearer token when one is connected.</p>
+              </div>
+            </div>
+            <div id="api-content" class="card-body"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Notifications -->
+      <section id="route-notifications" class="route-view" hidden aria-label="Notifications">
+        <div class="route-toolbar">
+          <p class="toolbar-note">System notifications and alerts returned by /api/notifications.</p>
+          <button type="button" class="btn btn-secondary" onclick="loadNotifications()">Refresh</button>
+        </div>
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Notification feed</h2>
+              <p>Live records from /api/notifications.</p>
+            </div>
+          </div>
+          <div id="notifications-content">
+            <div class="skeleton-stack" aria-hidden="true">
+              <div class="skeleton-line w-70"></div>
+              <div class="skeleton-line w-55"></div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Security -->
+      <section id="route-security" class="route-view" hidden aria-label="Security">
+        <div class="route-toolbar">
+          <p class="toolbar-note">Verified posture from the existing local API and diagnostics.</p>
+          <button type="button" class="btn btn-secondary" onclick="loadSecurity()">Refresh</button>
+        </div>
+        <div class="security-grid">
+          <article class="security-card">
+            <h3>Network</h3>
+            <p>Dashboard exposure and network configuration</p>
+            <strong id="security-network">Checking</strong>
+          </article>
+          <article class="security-card">
+            <h3>Credentials</h3>
+            <p>Provider credential requirements</p>
+            <strong id="security-credentials">Checking</strong>
+          </article>
+          <article class="security-card">
+            <h3>Permissions</h3>
+            <p>Authorization boundary</p>
+            <strong id="security-permissions">Checking</strong>
+          </article>
+          <article class="security-card">
+            <h3>Audit logs</h3>
+            <p>Content-free security events</p>
+            <strong id="security-audit">Checking</strong>
+          </article>
+        </div>
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Security center</h2>
+              <p>Diagnostics and audit posture without exposing secrets.</p>
+            </div>
+            <span class="badge badge-ok">No secrets exposed</span>
+          </div>
+          <div id="security-content" class="card-body">
+            <div class="skeleton-stack compact" aria-hidden="true">
+              <div class="skeleton-line w-70"></div>
+              <div class="skeleton-line w-55"></div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Context packages -->
+      <section id="route-context-packages" class="route-view" hidden aria-label="Context Packages">
+        <div class="route-toolbar">
+          <nav class="subnav" aria-label="Context sections">
+            <a class="subnav-link" data-route="context-packages" href="#context-packages">Packages</a>
+            <a class="subnav-link" data-route="transfers" href="#transfers">Transfers</a>
+            <a class="subnav-link" data-route="archives" href="#archives">Archives</a>
+            <a class="subnav-link" data-route="transformations" href="#transformations">Transformations</a>
+          </nav>
+          <button type="button" class="btn btn-secondary" onclick="loadContextPackages()">Refresh</button>
+        </div>
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Context packages</h2>
+              <p>Stored context packages returned by /api/context/packages.</p>
+            </div>
+          </div>
+          <div id="context-packages-content">
+            <div class="skeleton-stack" aria-hidden="true">
+              <div class="skeleton-line w-70"></div>
+              <div class="skeleton-line w-55"></div>
+            </div>
+          </div>
+          <p class="note">Context packages are held in process memory by the local API in this build.</p>
+        </article>
+      </section>
+
+      <!-- Transfers -->
+      <section id="route-transfers" class="route-view" hidden aria-label="Transfers">
+        <div class="route-toolbar">
+          <p class="toolbar-note">Context transfer records returned by /api/context/transfers.</p>
+          <button type="button" class="btn btn-secondary" onclick="loadContextTransfers()">Refresh</button>
+        </div>
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Transfers</h2>
+              <p>Context transfer history from /api/context/transfers.</p>
+            </div>
+          </div>
+          <div id="transfers-content">
+            <div class="skeleton-stack" aria-hidden="true">
+              <div class="skeleton-line w-70"></div>
+              <div class="skeleton-line w-55"></div>
+            </div>
+          </div>
+          <p class="note">Transfer records are held in process memory by the local API in this build.</p>
+        </article>
+      </section>
+
+      <!-- Archives -->
+      <section id="route-archives" class="route-view" hidden aria-label="Archives">
+        <div class="route-toolbar">
+          <p class="toolbar-note">Immutable context archives returned by /api/context/archives.</p>
+          <button type="button" class="btn btn-secondary" onclick="loadArchives()">Refresh</button>
+        </div>
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Archives</h2>
+              <p>Read-only context archives from /api/context/archives.</p>
+            </div>
+          </div>
+          <div id="archives-content">
+            <div class="skeleton-stack" aria-hidden="true">
+              <div class="skeleton-line w-70"></div>
+              <div class="skeleton-line w-55"></div>
+            </div>
+          </div>
+          <p class="note">The local API exposes a read-only archive list; no archive write endpoint is exposed in this build.</p>
+        </article>
+      </section>
+
+      <!-- Transformations -->
+      <section id="route-transformations" class="route-view" hidden aria-label="Transformation History">
+        <div class="route-toolbar">
+          <p class="toolbar-note">Context transformation records returned by /api/context/transformations.</p>
+          <button type="button" class="btn btn-secondary" onclick="loadTransformations()">Refresh</button>
+        </div>
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Transformation history</h2>
+              <p>Read-only transformation records from /api/context/transformations.</p>
+            </div>
+          </div>
+          <div id="transformations-content">
+            <div class="skeleton-stack" aria-hidden="true">
+              <div class="skeleton-line w-70"></div>
+              <div class="skeleton-line w-55"></div>
+            </div>
+          </div>
+          <p class="note">The local API exposes a read-only transformation list; no transformation write endpoint is exposed in this build.</p>
+        </article>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div id="sidebar-overlay" class="sidebar-overlay" hidden onclick="closeMobileSidebar()"></div>
+
+<div id="command-palette" class="overlay" hidden onclick="if (event.target === this) closeCommandPalette()">
+  <div class="palette" role="dialog" aria-modal="true" aria-labelledby="palette-title">
+    <h2 id="palette-title" class="sr-only">Command palette</h2>
+    <input id="command-input" type="search" placeholder="Search pages and sections..." aria-label="Search pages and sections" aria-controls="command-list" autocomplete="off" spellcheck="false" oninput="renderCommandPalette(this.value)" onkeydown="handlePaletteKeydown(event)">
+    <div id="command-list" class="palette-list" role="listbox" aria-label="Pages"></div>
+  </div>
+</div>
+
+<dialog id="confirm-dialog" class="modal" aria-labelledby="confirm-title">
+  <form method="dialog" class="modal-card" id="confirm-form">
+    <h2 id="confirm-title">Confirm action</h2>
+    <p id="confirm-message" class="muted"></p>
+    <label id="confirm-input-wrap" class="field" hidden for="confirm-input">
+      <span id="confirm-input-label">Details</span>
+      <textarea id="confirm-input" rows="3"></textarea>
+      <small id="confirm-input-error" class="field-error" role="alert"></small>
+    </label>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" id="confirm-cancel">Cancel</button>
+      <button type="button" class="btn btn-primary" id="confirm-accept">Confirm</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast-region" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
+<noscript><p class="noscript-note">JavaScript is required for live dashboard data. The dashboard is loopback-only and makes no external requests.</p></noscript>
+
+<script>
+/*__DASHBOARD_JS__*/
+</script>
+</body>
+</html>
