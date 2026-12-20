@@ -122,7 +122,7 @@ class GitHubProviderAdapter:
             self._base_url = f"{parsed.scheme}://{parsed.netloc}{parsed.path.rstrip('/') or '/'}"
         else:
             self._base_url = GITHUB_API_BASE
-            self._token = token or os.environ.get("GITHUB_TOKEN", "")
+            self._token = token or os.environ.get("GITHUB_TOKEN", "") or ""
 
         self._http_client = httpx.Client(
             base_url=self._base_url,

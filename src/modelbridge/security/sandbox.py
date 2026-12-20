@@ -795,7 +795,7 @@ if sys.platform == "win32":
                     int(self._timeout * 1000),  # timeout ms
                     ctypes.byref(pipe_sa) if pipe_sa else None,
                 )
-                if not self._pipe_handle or self._pipe_handle == wintypes.HANDLE(-1).value:
+                if not self._pipe_handle or int(self._pipe_handle) == wintypes.HANDLE(-1).value:
                     raise SandboxCommunicationError(
                         f"CreateNamedPipe failed: {ctypes.GetLastError()}"
                     )
@@ -819,7 +819,7 @@ if sys.platform == "win32":
                         0,  # flags
                         None,  # template
                     )
-                    if self._pipe_handle and self._pipe_handle != wintypes.HANDLE(-1).value:
+                    if self._pipe_handle and int(self._pipe_handle) != wintypes.HANDLE(-1).value:
                         break
                     error = ctypes.GetLastError()
                     if error != 231:  # ERROR_PIPE_BUSY

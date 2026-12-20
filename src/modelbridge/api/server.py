@@ -3957,7 +3957,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
                 return
             try:
-                result = _new_post[path](payload)
+                result = _new_post[path](payload)  # type: ignore[no-untyped-call]
                 self._send_json(HTTPStatus.CREATED, result)
                 return
             except ValueError as exc:

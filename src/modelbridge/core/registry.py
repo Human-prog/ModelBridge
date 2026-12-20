@@ -61,12 +61,12 @@ class AdapterRegistry(Generic[AdapterT]):
                 f"object of type {type(adapter).__name__!r} does not implement the "
                 f"{self._kind} adapter protocol"
             )
-        key = self._key_of(adapter)
+        key = self._key_of(adapter)  # type: ignore[arg-type]
         if not key or not key.strip():
             raise ContractError(f"{self._kind} adapter identifier must not be blank")
         if key in self._adapters:
             raise DuplicateAdapterError(self._kind, key)
-        self._adapters[key] = adapter
+        self._adapters[key] = adapter  # type: ignore[assignment]
 
     def get(self, key: str) -> AdapterT:
         """Return the adapter registered under *key*.
