@@ -3934,10 +3934,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             if (
                 parsed.scheme in ("http", "https")
                 and parsed.hostname in _LOOPBACK_HOSTS
-                and (
-                    origin in _ALLOWED_ORIGINS
-                    or parsed.hostname == api.host
-                )
+                and (origin in _ALLOWED_ORIGINS or parsed.hostname == api.host)
             ):
                 # Only reflect origins that are explicitly allowed or same-host loopback
                 self.send_header("Access-Control-Allow-Origin", origin)

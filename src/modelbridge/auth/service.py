@@ -62,7 +62,9 @@ class AuthService:
 
     # ---- Account management ----
 
-    def signup(self, email: str, password: str, business_ids: list[str] | None = None) -> tuple[Account, str]:
+    def signup(
+        self, email: str, password: str, business_ids: list[str] | None = None
+    ) -> tuple[Account, str]:
         """Create a new user account.
 
         Args:
