@@ -3455,8 +3455,8 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
 
         # Authenticate before tenant resolution
         principal, error = api.authenticate(self._get_auth_headers())
-        if error:
-            self._dashboard_error(HTTPStatus.UNAUTHORIZED, "UNAUTHORIZED", error)
+        if error or principal is None:
+            self._dashboard_error(HTTPStatus.UNAUTHORIZED, "UNAUTHORIZED", error or "authentication failed")
             return
 
         # Rate limit check
