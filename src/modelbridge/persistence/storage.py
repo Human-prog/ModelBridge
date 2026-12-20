@@ -13,21 +13,12 @@ are never stored here.
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-
-# Cross-platform file locking: fcntl on POSIX, msvcrt on Windows
-if sys.platform == "win32":
-    import msvcrt
-
-    _HAS_FCNTL = False
-else:
-    import fcntl
-
-    _HAS_FCNTL = True
 
 from modelbridge.core.errors import ModelBridgeError
 from modelbridge.persistence import (
@@ -38,6 +29,18 @@ from modelbridge.persistence import (
     read_state_document,
     write_state_document,
 )
+
+logger = logging.getLogger(__name__)
+
+# Cross-platform file locking: fcntl on POSIX, msvcrt on Windows
+if sys.platform == "win32":
+    import msvcrt
+
+    _HAS_FCNTL = False
+else:
+    import fcntl
+
+    _HAS_FCNTL = True
 
 
 class FileLockedError(ModelBridgeError):
@@ -158,6 +161,7 @@ class StorageEngine:
             raise
         except StorageError:
             # File disappeared between exists() and read; treat as empty
+            logger.warning("StorageError reading collection %r; returning empty dict", name)
             return {}
 
     def write_collection(self, name: str, data: dict[str, Any]) -> None:

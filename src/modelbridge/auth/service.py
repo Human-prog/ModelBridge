@@ -35,10 +35,15 @@ from modelbridge.communication.email import (
     send_verification_email,
 )
 from modelbridge.config.paths import resolve_paths
-from modelbridge.core.errors import NotFoundError
+from modelbridge.core.errors import ModelBridgeError, NotFoundError
 from modelbridge.persistence.storage import StorageEngine
 
 _LOGGER = logging.getLogger(__name__)
+
+
+class RateLimitError(ModelBridgeError):
+    """Raised when a per-IP rate limit is exceeded for unauthenticated endpoints."""
+
 
 # Session signing secret for HMAC verification of session tokens.
 # Derived from MODELBRIDGE_SESSION_SECRET env var; falls back to a
@@ -56,20 +61,52 @@ def _sign_session_token(payload: bytes) -> str:
 class AuthService:
     """Local authentication service with password-based accounts."""
 
+    # Per-IP rate limits for unauthenticated endpoints
+    _MAX_SIGNUP_ATTEMPTS = 5
+    _MAX_RESET_ATTEMPTS = 10
+    _IP_WINDOW_SECONDS = 300  # 5 minutes
+
     def __init__(self, storage_engine: StorageEngine | None = None) -> None:
         self._paths = resolve_paths()
         self._storage = storage_engine or StorageEngine(state_dir=self._paths.storage_dir)
+        self._ip_attempts: dict[str, list[float]] = {}
+
+    def _check_ip_rate_limit(self, client_ip: str, max_attempts: int) -> bool:
+        """Check per-IP rate limit for unauthenticated endpoints.
+
+        Returns True if the request is allowed, False if rate-limited.
+        """
+        import time
+
+        now = time.monotonic()
+        window_start = now - self._IP_WINDOW_SECONDS
+        attempts = self._ip_attempts.get(client_ip, [])
+        # Prune old attempts outside the window
+        attempts = [t for t in attempts if t > window_start]
+        if len(attempts) >= max_attempts:
+            _LOGGER.warning("Rate limit exceeded for IP %s", client_ip)
+            self._ip_attempts[client_ip] = attempts
+            return False
+        attempts.append(now)
+        self._ip_attempts[client_ip] = attempts
+        return True
 
     # ---- Account management ----
 
     def signup(
-        self, email: str, password: str, business_ids: list[str] | None = None
+        self,
+        email: str,
+        password: str,
+        business_ids: list[str] | None = None,
+        client_ip: str | None = None,
     ) -> tuple[Account, str]:
         """Create a new user account.
 
         Args:
             email: User's email address (unique identifier).
             password: Clear-text password (hashed immediately).
+            business_ids: Optional list of business/tenant IDs.
+            client_ip: Client IP address for rate limiting.
 
         Returns:
             Tuple of (Account instance, verification_token).
@@ -77,7 +114,15 @@ class AuthService:
         Raises:
             AccountAlreadyExistsError: If email already registered.
             AccountError: If account creation fails.
+            RateLimitError: If IP-based rate limit is exceeded.
         """
+        # Per-IP rate limiting for unauthenticated signup
+        if client_ip is not None and not self._check_ip_rate_limit(
+            client_ip, self._MAX_SIGNUP_ATTEMPTS
+        ):
+            _LOGGER.warning("Signup rate limit exceeded for IP %s", client_ip)
+            raise RateLimitError("Too many signup attempts; please try again later")
+
         # Check if account already exists
         existing = self._find_account_by_email(email)
         if existing is not None:
@@ -163,6 +208,7 @@ class AuthService:
 
             # Mark account as verified
             email = data["email"]
+
             account = self._find_account_by_email(email)
             if account is None:
                 _LOGGER.warning("Cannot verify: account not found %s", email)
@@ -335,17 +381,27 @@ class AuthService:
 
     # ---- Password reset ----
 
-    def request_password_reset(self, email: str) -> tuple[str | None, str | None]:
+    def request_password_reset(
+        self, email: str, client_ip: str | None = None
+    ) -> tuple[str | None, str | None]:
         """Request a password reset link.
 
         Args:
             email: User's email address.
+            client_ip: Client IP address for rate limiting.
 
         Returns:
             Tuple of (reset_token, error_message) on success/failure.
             On success the reset_token is emailed to the user; on failure
             (account not found) both values are None (fail-closed).
         """
+        # Per-IP rate limiting for unauthenticated password reset
+        if client_ip is not None and not self._check_ip_rate_limit(
+            client_ip, self._MAX_RESET_ATTEMPTS
+        ):
+            _LOGGER.warning("Password reset rate limit exceeded for IP %s", client_ip)
+            return None, "Too many attempts; please try again later"
+
         account = self._find_account_by_email(email)
         if account is None:
             # Don't reveal whether account exists (fail-closed)

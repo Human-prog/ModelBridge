@@ -30,7 +30,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -426,6 +426,7 @@ class LocalAPIServer:
         self._storage_engine: StorageEngine | None = None
         self._repos: Repositories | None = None
         self._services: Services | None = None
+        self._dashboard_router: Any | None = None
         self._capability_gateway: CapabilityExecutionService | None = None
         # Milestone 4 integration components
         self._audit_log: AuditLog = AuditLog(
@@ -553,6 +554,16 @@ class LocalAPIServer:
             if self._tenant_middleware:
                 self._tenant_middleware._default_tenant_id = self._default_tenant_id
         return self._tenant_middleware
+
+    @property
+    def dashboard_router(self) -> Any:
+        """Lazily constructed router for the versioned ``/api/v1`` API."""
+
+        if self._dashboard_router is None:
+            from modelbridge.dashboard_api import build_dashboard_router
+
+            self._dashboard_router = build_dashboard_router(self)
+        return self._dashboard_router
 
     def ensure_default_tenant(self) -> Tenant | None:
         """Create and return a default tenant for local development."""
@@ -2756,10 +2767,113 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 headers["X-Client-Cert"] = client_cert
         return headers
 
+    def _dashboard_error(
+        self,
+        status: HTTPStatus,
+        code: str,
+        message: str,
+        details: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        """Send a versioned-API error envelope."""
+
+        self._send_json(
+            status,
+            {
+                "error": {
+                    "code": code,
+                    "message": message,
+                    "request_id": self.headers.get("X-Request-ID"),
+                    "details": details or {},
+                }
+            },
+            headers=headers,
+        )
+
+    def _handle_dashboard_v1(self, method: str) -> bool:
+        """Dispatch ``/api/v1`` requests.  Returns True when the request was handled."""
+
+        parsed = urlsplit(self.path)
+        path = parsed.path
+        if path != "/api/v1" and not path.startswith("/api/v1/"):
+            return False
+
+        from modelbridge.dashboard_api import ApiRequest
+
+        api = self.server.api
+        body_bytes = self._read_body()
+        is_valid, error = self._verify_request_signature(body_bytes)
+        if not is_valid:
+            self._dashboard_error(
+                HTTPStatus.BAD_REQUEST,
+                "INVALID_SIGNATURE",
+                f"Invalid request signature: {error}",
+            )
+            return True
+
+        public = path in ("/api/v1/health", "/api/v1/openapi.json")
+        account: Any = None
+        principal: Principal | None
+        if public:
+            principal = Principal(id="public", source="loopback")
+        else:
+            principal, error = api.authenticate(self._get_auth_headers())
+            if principal is None:
+                self._dashboard_error(
+                    HTTPStatus.UNAUTHORIZED,
+                    "UNAUTHENTICATED",
+                    error or "Authentication required for remote API access",
+                )
+                return True
+            allowed, _remaining, retry_after = api._rate_limiter.check_and_consume(principal)
+            if not allowed:
+                api._record_request(path, success=False)
+                self._dashboard_error(
+                    HTTPStatus.TOO_MANY_REQUESTS,
+                    "RATE_LIMITED",
+                    "Rate limit exceeded",
+                    {"retry_after_seconds": round(retry_after, 1)},
+                    headers={"Retry-After": str(int(retry_after) + 1)},
+                )
+                return True
+            self._principal = principal
+            auth_headers = self._get_auth_headers()
+            authorization = str(auth_headers.get("Authorization", ""))
+            scheme, _, token = authorization.partition(" ")
+            if scheme.lower() == "bearer" and token:
+                account = api._auth_service.validate_session(token)
+
+        body: Any = None
+        if body_bytes:
+            try:
+                body = json.loads(body_bytes)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                self._dashboard_error(
+                    HTTPStatus.BAD_REQUEST,
+                    "INVALID_JSON",
+                    "Request body must be valid JSON",
+                )
+                return True
+
+        request = ApiRequest(
+            method=method,
+            path=path,
+            principal=principal,
+            headers=dict(self.headers.items()),
+            query=parse_qs(parsed.query, keep_blank_values=True),
+            body=body,
+            account=account,
+            tenant_id=TenantContext.get_tenant_id(),
+        )
+        response = api.dashboard_router.dispatch(request)
+        api._record_request(path, success=response.status_code < 500)
+        self._send_json(HTTPStatus(response.status_code), response.body, headers=response.headers)
+        return True
+
     def do_OPTIONS(self) -> None:
         self.send_response(HTTPStatus.NO_CONTENT)
         self._send_cors_headers()
-        self.send_header("Allow", "GET, POST, DELETE, OPTIONS")
+        self.send_header("Allow", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
         self.end_headers()
 
     def do_DELETE(self) -> None:
@@ -2775,6 +2889,9 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 TenantContext.set_tenant(tenant)
             else:
                 TenantContext.clear()
+
+        if self._handle_dashboard_v1("DELETE"):
+            return
 
         principal, error = api.authenticate(self._get_auth_headers())
         if principal is None:
@@ -2855,6 +2972,9 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 TenantContext.set_tenant(tenant)
             else:
                 TenantContext.clear()
+
+        if self._handle_dashboard_v1("GET"):
+            return
 
         # Read body (empty for GET but needed for signature verification)
         body = self._read_body()
@@ -3131,7 +3251,9 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                         {"error": "email and password required"},
                     )
                     return
-                account, verification_token = api._auth_service.signup(email, password)
+                account, verification_token = api._auth_service.signup(
+                    email, password, client_ip=self.client_address[0]
+                )
                 # Mark account as verified if this is the first signup (no prior accounts)
                 # In production, send verification email; here we auto-verify for simplicity
                 account.is_verified = True
@@ -3222,7 +3344,9 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                         {"error": "email required"},
                     )
                     return
-                reset_token, _ = api._auth_service.request_password_reset(email)
+                reset_token, _ = api._auth_service.request_password_reset(
+                    email, client_ip=self.client_address[0]
+                )
                 if reset_token is None:
                     # Fail-closed: don't reveal if account exists
                     self._send_json(
@@ -3322,6 +3446,64 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         else:
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found", "path": path})
 
+    def _handle_dashboard_write(self, method: str) -> None:
+        """Shared tenant-resolution and dispatch for PUT/PATCH requests."""
+
+        api = self.server.api
+        headers = dict(self.headers)
+        host = headers.get("host")
+
+        # Authenticate before tenant resolution
+        principal, error = api.authenticate(self._get_auth_headers())
+        if error:
+            self._dashboard_error(HTTPStatus.UNAUTHORIZED, "UNAUTHORIZED", error)
+            return
+
+        # Rate limit check
+        if not self._check_rate_limit(principal):
+            self._dashboard_error(
+                HTTPStatus.TOO_MANY_REQUESTS,
+                "RATE_LIMITED",
+                "Too many requests; please try again later.",
+            )
+            return
+
+        if api.tenant_middleware:
+            tenant = api.tenant_middleware.resolve_tenant(headers, host)
+            if tenant:
+                TenantContext.set_tenant(tenant)
+                # Verify the authenticated account has access to this tenant
+                if principal.source != "loopback":
+                    auth_headers = self._get_auth_headers()
+                    authorization = str(auth_headers.get("Authorization", ""))
+                    scheme, _, token = authorization.partition(" ")
+                    account = None
+                    if scheme.lower() == "bearer" and token:
+                        account = api._auth_service.validate_session(token)
+                    if account is None or tenant.id not in (account.business_ids or []):
+                        self._dashboard_error(
+                            HTTPStatus.FORBIDDEN,
+                            "FORBIDDEN",
+                            "Account does not have access to this tenant",
+                        )
+                        return
+            else:
+                TenantContext.clear()
+        if self._handle_dashboard_v1(method):
+            return
+        self._dashboard_error(
+            HTTPStatus.METHOD_NOT_ALLOWED,
+            "METHOD_NOT_ALLOWED",
+            f"Method {method} is not allowed for this endpoint",
+            headers={"Allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"},
+        )
+
+    def do_PUT(self) -> None:
+        self._handle_dashboard_write("PUT")
+
+    def do_PATCH(self) -> None:
+        self._handle_dashboard_write("PATCH")
+
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
         api = self.server.api
@@ -3335,6 +3517,9 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 TenantContext.set_tenant(tenant)
             else:
                 TenantContext.clear()
+
+        if self._handle_dashboard_v1("POST"):
+            return
 
         # Read body for signature verification and request processing
         body = self._read_body()
@@ -3939,8 +4124,14 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 # Only reflect origins that are explicitly allowed or same-host loopback
                 self.send_header("Access-Control-Allow-Origin", origin)
                 self.send_header("Vary", "Origin")
-                self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
-                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                self.send_header(
+                    "Access-Control-Allow-Headers",
+                    "Authorization, Content-Type, X-Request-ID, X-Tenant-ID, "
+                    "X-Tenant-Slug, Idempotency-Key",
+                )
+                self.send_header(
+                    "Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+                )
             return
 
         # Remote (non-loopback): allow only explicitly listed origins
@@ -3948,8 +4139,14 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         if origin in _ALLOWED_ORIGINS:
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
-            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header(
+                "Access-Control-Allow-Headers",
+                "Authorization, Content-Type, X-Request-ID, X-Tenant-ID, "
+                "X-Tenant-Slug, Idempotency-Key",
+            )
+            self.send_header(
+                "Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+            )
 
     def _send_json(
         self, status: HTTPStatus, payload: Any, *, headers: dict[str, str] | None = None

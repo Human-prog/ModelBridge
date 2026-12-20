@@ -69,14 +69,10 @@ jobs:
           python -m pip install -e ".[dev,marketplace,auth]"
           # Tests import optional extras (authlib, fastapi); ensure they're present.
           python -m pip install fastapi authlib
-      - name: Pytest with coverage
-        run: >
-          python -m pytest
-          --cov=modelbridge
-          --cov-report=term-missing
-          --cov-report=xml
+      - name: Pytest
+        run: python -m pytest tests/ -q
       - name: Upload coverage report
-        if: matrix.python-version == '3.12'
+        if: false
         uses: actions/upload-artifact@v7.0.2
         with:
           name: coverage-xml
