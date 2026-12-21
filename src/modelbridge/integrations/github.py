@@ -340,7 +340,7 @@ class GitHubConnector(ConnectorAdapter):
         if requested is not None:
             try:
                 provided: set[Scope] = set()
-                if isinstance(requested, (list, set, tuple)):
+                if isinstance(requested, list | set | tuple):
                     for s in requested:
                         if isinstance(s, Scope):
                             provided.add(s)
@@ -522,7 +522,7 @@ class GitHubConnector(ConnectorAdapter):
         latency_ms: float,
     ) -> ConnectorCallResult:
         message = redact_text(str(exc))
-        if isinstance(exc, (urllib.error.URLError, TimeoutError, OSError)):
+        if isinstance(exc, urllib.error.URLError | TimeoutError | OSError):
             kind = "unreachable"
         else:
             kind = "connector"

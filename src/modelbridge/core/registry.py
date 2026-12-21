@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Iterator
-from typing import Generic, TypeVar
+from typing import Generic, TypeVar, cast
 
 from modelbridge.contracts.provider_v1 import EndpointConfig
 from modelbridge.core.errors import ContractError, DuplicateAdapterError, UnknownAdapterError
@@ -61,6 +61,7 @@ class AdapterRegistry(Generic[AdapterT]):
                 f"object of type {type(adapter).__name__!r} does not implement the "
                 f"{self._kind} adapter protocol"
             )
+        adapter = cast(AdapterT, adapter)
         key = self._key_of(adapter)
         if not key or not key.strip():
             raise ContractError(f"{self._kind} adapter identifier must not be blank")
