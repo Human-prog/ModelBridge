@@ -1,0 +1,23 @@
+[package]
+name = "modelbridge-infrastructure-monitor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "modelbridge-infrastructure-monitor"
+path = "src/main.rs"
+
+[dependencies]
+modelbridge-common = { path = "../modelbridge-common" }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+config = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+tokio = { workspace = true }
+clap = { workspace = true, features = ["derive"] }
+
+[dev-dependencies]
+tokio-test = { workspace = true }

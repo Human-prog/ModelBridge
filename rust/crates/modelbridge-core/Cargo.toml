@@ -1,0 +1,25 @@
+[package]
+name = "modelbridge-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+modelbridge-auth = { path = "../modelbridge-auth" }
+modelbridge-common = { path = "../modelbridge-common" }
+modelbridge-credentials = { path = "../modelbridge-credentials" }
+modelbridge-database = { path = "../modelbridge-database" }
+modelbridge-permissions = { path = "../modelbridge-permissions" }
+modelbridge-tenancy = { path = "../modelbridge-tenancy" }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
+chrono = { workspace = true }
+validator = { workspace = true }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+tokio-test = { workspace = true }

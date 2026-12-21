@@ -43,6 +43,9 @@ Thumbs.db
 htmlcov/
 .tox/
 
+# Rust build outputs
+/rust/target/
+
 # ModelBridge persistent storage (JSON-backed)
 src/modelbridge/data/storage/
 
