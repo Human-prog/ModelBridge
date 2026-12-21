@@ -14,3 +14,11 @@ c7a251a424dd5e1d8d3f2157be7031cdda00df9a:SECURITY_SANDBOX.md:curl-auth-header:89
 # Key was rotated with provider; current file contains placeholder only.
 # gitleaks --log-opts="--all" may still find the historical key;
 # this is documented, not an active secret.
+
+# Test fixture API keys (fake credentials used in Rust unit tests to
+# verify the redaction pipeline). These are truncated placeholders
+# like "sk-liv...cdef", not real secrets. Added to allowlist because
+# gitleaks detects them as high-entropy generic-api-key matches.
+636b818927f5bd9f0a535c421ca9a492a845db11:rust/crates/modelbridge-context/src/models.rs:generic-api-key:437
+636b818927f5bd9f0a535c421ca9a492a845db11:rust/crates/modelbridge-context/src/transform.rs:generic-api-key:455
+636b818927f5bd9f0a535c421ca9a492a845db11:rust/crates/modelbridge-context/src/transform.rs:generic-api-key:493
