@@ -1,0 +1,17 @@
+[package]
+name = "modelbridge-connectors"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+modelbridge-common = { version = "1.0.0", path = "../modelbridge-common" }
+reqwest = { version = "0.13.5", features = ["json", "blocking"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+url = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
