@@ -39,7 +39,7 @@ from modelbridge.api.middleware.tenant_context import TenantContext
 from modelbridge.auth import Principal
 from modelbridge.auth.account import AccountAlreadyExistsError
 from modelbridge.auth.oidc import OIDCClient, OIDCConfig, OIDCError
-from modelbridge.auth.service import AuthService
+from modelbridge.auth.service import AuthService, RateLimitError
 from modelbridge.auth.webauthn import (
     WebAuthnConfig,
     WebAuthnError,
@@ -387,9 +387,13 @@ class LocalAPIServer:
         # WebAuthn settings
         webauthn_enabled: bool = False,
         webauthn_config: WebAuthnConfig | None = None,
+        # Honor X-Forwarded-For for client IPs. Disabled by default because the
+        # header is spoofable by direct clients; enable only behind a trusted proxy.
+        trust_forwarded_for: bool = False,
     ) -> None:
         self.host = host
         self.port = port
+        self.trust_forwarded_for = trust_forwarded_for
         self.allow_remote = allow_remote
         configured_token = (
             auth_token if auth_token is not None else os.environ.get("MODELBRIDGE_API_TOKEN")
@@ -2623,6 +2627,14 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         self._principal: Principal | None = None
         super().__init__(request, client_address, server)
 
+    def _client_ip(self) -> str:
+        """Return the client IP, optionally honoring a trusted proxy header."""
+        if getattr(getattr(self.server, "api", self.server), "trust_forwarded_for", False):
+            forwarded = self.headers.get("X-Forwarded-For")
+            if forwarded:
+                return forwarded.split(",", 1)[0].strip()
+        return self.client_address[0]
+
     def _get_client_cert_header(self) -> str | None:
         """Extract client certificate info from SSL socket for mTLS authentication.
 
@@ -2757,6 +2769,53 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             return self._cached_body
         self._cached_body = self.rfile.read(length)
         return self._cached_body
+
+    def _handle_login(self) -> None:
+        """Handle the public login endpoint (POST /auth/login)."""
+        api = self.server.api
+        try:
+            payload = json.loads(self._cached_body or b"")
+            email = payload.get("email", "")
+            password = payload.get("password", "")
+            if not email or not password:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error": "email and password required"},
+                )
+                return
+            login_account, session_token = api._auth_service.login(
+                email, password, client_ip=self._client_ip()
+            )
+            if login_account is None:
+                self._send_json(
+                    HTTPStatus.UNAUTHORIZED,
+                    {"error": session_token or "Invalid credentials"},
+                )
+                return
+            # Mark account as verified if not already
+            if not login_account.is_verified:
+                login_account.is_verified = True
+                storage_account = login_account.to_storage_dict()
+                api._auth_service._storage.upsert_account(storage_account)
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "account_id": login_account.id,
+                    "email": login_account.email,
+                    "verified": login_account.is_verified,
+                    "session_token": session_token,
+                },
+            )
+        except RateLimitError as exc:
+            self._send_json(
+                HTTPStatus.TOO_MANY_REQUESTS,
+                {"error": str(exc)},
+                headers={"Retry-After": str(api._auth_service.rate_limit_retry_after)},
+            )
+            return
+        except (json.JSONDecodeError, ValueError) as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
 
     def _get_auth_headers(self) -> dict[str, str]:
         """Get headers for authentication, including client certificate if available."""
@@ -3252,7 +3311,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                     )
                     return
                 account, verification_token = api._auth_service.signup(
-                    email, password, client_ip=self.client_address[0]
+                    email, password, client_ip=self._client_ip()
                 )
                 # Mark account as verified if this is the first signup (no prior accounts)
                 # In production, send verification email; here we auto-verify for simplicity
@@ -3272,41 +3331,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
         elif path == "/auth/login":
-            try:
-                payload = json.loads(self._cached_body or b"")
-                email = payload.get("email", "")
-                password = payload.get("password", "")
-                if not email or not password:
-                    self._send_json(
-                        HTTPStatus.BAD_REQUEST,
-                        {"error": "email and password required"},
-                    )
-                    return
-                login_account, session_token = api._auth_service.login(
-                    email, password, client_ip=self.client_address[0]
-                )
-                if login_account is None:
-                    self._send_json(
-                        HTTPStatus.UNAUTHORIZED,
-                        {"error": session_token or "Invalid credentials"},
-                    )
-                    return
-                # Mark account as verified if not already
-                if not login_account.is_verified:
-                    login_account.is_verified = True
-                    storage_account = login_account.to_storage_dict()
-                    api._auth_service._storage.upsert_account(storage_account)
-                self._send_json(
-                    HTTPStatus.OK,
-                    {
-                        "account_id": login_account.id,
-                        "email": login_account.email,
-                        "verified": login_account.is_verified,
-                        "session_token": session_token,
-                    },
-                )
-            except (json.JSONDecodeError, ValueError) as exc:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            self._handle_login()
             return
         elif path == "/auth/verify-session":
             try:
@@ -3347,7 +3372,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                     )
                     return
                 reset_token, _ = api._auth_service.request_password_reset(
-                    email, client_ip=self.client_address[0]
+                    email, client_ip=self._client_ip()
                 )
                 if reset_token is None:
                     # Fail-closed: don't reveal if account exists
@@ -3527,6 +3552,12 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
 
         # Read body for signature verification and request processing
         body = self._read_body()
+
+        # Public auth endpoint (POST; keeps the GET route working for
+        # existing clients while allowing credentials in the body).
+        if path == "/auth/login":
+            self._handle_login()
+            return
 
         # --- Public authentication endpoints (no auth, no request signing required) ---
         if path == "/auth/oidc/callback":
@@ -3959,7 +3990,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
                 return
             try:
-                result = _new_post[path](payload)  # type: ignore[no-untyped-call]
+                result = _new_post[path](payload)
                 self._send_json(HTTPStatus.CREATED, result)
                 return
             except ValueError as exc:
