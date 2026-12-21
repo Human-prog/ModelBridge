@@ -56,6 +56,40 @@ Existing `/auth/signup`, `/auth/login`, `/auth/verify-session`,
 `/auth/refresh-session`, `/auth/request-password-reset`,
 `/auth/reset-password`, `/auth/logout`, `/auth/verify-email` are unchanged.
 
+## Login rate limiting and trusted proxy identity
+
+Password login is protected by an independent per-IP attempt budget and a
+separate account lockout. The auth service also carries per-IP limits for
+signup and password-reset requests; those are not part of this contract's login
+behavior.
+
+### Per-IP budget and account lockout
+
+| Control | Limit | Window | Counting rule |
+|---|---|---|---|
+| Login per-IP budget | 10 attempts | 5 minutes | Pre-checked per request; failed attempts (unknown email, wrong password, locked account) are recorded. Successful logins do not consume budget and reset the account's failure counter. |
+| Account lockout | 5 failures | 30 minutes | Per account; lock expiry is stored as a timestamp and survives restarts. |
+
+When the per-IP budget is exhausted, login returns HTTP 429 with an `error`
+body and a `Retry-After` header set to `300` (the full 5-minute window). The
+per-IP counters live in memory in the auth service: they reset when the process
+restarts and are not shared across multiple auth-server instances. A
+horizontal deployment needs a shared store (for example, Redis) before these
+limits behave like a single-instance limit.
+
+### Trusted proxy identity
+
+By default the server uses the direct peer address as the client IP for rate
+limiting. `X-Forwarded-For` is not trusted by default because a direct client
+can set it and thereby choose the rate-limit key.
+
+When the server is deployed behind a trusted proxy, enable the server's
+trusted-proxy setting (`trust_forwarded_for`). The trusted edge must overwrite
+or append to `X-Forwarded-For` so the first comma-separated entry is the
+original client; the server uses that first entry. Do not enable this setting
+on a directly exposed listener: a client-supplied header would otherwise
+control which IP bucket a request is charged to.
+
 ## Session handling
 
 - Session tokens are bearer tokens sent in the `Authorization` header.
