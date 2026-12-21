@@ -341,7 +341,7 @@ class AuthService:
         return account, session_token
 
     @staticmethod
-    def is_account_locked(login_attempts: int, locked_until: datetime | None) -> bool:
+    def is_account_locked(login_attempts: int, locked_until: datetime | str | None) -> bool:
         """Check if an account is currently locked out."""
         if login_attempts < _MAX_LOGIN_ATTEMPTS:
             return False

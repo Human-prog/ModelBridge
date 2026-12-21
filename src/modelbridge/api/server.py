@@ -22,7 +22,7 @@ import os
 import ssl
 import threading
 import time
-from collections.abc import Coroutine
+from collections.abc import Callable, Coroutine
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import UTC, datetime
@@ -3953,7 +3953,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
 
-        _new_post = {
+        _new_post: dict[str, Callable[[dict[str, Any]], Any]] = {
             "/api/agents": lambda p: api.register_agent(p, principal=self._principal),
             "/api/capabilities/execute": lambda p: api.execute_capability(
                 p, principal=self._principal
