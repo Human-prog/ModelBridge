@@ -9,7 +9,7 @@ One infrastructure layer. Connected AI systems.
 
 It provides a shared infrastructure layer between AI agents and the resources they interact with — so teams stop managing models, agents, APIs, external services, tools, and project-specific context as disconnected silos.
 
-> **Branch scope:** This branch contains the Python application build only (`src/`, packaging, Docker/launcher scripts). The Rust workspace is maintained on `rust`; `main` contains both builds.
+> **Branch scope:** `main` is the default combined branch: it contains both the Python application (`src/`) and the Rust workspace (`rust/`). The `python` branch is Python-only; the `rust` branch is Rust-only.
 
 ## What ModelBridge is
 
@@ -137,6 +137,26 @@ cd Modelbridge
 pip install -e .
 ```
 
+### Building both on main
+
+`main` contains the Python application and the Rust workspace. Build and test each component:
+
+```bash
+# Python application
+python -m pip install -e ".[dev,marketplace,auth]"
+python -m pytest
+python -m ruff check .
+python -m ruff format --check .
+python -m mypy
+
+# Rust workspace (from the repository root)
+cargo build --workspace --locked --manifest-path rust/Cargo.toml
+cargo test --workspace --locked --no-fail-fast --manifest-path rust/Cargo.toml
+cargo fmt --all --manifest-path rust/Cargo.toml -- --check
+```
+
+The `python` and `rust` branches each contain only their own build.
+
 ### Windows installation
 
 ```bash
@@ -236,7 +256,7 @@ See also `docs/architecture/ARCHITECTURE.md` for the Track A Core / Track B Secu
 - `python` — Python application build only (`src/`, `pyproject.toml`, packaging, Docker/launcher scripts); no Rust workspace.
 - `rust` — Rust workspace build only (`rust/`, 12 crates); no Python application tree or packaging.
 
-This README describes the Python application as implemented on the current baseline. The Rust workspace is documented on `rust`; use `main` when you need both builds in one tree.
+This README describes the default combined branch. `main` contains both the Python application and the Rust workspace; `python` and `rust` are single-language alternatives. Use **Building both on main** for the combined tree.
 
 ## Roadmap
 
@@ -245,10 +265,11 @@ The existing 20-phase roadmap plus MB-2 and MB-3 extensions are retained in `doc
 ## Contributing
 
 1. Fork the repository and create a feature branch from `main`.
-2. Install in editable mode: `pip install -e .`
-3. Run `pytest`, `ruff check`, and `mypy` before submitting changes.
-4. Do not modify `docs/PHASE_STATUS.md` or `docs/architecture/ARCHITECTURE.md` without updating this README to match.
-5. Open a pull request against `main`.
+2. Build and test the branch you are changing. On `main`, run both:
+   - Python: `pip install -e ".[dev,marketplace,auth]"`, then `pytest`, `ruff check`, `ruff format --check`, and `mypy`.
+   - Rust: from `rust/`, `cargo build --workspace --locked`, `cargo test --workspace --locked --no-fail-fast`, and `cargo fmt --all -- --check`.
+3. Do not modify `docs/PHASE_STATUS.md` or `docs/architecture/ARCHITECTURE.md` without updating this README to match.
+4. Open a pull request against `main`.
 
 See the existing documentation links above for deeper technical reference.
 
