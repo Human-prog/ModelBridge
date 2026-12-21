@@ -64,6 +64,7 @@ class AuthService:
     # Per-IP rate limits for unauthenticated endpoints
     _MAX_SIGNUP_ATTEMPTS = 5
     _MAX_RESET_ATTEMPTS = 10
+    _MAX_LOGIN_IP_ATTEMPTS = 10
     _IP_WINDOW_SECONDS = 300  # 5 minutes
 
     def __init__(self, storage_engine: StorageEngine | None = None) -> None:
@@ -232,17 +233,27 @@ class AuthService:
 
     # ---- Authentication ----
 
-    def login(self, email: str, password: str) -> tuple[Account | None, str | None]:
+    def login(
+        self, email: str, password: str, client_ip: str | None = None
+    ) -> tuple[Account | None, str | None]:
         """Authenticate a user and return account + session token.
 
         Args:
             email: User's email address.
             password: Clear-text password.
+            client_ip: Client IP address for per-IP rate limiting.
 
         Returns:
             Tuple of (Account, session_token) on success,
             (None, error_message) on failure.
         """
+        # Per-IP rate limiting for unauthenticated login
+        if client_ip is not None and not self._check_ip_rate_limit(
+            client_ip, self._MAX_LOGIN_IP_ATTEMPTS
+        ):
+            _LOGGER.warning("Login rate limit exceeded for IP %s", client_ip)
+            return None, "Too many login attempts; please try again later"
+
         account = self._find_account_by_email(email)
         if account is None:
             return None, "Invalid email or password"

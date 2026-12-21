@@ -3282,7 +3282,9 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                         {"error": "email and password required"},
                     )
                     return
-                login_account, session_token = api._auth_service.login(email, password)
+                login_account, session_token = api._auth_service.login(
+                    email, password, client_ip=self.client_address[0]
+                )
                 if login_account is None:
                     self._send_json(
                         HTTPStatus.UNAUTHORIZED,
