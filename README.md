@@ -9,6 +9,8 @@ One infrastructure layer. Connected AI systems.
 
 It provides a shared infrastructure layer between AI agents and the resources they interact with — so teams stop managing models, agents, APIs, external services, tools, and project-specific context as disconnected silos.
 
+> **Branch scope:** This branch contains the Python application build only (`src/`, packaging, Docker/launcher scripts). The Rust workspace is maintained on `rust`; `main` contains both builds.
+
 ## What ModelBridge is
 
 ModelBridge is a local-first control plane for connected AI systems. Agents and applications reach models, providers, platforms, and external APIs through ModelBridge instead of talking to each resource directly. ModelBridge handles routing, permission checks, context transformation, credential storage, and audit logging in one place.
@@ -230,14 +232,15 @@ See also `docs/architecture/ARCHITECTURE.md` for the Track A Core / Track B Secu
 
 ## Repository branches
 
-- `main` — default branch; current release baseline.
-- `modelbridge-maturity` — ahead of `main` with in-development M4 milestone work (credential revocation, production-safe backend, integration API, isolation tests) not yet merged to `main`.
+- `main` — default branch; the combined build with both the Python application and the Rust workspace.
+- `python` — Python application build only (`src/`, `pyproject.toml`, packaging, Docker/launcher scripts); no Rust workspace.
+- `rust` — Rust workspace build only (`rust/`, 12 crates); no Python application tree or packaging.
 
-This README describes the product as implemented on the current baseline; features in development only on `modelbridge-maturity` are not advertised as currently available.
+This README describes the Python application as implemented on the current baseline. The Rust workspace is documented on `rust`; use `main` when you need both builds in one tree.
 
 ## Roadmap
 
-The existing 20-phase roadmap plus MB-2 and MB-3 extensions are retained in `docs/PHASE_STATUS.md`. Completed work is not duplicated as future work. In-development M4 items live on `modelbridge-maturity`.
+The existing 20-phase roadmap plus MB-2 and MB-3 extensions are retained in `docs/PHASE_STATUS.md`. Completed work is not duplicated as future work. In-development M4 items are tracked in `docs/ROADMAP.md` and delivered through pull requests; there is no separate maturity branch.
 
 ## Contributing
 
