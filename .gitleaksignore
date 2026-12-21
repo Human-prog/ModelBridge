@@ -19,6 +19,11 @@ c7a251a424dd5e1d8d3f2157be7031cdda00df9a:SECURITY_SANDBOX.md:curl-auth-header:89
 # verify the redaction pipeline). These are truncated placeholders
 # like "sk-liv...cdef", not real secrets. Added to allowlist because
 # gitleaks detects them as high-entropy generic-api-key matches.
+# Entry for original commit 636b818:
 636b818927f5bd9f0a535c421ca9a492a845db11:rust/crates/modelbridge-context/src/models.rs:generic-api-key:437
 636b818927f5bd9f0a535c421ca9a492a845db11:rust/crates/modelbridge-context/src/transform.rs:generic-api-key:455
 636b818927f5bd9f0a535c421ca9a492a845db11:rust/crates/modelbridge-context/src/transform.rs:generic-api-key:493
+# Entry for merge commit 0ab20fd (PR #8 merge):
+0ab20fd086fe20a1a6e21d5bb226599b20d1e426:rust/crates/modelbridge-context/src/models.rs:generic-api-key:437
+0ab20fd086fe20a1a6e21d5bb226599b20d1e426:rust/crates/modelbridge-context/src/transform.rs:generic-api-key:455
+0ab20fd086fe20a1a6e21d5bb226599b20d1e426:rust/crates/modelbridge-context/src/transform.rs:generic-api-key:493
