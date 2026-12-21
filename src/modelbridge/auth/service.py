@@ -12,6 +12,8 @@ import hmac
 import json
 import logging
 import os
+import threading
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -71,26 +73,58 @@ class AuthService:
         self._paths = resolve_paths()
         self._storage = storage_engine or StorageEngine(state_dir=self._paths.storage_dir)
         self._ip_attempts: dict[str, list[float]] = {}
+        self._ip_attempts_lock = threading.Lock()
 
     def _check_ip_rate_limit(self, client_ip: str, max_attempts: int) -> bool:
         """Check per-IP rate limit for unauthenticated endpoints.
 
         Returns True if the request is allowed, False if rate-limited.
+        Every call counts as an attempt, including successful requests.
         """
-        import time
+        with self._ip_attempts_lock:
+            now = time.monotonic()
+            window_start = now - self._IP_WINDOW_SECONDS
+            attempts = self._ip_attempts.get(client_ip, [])
+            # Prune old attempts outside the window
+            attempts = [t for t in attempts if t > window_start]
+            if len(attempts) >= max_attempts:
+                _LOGGER.warning("Rate limit exceeded for IP %s", client_ip)
+                self._ip_attempts[client_ip] = attempts
+                return False
+            attempts.append(now)
+            self._ip_attempts[client_ip] = attempts
+            return True
 
+    def _ip_rate_limit_remaining(self, client_ip: str, max_attempts: int) -> bool:
+        """Return True if *client_ip* has attempts left, without recording one.
+
+        Used by login so successful authentications do not consume the
+        per-IP budget; failures are recorded separately with
+        :meth:`_record_ip_attempt`.
+        """
+        with self._ip_attempts_lock:
+            now = time.monotonic()
+            window_start = now - self._IP_WINDOW_SECONDS
+            attempts = self._ip_attempts.get(client_ip, [])
+            attempts[:] = [t for t in attempts if t > window_start]
+            if len(attempts) >= max_attempts:
+                _LOGGER.warning("Login rate limit exceeded for IP %s", client_ip)
+                return False
+            return True
+
+    def _record_ip_attempt(self, client_ip: str) -> None:
+        """Record one failed login attempt for *client_ip*."""
         now = time.monotonic()
         window_start = now - self._IP_WINDOW_SECONDS
-        attempts = self._ip_attempts.get(client_ip, [])
-        # Prune old attempts outside the window
-        attempts = [t for t in attempts if t > window_start]
-        if len(attempts) >= max_attempts:
-            _LOGGER.warning("Rate limit exceeded for IP %s", client_ip)
-            self._ip_attempts[client_ip] = attempts
-            return False
-        attempts.append(now)
-        self._ip_attempts[client_ip] = attempts
-        return True
+        with self._ip_attempts_lock:
+            attempts = self._ip_attempts.setdefault(client_ip, [])
+            attempts[:] = [t for t in attempts if t > window_start]
+            attempts.append(now)
+
+    @property
+    def rate_limit_retry_after(self) -> int:
+        """Seconds to wait before another login attempt is accepted."""
+        return max(1, int(self._IP_WINDOW_SECONDS))
 
     # ---- Account management ----
 
@@ -246,20 +280,30 @@ class AuthService:
         Returns:
             Tuple of (Account, session_token) on success,
             (None, error_message) on failure.
+
+        Raises:
+            RateLimitError: if *client_ip* has exhausted its per-IP attempts
+                within the current window. Successful logins do not consume
+                budget; failures do.
         """
-        # Per-IP rate limiting for unauthenticated login
-        if client_ip is not None and not self._check_ip_rate_limit(
+        # Per-IP rate limiting for unauthenticated login. Successful
+        # logins intentionally do not count, so active users are not locked
+        # out by a busy IP; failed attempts do.
+        if client_ip is not None and not self._ip_rate_limit_remaining(
             client_ip, self._MAX_LOGIN_IP_ATTEMPTS
         ):
-            _LOGGER.warning("Login rate limit exceeded for IP %s", client_ip)
-            return None, "Too many login attempts; please try again later"
+            raise RateLimitError("Too many login attempts; please try again later")
 
         account = self._find_account_by_email(email)
         if account is None:
+            if client_ip is not None:
+                self._record_ip_attempt(client_ip)
             return None, "Invalid email or password"
 
         # Check if account is locked
         if self.is_account_locked(account.login_attempts, account.locked_until):
+            if client_ip is not None:
+                self._record_ip_attempt(client_ip)
             return None, "Account locked due to too many failed login attempts. Try again later."
 
         # Verify password
@@ -274,6 +318,9 @@ class AuthService:
             # Persist updated attempt count
             storage_account = account.to_storage_dict()
             self._storage.upsert_account(storage_account)
+
+            if client_ip is not None:
+                self._record_ip_attempt(client_ip)
 
             return None, "Invalid email or password"
 
@@ -300,6 +347,15 @@ class AuthService:
             return False
         if locked_until is None:
             return False
+        # Accounts loaded from storage have locked_until serialized as an
+        # ISO string; accept that form so lockouts survive restarts.
+        if isinstance(locked_until, str):
+            try:
+                locked_until = datetime.fromisoformat(locked_until)
+            except ValueError:
+                return False
+        if locked_until.tzinfo is None:
+            locked_until = locked_until.replace(tzinfo=UTC)
         return datetime.now(UTC) < locked_until
 
     @staticmethod
