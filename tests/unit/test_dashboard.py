@@ -106,10 +106,15 @@ class TestDashboardPage:
         dashboard = LocalDashboard()
         html = dashboard.get_dashboard_html()
         urls = re.findall(r"https?://[^\s\"'<)`]+", html)
+        # SVG namespace URIs (w3.org/2000/svg) are XML identifiers, not
+        # network resources -- allow them so the test stays focused on
+        # actual external fetches.
+        EXTERNAL_URL_EXCEPTIONS = {"http://www.w3.org/2000/svg"}
         external = [
             url
             for url in urls
-            if not url.startswith(("http://127.0.0.1", "http://localhost", "http://${API_HOST}"))
+            if url not in EXTERNAL_URL_EXCEPTIONS
+            and not url.startswith(("http://127.0.0.1", "http://localhost", "http://${API_HOST}"))
         ]
         assert external == []
 
