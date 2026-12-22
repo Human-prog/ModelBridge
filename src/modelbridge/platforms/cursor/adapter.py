@@ -181,7 +181,7 @@ class CursorAdapter:
             notes=(
                 "Cursor configuration not verified on this machine; inspect "
                 "returns UNKNOWN.  Install Cursor and verify its documented "
-                "configuration surface before using this adapter."
+                "configuration surface before using this adapter.",
             ),
         )
 
@@ -198,7 +198,7 @@ class CursorAdapter:
             notes=(
                 "Cursor platform adapter: no verified configuration mechanisms "
                 "available (Phase 7).  Plan refuses until Cursor's documented "
-                "configuration surface is verified against a real installation."
+                "configuration surface is verified against a real installation.",
             ),
             created_at=dt_datetime.now(UTC),
         )

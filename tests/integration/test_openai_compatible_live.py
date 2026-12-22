@@ -19,6 +19,7 @@ Three layers, all against real network sockets:
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 import threading
 from collections.abc import Iterator
@@ -44,6 +45,8 @@ from modelbridge.platforms.opencode.adapter import OpenCodeAdapter
 from modelbridge.platforms.opencode.config_file import parse_config_text
 from modelbridge.providers.openai_compatible.adapter import OpenAICompatibleProviderAdapter
 from modelbridge.security.audit import AuditLog
+
+_LOGGER = logging.getLogger(__name__)
 
 _FIXTURE_MODELS: bytes = (
     b'{"object": "list", "data": ['
@@ -232,7 +235,17 @@ class TestFixtureServer:
 def _first_reachable_real_server() -> tuple[OpenAICompatibleProviderAdapter, str]:
     for base_url in _CANDIDATE_BASE_URLS:
         adapter = _adapter(base_url)
-        if adapter.health_check().status is HealthStatus.REACHABLE:
+        if adapter.health_check().status is not HealthStatus.REACHABLE:
+            continue
+        # Health only proves something answers; require an actual model list so
+        # a random HTTP service on a common port is not mistaken for an
+        # OpenAI-compatible server.
+        try:
+            models = adapter.list_models()
+        except Exception as exc:
+            _LOGGER.debug("Skipping %s: %s", base_url, exc)
+            continue
+        if models:
             return adapter, base_url
     pytest.skip(
         "no real OpenAI-compatible server is listening on the common local ports "

@@ -4,24 +4,12 @@ One infrastructure layer. Connected AI systems.
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
-[![Early Access](https://img.shields.io/badge/status-early%20access-orange.svg)](https://modelbridge.modelbridgehq.workers.dev/waitlist)
 
 **ModelBridge** is an open-source AI infrastructure bridge that connects agents, models, tools, APIs, and integrations through centralized infrastructure, permissions, context management, routing, and observability.
 
 It provides a shared infrastructure layer between AI agents and the resources they interact with — so teams stop managing models, agents, APIs, external services, tools, and project-specific context as disconnected silos.
 
-## Get Early Access
-
-> [!IMPORTANT]
-> 🚀 **Join the ModelBridge early-access waitlist:** https://modelbridge.modelbridgehq.workers.dev/waitlist
->
-> Stay informed about development progress, early access opportunities, and upcoming releases.
-
-Interested in ModelBridge?
-
-ModelBridge is building the operating and connectivity layer for AI-powered businesses, bringing together AI agents, models, business tools, integrations, and workflows through a unified infrastructure platform.
-
-We're preparing for early access and looking for developers, AI builders, and teams interested in shaping the future of connected AI infrastructure.
+> **Branch scope:** `main` is the default combined branch: it contains both the Python application (`src/`) and the Rust workspace (`rust/`). The `python` branch is Python-only; the `rust` branch is Rust-only.
 
 ## What ModelBridge is
 
@@ -149,6 +137,26 @@ cd Modelbridge
 pip install -e .
 ```
 
+### Building both on main
+
+`main` contains the Python application and the Rust workspace. Build and test each component:
+
+```bash
+# Python application
+python -m pip install -e ".[dev,marketplace,auth]"
+python -m pytest
+python -m ruff check .
+python -m ruff format --check .
+python -m mypy
+
+# Rust workspace (from the repository root)
+cargo build --workspace --locked --manifest-path rust/Cargo.toml
+cargo test --workspace --locked --no-fail-fast --manifest-path rust/Cargo.toml
+cargo fmt --all --manifest-path rust/Cargo.toml -- --check
+```
+
+The `python` and `rust` branches each contain only their own build.
+
 ### Windows installation
 
 ```bash
@@ -244,22 +252,24 @@ See also `docs/architecture/ARCHITECTURE.md` for the Track A Core / Track B Secu
 
 ## Repository branches
 
-- `main` — default branch; current release baseline.
-- `modelbridge-maturity` — ahead of `main` with in-development M4 milestone work (credential revocation, production-safe backend, integration API, isolation tests) not yet merged to `main`.
+- `main` — default branch; the combined build with both the Python application and the Rust workspace.
+- `python` — Python application build only (`src/`, `pyproject.toml`, packaging, Docker/launcher scripts); no Rust workspace.
+- `rust` — Rust workspace build only (`rust/`, 12 crates); no Python application tree or packaging.
 
-This README describes the product as implemented on the current baseline; features in development only on `modelbridge-maturity` are not advertised as currently available.
+This README describes the default combined branch. `main` contains both the Python application and the Rust workspace; `python` and `rust` are single-language alternatives. Use **Building both on main** for the combined tree.
 
 ## Roadmap
 
-The existing 20-phase roadmap plus MB-2 and MB-3 extensions are retained in `docs/PHASE_STATUS.md`. Completed work is not duplicated as future work. In-development M4 items live on `modelbridge-maturity`.
+The existing 20-phase roadmap plus MB-2 and MB-3 extensions are retained in `docs/PHASE_STATUS.md`. Completed work is not duplicated as future work. In-development M4 items are tracked in `docs/ROADMAP.md` and delivered through pull requests; there is no separate maturity branch.
 
 ## Contributing
 
 1. Fork the repository and create a feature branch from `main`.
-2. Install in editable mode: `pip install -e .`
-3. Run `pytest`, `ruff check`, and `mypy` before submitting changes.
-4. Do not modify `docs/PHASE_STATUS.md` or `docs/architecture/ARCHITECTURE.md` without updating this README to match.
-5. Open a pull request against `main`.
+2. Build and test the branch you are changing. On `main`, run both:
+   - Python: `pip install -e ".[dev,marketplace,auth]"`, then `pytest`, `ruff check`, `ruff format --check`, and `mypy`.
+   - Rust: from `rust/`, `cargo build --workspace --locked`, `cargo test --workspace --locked --no-fail-fast`, and `cargo fmt --all -- --check`.
+3. Do not modify `docs/PHASE_STATUS.md` or `docs/architecture/ARCHITECTURE.md` without updating this README to match.
+4. Open a pull request against `main`.
 
 See the existing documentation links above for deeper technical reference.
 

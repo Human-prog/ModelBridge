@@ -1,0 +1,16 @@
+[package]
+name = "modelbridge-business"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+modelbridge-common = { path = "../modelbridge-common" }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
+chrono = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+tokio-test = { workspace = true }

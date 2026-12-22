@@ -57,6 +57,7 @@ class Account:
 
     __slots__ = (
         "business_ids",
+        "business_ids",
         "cancel_at",
         "created_at",
         "email",

@@ -5,6 +5,7 @@ Phase 1: Resolves tenant from request context (header, subdomain, mTLS cert).
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import Any
 
@@ -12,6 +13,8 @@ from modelbridge.api.middleware.tenant_context import TenantContext
 from modelbridge.auth import Principal
 from modelbridge.persistence.services import Services
 from modelbridge.persistence.tenant import Tenant
+
+logger = logging.getLogger(__name__)
 
 # Header names for tenant identification
 TENANT_HEADER = "X-Tenant-ID"
@@ -54,23 +57,41 @@ class TenantMiddleware:
                 return str(value)
         return None
 
-    def resolve_tenant(self, headers: dict[str, str], host: str | None = None) -> Tenant | None:
+    def resolve_tenant(
+        self,
+        headers: dict[str, str],
+        host: str | None = None,
+        authenticated_account_id: str | None = None,
+        require_auth: bool = False,
+    ) -> Tenant | None:
         """Resolve tenant from request headers and host."""
         # 1. Explicit tenant ID header
         tenant_id = self._header_value(headers, TENANT_HEADER)
         if tenant_id:
-            tenant = self._services.tenants._repos.tenants.get_tenant(tenant_id)
-            if tenant and tenant.get("status") == "active":
-                return Tenant.from_dict(tenant)
-            return None
+            # Require authentication before accepting explicit tenant header
+            if require_auth and not authenticated_account_id:
+                logger.warning(
+                    "X-Tenant-ID header provided without authenticated account; ignoring header"
+                )
+            else:
+                tenant = self._services.tenants._repos.tenants.get_tenant(tenant_id)
+                if tenant and tenant.get("status") == "active":
+                    return Tenant.from_dict(tenant)
+                return None
 
         # 2. Explicit tenant slug header
         tenant_slug = self._header_value(headers, TENANT_SLUG_HEADER)
         if tenant_slug:
-            tenant = self._services.tenants._repos.tenants.get_tenant_by_slug(tenant_slug)
-            if tenant and tenant.get("status") == "active":
-                return Tenant.from_dict(tenant)
-            return None
+            # Require authentication before accepting explicit tenant slug header
+            if require_auth and not authenticated_account_id:
+                logger.warning(
+                    "X-Tenant-Slug header provided without authenticated account; ignoring header"
+                )
+            else:
+                tenant = self._services.tenants._repos.tenants.get_tenant_by_slug(tenant_slug)
+                if tenant and tenant.get("status") == "active":
+                    return Tenant.from_dict(tenant)
+                return None
 
         # 3. Subdomain resolution (if enabled)
         if self._enable_subdomain and host:
