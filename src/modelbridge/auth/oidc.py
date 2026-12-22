@@ -266,10 +266,10 @@ class OIDCClient:
             jwks = self.config.get_jwks()
 
         # Decode and verify
-        jwt = JsonWebToken(["RS256", "RS384", "RS512", "ES256", "ES384", "ES512"])  # type: ignore[no-untyped-call]
+        jwt = JsonWebToken(["RS256", "RS384", "RS512", "ES256", "ES384", "ES512"])
         try:
-            key_set = JsonWebKey.import_key_set(jwks)  # type: ignore[no-untyped-call]
-            claims = jwt.decode(id_token, key_set)  # type: ignore[no-untyped-call]
+            key_set = JsonWebKey.import_key_set(jwks)
+            claims = jwt.decode(id_token, key_set)
             claims.validate()
         except Exception as e:
             raise OIDCError(f"ID token validation failed: {e}", "invalid_id_token", 401) from e
