@@ -1,7 +1,5 @@
 //! Health check types for infrastructure monitor.
 
-use async_trait::async_trait;
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::time::Duration;

@@ -37,25 +37,15 @@ chrono = { version = "0.4", features = ["serde"] }
 bcrypt = "0.11"
 hmac = "0.13"
 sha2 = "0.11"
-rand = "0.8"
 base64 = "0.22"
 hex = "0.4"
 
 # Database (SQLx)
 sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "macros", "migrate"] }
 
-# HTTP (Axum)
-axum = "0.8"
+# HTTP
 tokio = { version = "1", features = ["full"] }
-tower = "0.5"
-hyper = "0.14"
 url = "2"
-
-# Config
-config = "0.13"
-
-# Validation
-validator = "0.16"
 
 # JWT
 jsonwebtoken = "9"
@@ -68,6 +58,3 @@ tokio-test = "0.4"
 
 # CLI
 clap = { version = "4", features = ["derive"] }
-
-# Humantime
-humantime = "2.1"

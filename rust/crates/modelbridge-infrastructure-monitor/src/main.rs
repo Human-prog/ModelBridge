@@ -1,6 +1,5 @@
 //! Infrastructure monitor CLI entry point.
 
-use chrono::Utc;
 use clap::{Parser, Subcommand};
 use modelbridge_infrastructure_monitor::{
     Component,

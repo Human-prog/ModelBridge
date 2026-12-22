@@ -47,12 +47,17 @@ pub fn token_digest(token: &str) -> String {
 }
 
 /// Constant-time comparison of two strings.
+///
+/// Always iterates through all bytes to avoid timing side-channels that
+/// could reveal the length of the compared values.
 pub fn constant_time_compare(a: &str, b: &str) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
     let mut result = 0u8;
-    for (x, y) in a.bytes().zip(b.bytes()) {
+    let len = a.len().max(b.len());
+    let a_bytes = a.as_bytes();
+    let b_bytes = b.as_bytes();
+    for i in 0..len {
+        let x = if i < a_bytes.len() { a_bytes[i] } else { 0 };
+        let y = if i < b_bytes.len() { b_bytes[i] } else { 0 };
         result |= x ^ y;
     }
     result == 0

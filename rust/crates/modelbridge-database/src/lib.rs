@@ -5,9 +5,7 @@
 use modelbridge_common::{ModelBridgeError, errors::ErrorKind};
 use serde::{Deserialize, Serialize};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool};
-use std::collections::HashSet;
 use std::path::Path;
-use std::time::Duration;
 use uuid::Uuid;
 
 /// Result type for database operations.

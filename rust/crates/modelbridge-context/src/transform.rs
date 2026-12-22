@@ -7,7 +7,7 @@
 //! a new ContextPackage that references its predecessor via parent_id,
 //! forming an immutable chain. The source package is never mutated or deleted.
 
-use crate::models::{ContextPackage, ContextPreservationStatus, TransformationType};
+use crate::models::{ContextPackage, TransformationType};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -257,25 +257,10 @@ fn redact_json_values(value: &mut Value) {
 }
 
 /// Redact text by replacing known credential patterns.
+///
+/// Delegates to ``modelbridge_common::redact_text`` for consistency.
 fn redact_text(text: &str) -> String {
-    let mut result = text.to_string();
-    let patterns = [
-        ("sk-", "[REDACTED]"),
-        ("pk-", "[REDACTED]"),
-        ("ghp_", "[REDACTED]"),
-        ("github_", "[REDACTED]"),
-        ("glpat-", "[REDACTED]"),
-        ("xoxb-", "[REDACTED]"),
-        ("xoxp-", "[REDACTED]"),
-        ("bearer ", "[REDACTED] "),
-        ("authorization:", "[REDACTED]:"),
-    ];
-    for (pattern, replacement) in &patterns {
-        if result.to_lowercase().contains(&pattern.to_lowercase()) {
-            result = result.replace(pattern, replacement);
-        }
-    }
-    result
+    modelbridge_common::redact_text(text)
 }
 
 /// Produce a bounded summary of content; keeps original keys for recoverability.

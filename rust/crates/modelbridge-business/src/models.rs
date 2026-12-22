@@ -2,6 +2,7 @@
 //!
 //! Ported from Python `modelbridge.business.models`.
 
+pub use modelbridge_common::ProjectStage;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -19,28 +20,6 @@ impl std::fmt::Display for BusinessStatus {
             BusinessStatus::Active => write!(f, "active"),
             BusinessStatus::Suspended => write!(f, "suspended"),
             BusinessStatus::Closed => write!(f, "closed"),
-        }
-    }
-}
-
-/// Project stage enum.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ProjectStage {
-    Planning,
-    Active,
-    OnHold,
-    Completed,
-    Cancelled,
-}
-
-impl std::fmt::Display for ProjectStage {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ProjectStage::Planning => write!(f, "planning"),
-            ProjectStage::Active => write!(f, "active"),
-            ProjectStage::OnHold => write!(f, "on_hold"),
-            ProjectStage::Completed => write!(f, "completed"),
-            ProjectStage::Cancelled => write!(f, "cancelled"),
         }
     }
 }

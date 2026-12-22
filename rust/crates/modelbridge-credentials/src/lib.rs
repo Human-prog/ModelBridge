@@ -6,7 +6,6 @@
 //! all store/revoke/rotate operations return errors. Raw secrets are never
 //! persisted to disk in plaintext.
 
-use async_trait::async_trait;
 use chrono::Utc;
 use modelbridge_common::{ModelBridgeError, errors::ErrorKind};
 use serde::{Deserialize, Serialize};

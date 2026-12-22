@@ -2,7 +2,7 @@
 //!
 //! Ported from Python `modelbridge.permissions`.
 
-use modelbridge_common::{ModelBridgeError, errors::ErrorKind};
+use modelbridge_common::ModelBridgeError;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 

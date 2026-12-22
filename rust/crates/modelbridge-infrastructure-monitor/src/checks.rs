@@ -1,10 +1,6 @@
 //! Built-in health checks for infrastructure monitor.
 
-use crate::check::{
-    CheckContext, CheckId, Component, HealthCheck, HealthCheckRunner, HealthStatus,
-};
-use async_trait::async_trait;
-use chrono::Utc;
+use crate::check::{CheckContext, CheckId, HealthCheck, HealthCheckRunner, HealthStatus};
 use std::time::Instant;
 
 /// A check that always reports healthy.
@@ -77,7 +73,7 @@ impl Default for CompositeCheckRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::check::CheckContext;
+    use crate::check::{CheckContext, Component};
 
     #[tokio::test]
     async fn always_healthy_check() {

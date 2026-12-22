@@ -8,7 +8,6 @@ rust-version.workspace = true
 # Shared types and errors
 modelbridge-common = { path = "../modelbridge-common" }
 modelbridge-database = { path = "../modelbridge-database" }
-modelbridge-tenancy = { path = "../modelbridge-tenancy" }
 
 # Serialization
 serde = { workspace = true, features = ["derive"] }
@@ -22,10 +21,6 @@ sqlx = { workspace = true, features = ["sqlite"] }
 
 # Error handling
 thiserror = { workspace = true }
-anyhow = { workspace = true }
-
-# Validation
-validator = { workspace = true }
 
 [dev-dependencies]
 tokio-test = { workspace = true }

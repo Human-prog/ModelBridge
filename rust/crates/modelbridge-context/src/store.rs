@@ -8,7 +8,6 @@
 
 use serde_json::Value;
 use sqlx::SqlitePool;
-use std::path::Path;
 
 use crate::models::ContextPackage;
 use modelbridge_database;

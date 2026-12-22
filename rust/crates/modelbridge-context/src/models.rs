@@ -5,7 +5,7 @@
 //! The canonical context representation is the provider- and agent-independent
 //! schema that ModelBridge uses to carry working state between AI systems.
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -329,26 +329,10 @@ fn redact_json_values(value: &mut serde_json::Value) {
 }
 
 /// Redact text by replacing known credential patterns.
+///
+/// Delegates to ``modelbridge_common::redact_text`` for consistency.
 fn redact_text(text: &str) -> String {
-    let mut result = text.to_string();
-    // Replace known secret patterns
-    let patterns = [
-        ("sk-", "[REDACTED]"),
-        ("pk-", "[REDACTED]"),
-        ("ghp_", "[REDACTED]"),
-        ("github_", "[REDACTED]"),
-        ("glpat-", "[REDACTED]"),
-        ("xoxb-", "[REDACTED]"),
-        ("xoxp-", "[REDACTED]"),
-        ("bearer ", "[REDACTED] "),
-        ("authorization:", "[REDACTED]:"),
-    ];
-    for (pattern, replacement) in &patterns {
-        if result.to_lowercase().contains(&pattern.to_lowercase()) {
-            result = result.replace(pattern, replacement);
-        }
-    }
-    result
+    modelbridge_common::redact_text(text)
 }
 
 /// Compute SHA-256 integrity checksum of a package's canonical serialization.

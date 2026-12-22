@@ -2,7 +2,6 @@
 //!
 //! Ported from Python `modelbridge.core.transactions`.
 
-use async_trait::async_trait;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

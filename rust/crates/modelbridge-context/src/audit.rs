@@ -6,10 +6,7 @@
 //! transform, and recovery events.
 
 use serde_json::Value;
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-
-use crate::models::ContextPackage;
 
 /// Event types for context audit log.
 pub const EVENT_STORE: &str = "context.store";
@@ -202,25 +199,10 @@ impl ContextAuditLog {
 }
 
 /// Redact text by replacing known credential patterns.
+///
+/// Delegates to ``modelbridge_common::redact_text`` for consistency.
 fn redact_text(text: &str) -> String {
-    let mut result = text.to_string();
-    let patterns = [
-        ("sk-", "[REDACTED]"),
-        ("pk-", "[REDACTED]"),
-        ("ghp_", "[REDACTED]"),
-        ("github_", "[REDACTED]"),
-        ("glpat-", "[REDACTED]"),
-        ("xoxb-", "[REDACTED]"),
-        ("xoxp-", "[REDACTED]"),
-        ("bearer ", "[REDACTED] "),
-        ("authorization:", "[REDACTED]:"),
-    ];
-    for (pattern, replacement) in &patterns {
-        if result.to_lowercase().contains(&pattern.to_lowercase()) {
-            result = result.replace(pattern, replacement);
-        }
-    }
-    result
+    modelbridge_common::redact_text(text)
 }
 
 #[cfg(test)]

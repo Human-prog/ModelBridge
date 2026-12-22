@@ -2,7 +2,6 @@
 //!
 //! Ported from Python `modelbridge.workspaces.service`.
 
-use crate::models::{Business, Project};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 

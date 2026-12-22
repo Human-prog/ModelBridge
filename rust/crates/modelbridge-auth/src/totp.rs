@@ -2,7 +2,8 @@
 //!
 //! Ported from Python `modelbridge.auth.totp`.
 
-use chrono::{TimeZone, Utc};
+use chrono::Utc;
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use thiserror::Error;
 
@@ -67,14 +68,12 @@ impl TotpManager {
     }
 
     fn generate_code(&self, counter: i64) -> u32 {
-        use sha2::{Digest, Sha256};
-        let mut hasher = Sha256::new();
-        hasher.update(&self.secret);
-        hasher.update(&counter.to_be_bytes());
-        let result = hasher.finalize();
-        let code_bytes = result.as_slice();
+        let mut mac = Hmac::<Sha256>::new_from_slice(&self.secret).expect("HMAC key length");
+        mac.update(&counter.to_be_bytes());
+        let result = mac.finalize();
+        let code_bytes = result.into_bytes();
 
-        // Dynamic truncation (RFC 4226 simplified)
+        // Dynamic truncation (RFC 4226)
         let offset = (code_bytes[code_bytes.len() - 1] & 0x0f) as usize;
         let truncated = u32::from_be_bytes([
             code_bytes[offset],
