@@ -476,7 +476,10 @@ mod tests {
         let serialized = serde_json::to_string(&derived.content).unwrap();
         assert!(!serialized.contains("sk-live-1234567890abcdef"));
         assert!(serialized.contains("[REDACTED]"));
-        assert_eq!(derived.parent_id.as_deref(), Some(source.package_id.as_str()));
+        assert_eq!(
+            derived.parent_id.as_deref(),
+            Some(source.package_id.as_str())
+        );
 
         let recovered = transformer
             .recover_original(&derived.package_id)
