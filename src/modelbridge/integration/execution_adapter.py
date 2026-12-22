@@ -94,6 +94,7 @@ class IntegrationExecutionAdapter:
         record = InvocationRecord(
             capability_id=capability_id,
             timestamp=datetime.now(UTC).isoformat(),
+            ok=True,
             connector_id=connector_id or "",
             params_hash=params_hash,
         )
