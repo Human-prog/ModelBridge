@@ -141,8 +141,19 @@ class TestInProcessTestBackend:
         policy = SandboxPolicy(component_id="test")
         info = backend.launch(policy, [sys.executable, "-c", "pass"], {})
 
-        # Should not raise
-        backend.apply_resource_limits(info, {ResourceLimit.MEMORY_MB: 128})
+        # The in-process double must not alter the host process rlimits:
+        # lowering RLIMIT_AS here would constrain the pytest worker itself.
+        if sys.platform != "win32":
+            import resource
+
+            original = resource.getrlimit(resource.RLIMIT_AS)
+            # Should not raise
+            backend.apply_resource_limits(info, {ResourceLimit.MEMORY_MB: 128})
+            assert resource.getrlimit(resource.RLIMIT_AS) == original
+        else:
+            backend.apply_resource_limits(info, {ResourceLimit.MEMORY_MB: 128})
+
+        backend.terminate(info)
 
 
 class TestSandboxManager:
