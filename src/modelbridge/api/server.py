@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import hashlib
 import json
 import logging
 import os
@@ -39,7 +40,7 @@ from modelbridge.api.middleware.tenant_context import TenantContext
 from modelbridge.auth import Principal
 from modelbridge.auth.account import AccountAlreadyExistsError, can_use_feature, plan_tier
 from modelbridge.auth.oidc import OIDCClient, OIDCConfig, OIDCError
-from modelbridge.auth.service import AuthService
+from modelbridge.auth.service import AuthService, RateLimitError
 from modelbridge.auth.webauthn import (
     WebAuthnConfig,
     WebAuthnError,
@@ -368,6 +369,7 @@ class LocalAPIServer:
         audit_logger: AuditLogger | None = None,
         audit_path: Path | None = None,
         allow_remote: bool = False,
+        trust_forwarded_for: bool = False,
         auth_token: str | None = None,
         production_mode: bool = True,
         audit_retention_days: int = 90,
@@ -392,6 +394,7 @@ class LocalAPIServer:
         self.host = host
         self.port = port
         self.allow_remote = allow_remote
+        self.trust_forwarded_for = trust_forwarded_for
         configured_token = (
             auth_token if auth_token is not None else os.environ.get("MODELBRIDGE_API_TOKEN")
         )
@@ -429,6 +432,7 @@ class LocalAPIServer:
         # Durable JSON storage layer (Milestone 2) — lazily initialized.
         self._storage_engine: StorageEngine | None = None
         self._repos: Repositories | None = None
+        self._dashboard_router: Any | None = None
         self._services: Services | None = None
         self._capability_gateway: CapabilityExecutionService | None = None
         # Milestone 4 integration components
@@ -569,6 +573,16 @@ class LocalAPIServer:
             if self._tenant_middleware:
                 self._tenant_middleware._default_tenant_id = self._default_tenant_id
         return self._tenant_middleware
+
+    @property
+    def dashboard_router(self) -> Any:
+        """Lazily constructed router for the versioned ``/api/v1`` API."""
+
+        if self._dashboard_router is None:
+            from modelbridge.dashboard_api import build_dashboard_router
+
+            self._dashboard_router = build_dashboard_router(self)
+        return self._dashboard_router
 
     def ensure_default_tenant(self) -> Tenant | None:
         """Create and return a default tenant for local development."""
@@ -2865,6 +2879,71 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def _client_ip(self) -> str:
+        """Return the client IP, honoring a trusted proxy header when enabled."""
+        api = getattr(self.server, "api", self.server)
+        if getattr(api, "trust_forwarded_for", False) or getattr(
+            self, "trust_forwarded_for", False
+        ):
+            forwarded = self.headers.get("X-Forwarded-For")
+            if forwarded:
+                return forwarded.split(",", 1)[0].strip()
+        return self.client_address[0]
+
+    def _handle_login(self) -> None:
+        """Handle the public login endpoint (POST /auth/login)."""
+        api = self.server.api
+        try:
+            payload = json.loads(self._cached_body or b"")
+            email = str(payload.get("email", "") or "").strip()
+            password = str(payload.get("password", "") or "")
+            if not email or not password:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "email and password required"})
+                return
+            login_account, session_token = api._auth_service.login(
+                email, password, client_ip=self._client_ip()
+            )
+            if login_account is None:
+                self._send_json(
+                    HTTPStatus.UNAUTHORIZED,
+                    {"error": session_token or "Invalid credentials"},
+                )
+                return
+            if not login_account.is_verified:
+                if api.production_mode:
+                    revoke = getattr(api._auth_service, "revoke_session", None)
+                    if revoke and session_token:
+                        revoke(session_token)
+                    self._send_json(
+                        HTTPStatus.FORBIDDEN,
+                        {"error": "email address is not verified"},
+                    )
+                    return
+                # Local/dev installs auto-verify on successful login, matching
+                # the /auth/signup handler (proof-of-email is not required).
+                login_account.is_verified = True
+                api._auth_service._storage.upsert_account(login_account.to_storage_dict())
+                session_token = api._auth_service._generate_session_token(login_account)
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "account_id": login_account.id,
+                    "email": login_account.email,
+                    "verified": login_account.is_verified,
+                    "session_token": session_token,
+                },
+            )
+        except RateLimitError as exc:
+            self._send_json(
+                HTTPStatus.TOO_MANY_REQUESTS,
+                {"error": str(exc)},
+                headers={"Retry-After": str(api._auth_service.rate_limit_retry_after)},
+            )
+            return
+        except (json.JSONDecodeError, ValueError) as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+
     def _check_public_auth_rate_limit(self) -> bool:
         """Limit unauthenticated signup/login attempts by peer address."""
         peer = str(self.client_address[0]) if self.client_address else "unknown"
@@ -3495,48 +3574,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
         if path == "/auth/login":
-            if not self._check_public_auth_rate_limit():
-                return
-            try:
-                payload = json.loads(self._cached_body or b"")
-            except (json.JSONDecodeError, ValueError):
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
-                return
-            if not isinstance(payload, dict):
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
-                return
-            email = str(payload.get("email", "") or "").strip()
-            password = str(payload.get("password", "") or "")
-            if not email or not password:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "email and password required"})
-                return
-            try:
-                login_account, session_token = api._auth_service.login(email, password)
-                if login_account is None:
-                    self._send_json(
-                        HTTPStatus.UNAUTHORIZED,
-                        {"error": session_token or "Invalid credentials"},
-                    )
-                    return
-                if not login_account.is_verified:
-                    if session_token:
-                        api._auth_service.revoke_session(session_token)
-                    self._send_json(
-                        HTTPStatus.FORBIDDEN,
-                        {"error": "email address is not verified"},
-                    )
-                    return
-                self._send_json(
-                    HTTPStatus.OK,
-                    {
-                        "account_id": login_account.id,
-                        "email": login_account.email,
-                        "verified": login_account.is_verified,
-                        "session_token": session_token,
-                    },
-                )
-            except (json.JSONDecodeError, ValueError) as exc:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            self._handle_login()
             return
         if path == "/auth/verify-session":
             try:
@@ -3648,7 +3686,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             if not token:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "token required"})
                 return
-            if api._auth_service.verify_email(token):
+            if api._auth_service.verify_email(token, hashlib.sha256(token.encode()).hexdigest()):
                 self._send_json(HTTPStatus.OK, {"verified": True})
             else:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid or expired token"})

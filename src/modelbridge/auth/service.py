@@ -13,6 +13,8 @@ import json
 import logging
 import os
 import secrets
+import threading
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -77,6 +79,16 @@ _EMAIL_VERIFICATION_COLLECTION = "email_verifications"
 _SESSION_COLLECTION = "sessions"
 _TOKEN_TTL_HOURS = 24
 
+# Per-IP login budget for the HTTP login endpoint.  Failures consume the
+# budget; successful logins do not.  Mirrors the HTTP handler's expectations
+# (RateLimitError is mapped to 429 by the API server).
+_MAX_LOGIN_IP_ATTEMPTS = 10
+_IP_WINDOW_SECONDS = 300
+
+
+class RateLimitError(Exception):
+    """Raised when a client exceeds its per-IP login attempt budget."""
+
 
 class AuthService:
     """Local authentication service with password-based accounts."""
@@ -84,6 +96,31 @@ class AuthService:
     def __init__(self, storage_engine: StorageEngine | None = None) -> None:
         self._paths = resolve_paths()
         self._storage = storage_engine or StorageEngine(state_dir=self._paths.storage_dir)
+        self._ip_attempts: dict[str, list[float]] = {}
+        self._ip_attempts_lock = threading.Lock()
+
+    @property
+    def rate_limit_retry_after(self) -> int:
+        """Seconds to wait before another login attempt is accepted."""
+        return _IP_WINDOW_SECONDS
+
+    def _ip_rate_limit_remaining(self, client_ip: str, max_attempts: int) -> bool:
+        """Return True when client_ip has budget left in the current window."""
+        with self._ip_attempts_lock:
+            now = time.monotonic()
+            window_start = now - _IP_WINDOW_SECONDS
+            attempts = [t for t in self._ip_attempts.get(client_ip, []) if t > window_start]
+            self._ip_attempts[client_ip] = attempts
+            return len(attempts) < max_attempts
+
+    def _record_ip_attempt(self, client_ip: str) -> None:
+        """Record one failed login attempt for client_ip."""
+        with self._ip_attempts_lock:
+            now = time.monotonic()
+            window_start = now - _IP_WINDOW_SECONDS
+            attempts = [t for t in self._ip_attempts.get(client_ip, []) if t > window_start]
+            attempts.append(now)
+            self._ip_attempts[client_ip] = attempts
 
     # ---- Account management ----
 
@@ -215,23 +252,39 @@ class AuthService:
 
     # ---- Authentication ----
 
-    def login(self, email: str, password: str) -> tuple[Account | None, str | None]:
+    def login(
+        self,
+        email: str,
+        password: str,
+        client_ip: str | None = None,
+    ) -> tuple[Account | None, str | None]:
         """Authenticate a user and return account + session token.
 
         Args:
             email: User's email address.
             password: Clear-text password.
+            client_ip: Optional client IP for the per-IP login budget.
 
         Returns:
             Tuple of (Account, session_token) on success,
-            (None, error_message) on failure.
+            (None, error_message) on failure.  Raises RateLimitError when
+            the client IP has exhausted its attempt budget.
         """
+        if client_ip is not None and not self._ip_rate_limit_remaining(
+            client_ip, _MAX_LOGIN_IP_ATTEMPTS
+        ):
+            raise RateLimitError("Too many login attempts; please try again later")
+
         account = self._find_account_by_email(email)
         if account is None:
+            if client_ip is not None:
+                self._record_ip_attempt(client_ip)
             return None, "Invalid email or password"
 
         # Check if account is locked
         if self.is_account_locked(account.login_attempts, account.locked_until):
+            if client_ip is not None:
+                self._record_ip_attempt(client_ip)
             return None, "Account locked due to too many failed login attempts. Try again later."
 
         # Verify password
@@ -246,6 +299,9 @@ class AuthService:
             # Persist updated attempt count
             storage_account = account.to_storage_dict()
             self._storage.upsert_account(storage_account)
+
+            if client_ip is not None:
+                self._record_ip_attempt(client_ip)
 
             return None, "Invalid email or password"
 
@@ -266,10 +322,14 @@ class AuthService:
         return account, session_token
 
     @staticmethod
-    def is_account_locked(login_attempts: int, locked_until: datetime | None) -> bool:
+    def is_account_locked(login_attempts: int, locked_until: datetime | str | None) -> bool:
         """Check if an account is currently locked out."""
         if login_attempts < _MAX_LOGIN_ATTEMPTS:
             return False
+        if locked_until is None:
+            return False
+        if isinstance(locked_until, str):
+            locked_until = _parse_utc(locked_until)
         if locked_until is None:
             return False
         return datetime.now(UTC) < locked_until
