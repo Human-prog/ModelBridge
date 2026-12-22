@@ -21,6 +21,7 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import Any, cast
 
 from modelbridge.contracts.connector_v1 import (
     AuthScheme,
@@ -41,6 +42,17 @@ class RESTConnectorError(ConnectorError):
 
 class RESTConnectorUnreachableError(ConnectorError):
     """The REST endpoint could not be reached."""
+
+
+_MAX_RESPONSE_BYTES = 10 * 1024 * 1024
+
+
+def _read_bounded(response: Any) -> bytes:
+    """Read a response without allowing an endpoint to exhaust memory."""
+    raw = response.read(_MAX_RESPONSE_BYTES + 1)
+    if len(raw) > _MAX_RESPONSE_BYTES:
+        raise RESTConnectorError("REST response exceeds the 10 MiB limit")
+    return cast(bytes, raw)
 
 
 class RESTConnector(ConnectorAdapter):
@@ -159,7 +171,7 @@ class RESTConnector(ConnectorAdapter):
         try:
             req = urllib.request.Request(url, data=body, method=method, headers=req_headers)  # noqa: S310
             with urllib.request.urlopen(req, timeout=self._timeout) as resp:  # noqa: S310 # nosec
-                raw = resp.read()
+                raw = _read_bounded(resp)
                 latency_ms = (time.perf_counter() - start) * 1000
                 try:
                     parsed = json.loads(raw.decode("utf-8"))

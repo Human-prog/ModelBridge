@@ -10,6 +10,7 @@ from collections.abc import Callable
 from typing import Any
 
 from modelbridge.api.middleware.tenant_context import TenantContext
+from modelbridge.auth import Principal
 from modelbridge.persistence.services import Services
 from modelbridge.persistence.tenant import Tenant
 
@@ -41,6 +42,21 @@ class TenantMiddleware:
         self._default_tenant_id = default_tenant_id
         self._enable_subdomain = enable_subdomain
 
+    @staticmethod
+    def _header_value(headers: Any, name: str) -> str | None:
+        """Case-insensitive header lookup for dict-like / HTTPMessage inputs."""
+        if headers is None:
+            return None
+        target = name.lower()
+        try:
+            items = headers.items()
+        except AttributeError:
+            return None
+        for key, value in items:
+            if str(key).lower() == target:
+                return str(value)
+        return None
+
     def resolve_tenant(
         self,
         headers: dict[str, str],
@@ -50,7 +66,7 @@ class TenantMiddleware:
     ) -> Tenant | None:
         """Resolve tenant from request headers and host."""
         # 1. Explicit tenant ID header
-        tenant_id = headers.get(TENANT_HEADER.lower())
+        tenant_id = self._header_value(headers, TENANT_HEADER)
         if tenant_id:
             # Require authentication before accepting explicit tenant header
             if require_auth and not authenticated_account_id:
@@ -64,7 +80,7 @@ class TenantMiddleware:
                 return None
 
         # 2. Explicit tenant slug header
-        tenant_slug = headers.get(TENANT_SLUG_HEADER.lower())
+        tenant_slug = self._header_value(headers, TENANT_SLUG_HEADER)
         if tenant_slug:
             # Require authentication before accepting explicit tenant slug header
             if require_auth and not authenticated_account_id:
@@ -92,6 +108,31 @@ class TenantMiddleware:
                 return Tenant.from_dict(tenant)
 
         return None
+
+    def validate_tenant_membership(self, tenant: Tenant, principal: Principal | None) -> bool:
+        """Validate that a principal is a member of the given tenant.
+
+        Loopback (local) principals are trusted for local development.
+        Remote principals must have an explicit membership in the tenant
+        (workspace membership or direct tenant membership).
+        """
+        if principal is None:
+            return False
+
+        # Local development context: loopback principal is fully trusted
+        if principal.source == "loopback":
+            return True
+
+        # Remote principals: check workspace membership via services
+        if principal.source in ("remote", "mtls", "oidc", "webauthn"):
+            try:
+                membership = self._services.workspaces.get_user_role(tenant.id, principal.id)
+                return membership is not None
+            except (AttributeError, KeyError, ValueError):
+                # Workspace service not available or no membership record
+                return False
+
+        return False
 
     def _extract_subdomain(self, host: str) -> str | None:
         """Extract subdomain from Host header (e.g., 'acme.example.com' -> 'acme')."""

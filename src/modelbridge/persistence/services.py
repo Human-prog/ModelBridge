@@ -23,6 +23,7 @@ from modelbridge.persistence.tenant import (
     IdentityProvider,
     TenantQuotas,
 )
+from modelbridge.workspaces.service import WorkspaceService
 
 
 class ServiceError(ModelBridgeError):
@@ -539,6 +540,7 @@ class Services:
         self.workflows = WorkflowService(repos)
         self.executions = ExecutionService(repos)
         self.audits = AuditService(repos)
+        self.workspaces = WorkspaceService()
 
     @property
     def repos(self) -> Repositories:

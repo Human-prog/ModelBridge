@@ -1159,7 +1159,10 @@ name = "modelbridge"
 version = "1.0.0"
 source = { editable = "." }
 dependencies = [
+    { name = "argon2-cffi" },
+    { name = "authlib" },
     { name = "bcrypt" },
+    { name = "cryptography" },
     { name = "httpx" },
     { name = "json5" },
     { name = "keyring" },
@@ -1168,17 +1171,12 @@ dependencies = [
     { name = "qrcode" },
     { name = "rich" },
     { name = "typer" },
+    { name = "webauthn" },
 ]
 
 [package.optional-dependencies]
 auth = [
-    { name = "authlib" },
     { name = "jwcrypto" },
-    { name = "webauthn" },
-]
-crypto = [
-    { name = "argon2-cffi" },
-    { name = "cryptography" },
 ]
 dev = [
     { name = "bandit" },
@@ -1200,11 +1198,11 @@ sigstore = [
 
 [package.metadata]
 requires-dist = [
-    { name = "argon2-cffi", marker = "extra == 'crypto'", specifier = ">=23" },
-    { name = "authlib", marker = "extra == 'auth'", specifier = ">=1.3" },
+    { name = "argon2-cffi", specifier = ">=23" },
+    { name = "authlib", specifier = ">=1.3" },
     { name = "bandit", marker = "extra == 'dev'", specifier = ">=1.7" },
     { name = "bcrypt", specifier = ">=0.9" },
-    { name = "cryptography", marker = "extra == 'crypto'", specifier = ">=41" },
+    { name = "cryptography", specifier = ">=41" },
     { name = "fastapi", marker = "extra == 'marketplace'", specifier = ">=0.100" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "json5", specifier = ">=0.9.14" },
@@ -1224,7 +1222,7 @@ requires-dist = [
     { name = "stripe", marker = "extra == 'marketplace'", specifier = ">=8.5" },
     { name = "typer", specifier = ">=0.12" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'marketplace'", specifier = ">=0.27" },
-    { name = "webauthn", marker = "extra == 'auth'", specifier = ">=0.6" },
+    { name = "webauthn", specifier = ">=0.6" },
 ]
 provides-extras = ["dev", "crypto", "marketplace", "auth", "sigstore"]
 

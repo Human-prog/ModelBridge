@@ -22,7 +22,7 @@ import os
 import ssl
 import threading
 import time
-from collections.abc import Callable, Coroutine
+from collections.abc import Coroutine
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import UTC, datetime
@@ -30,16 +30,16 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, ValidationError
 
 from modelbridge.api.middleware.tenant import TenantMiddleware, enforce_tenant_quota
 from modelbridge.api.middleware.tenant_context import TenantContext
 from modelbridge.auth import Principal
-from modelbridge.auth.account import AccountAlreadyExistsError
+from modelbridge.auth.account import AccountAlreadyExistsError, can_use_feature, plan_tier
 from modelbridge.auth.oidc import OIDCClient, OIDCConfig, OIDCError
-from modelbridge.auth.service import AuthService, RateLimitError
+from modelbridge.auth.service import AuthService
 from modelbridge.auth.webauthn import (
     WebAuthnConfig,
     WebAuthnError,
@@ -75,6 +75,7 @@ from modelbridge.integration.native_connector import NativeConnector
 from modelbridge.integration.openapi_connector import OpenAPIConnector
 from modelbridge.integration.plugin_connector import PluginConnector
 from modelbridge.integration.rest_connector import RESTConnector
+from modelbridge.integrations import build_registry
 from modelbridge.integrations.github import GitHubConnector
 from modelbridge.integrations.registry import IntegrationDescriptor, IntegrationRegistry
 from modelbridge.logging.audit import AuditExtension, AuditLogger
@@ -387,13 +388,9 @@ class LocalAPIServer:
         # WebAuthn settings
         webauthn_enabled: bool = False,
         webauthn_config: WebAuthnConfig | None = None,
-        # Honor X-Forwarded-For for client IPs. Disabled by default because the
-        # header is spoofable by direct clients; enable only behind a trusted proxy.
-        trust_forwarded_for: bool = False,
     ) -> None:
         self.host = host
         self.port = port
-        self.trust_forwarded_for = trust_forwarded_for
         self.allow_remote = allow_remote
         configured_token = (
             auth_token if auth_token is not None else os.environ.get("MODELBRIDGE_API_TOKEN")
@@ -415,6 +412,9 @@ class LocalAPIServer:
         # TOTP 2FA configuration
         self._totp_enabled = totp_enabled
         self._totp_secrets: dict[str, str] = totp_secrets or {}
+        # Persistent TOTP state per principal (replay protection across requests).
+        self._totp_states: dict[str, Any] = {}
+        self._totp_lock = threading.Lock()
         # In-memory registries for v1.0.0 features
         self._agents: dict[str, Any] = {}
         self._workflows: dict[str, Any] = {}
@@ -430,7 +430,6 @@ class LocalAPIServer:
         self._storage_engine: StorageEngine | None = None
         self._repos: Repositories | None = None
         self._services: Services | None = None
-        self._dashboard_router: Any | None = None
         self._capability_gateway: CapabilityExecutionService | None = None
         # Milestone 4 integration components
         self._audit_log: AuditLog = AuditLog(
@@ -462,6 +461,13 @@ class LocalAPIServer:
             window_seconds=60.0,
             local_max_requests=300,
         )
+        # Public authentication endpoints do not have a principal yet, so
+        # rate-limit them by client address before parsing credentials.
+        self._public_auth_rate_limiter: TokenBucketRateLimiter = TokenBucketRateLimiter(
+            max_requests=20,
+            window_seconds=300.0,
+            local_max_requests=20,
+        )
         # Authentication service (Phase 1: password-based accounts)
         self._auth_service: AuthService = AuthService()
         # Authorization engine (Phase 15: RBAC enforcement for API endpoints)
@@ -485,9 +491,14 @@ class LocalAPIServer:
             self._oidc_client = OIDCClient(oidc_config)
         # Per-tenant OIDC clients (multi-tenant)
         self._oidc_clients: dict[str, OIDCClient] = {}
-        self._state_tenant_map: dict[str, str] = {}  # state -> tenant_id
+        self._state_tenant_map: dict[
+            str, tuple[str, float]
+        ] = {}  # state -> (tenant_id, expires_at)
+        self._state_ttl: float = 600.0  # 10 minutes to complete an OIDC login
         # Session store: session_id -> {tenant_id, principal_id, created_at, expires_at, id_token}
         self._sessions: dict[str, dict[str, Any]] = {}
+        self._sessions_lock = threading.Lock()
+        self._max_sessions: int = 10000
         self._session_ttl: int = 86400  # 24 hours
         # WebAuthn manager (FIDO2/Passkeys)
         self._webauthn_enabled = webauthn_enabled
@@ -496,7 +507,7 @@ class LocalAPIServer:
             self._webauthn_manager = WebAuthnManager(webauthn_config)
         self._connector_registry: ConnectorRegistry = ConnectorRegistry()
         self._register_default_connectors()
-        self._integration_registry: IntegrationRegistry = IntegrationRegistry()
+        self._integration_registry: IntegrationRegistry = build_registry()
         self._health_service: HealthService = HealthService(
             registry=self._connector_registry,
         )
@@ -558,16 +569,6 @@ class LocalAPIServer:
             if self._tenant_middleware:
                 self._tenant_middleware._default_tenant_id = self._default_tenant_id
         return self._tenant_middleware
-
-    @property
-    def dashboard_router(self) -> Any:
-        """Lazily constructed router for the versioned ``/api/v1`` API."""
-
-        if self._dashboard_router is None:
-            from modelbridge.dashboard_api import build_dashboard_router
-
-            self._dashboard_router = build_dashboard_router(self)
-        return self._dashboard_router
 
     def ensure_default_tenant(self) -> Tenant | None:
         """Create and return a default tenant for local development."""
@@ -657,15 +658,97 @@ class LocalAPIServer:
                 "refusing to bind the API to a non-loopback host without "
                 "MODELBRIDGE_API_TOKEN or auth_token"
             )
+        if self.host not in _LOOPBACK_HOSTS and not self._mtls_config.enabled:
+            raise ValueError(
+                "refusing to bind the API remotely without TLS; enable mTLS "
+                "or terminate HTTPS in a trusted reverse proxy and keep the "
+                "ModelBridge API loopback-only"
+            )
 
-    def authenticate(self, headers: Any) -> tuple[Principal | None, str | None]:
+    @staticmethod
+    def _header_value(headers: Any, name: str) -> str | None:
+        """Case-insensitive header lookup for dict-like / HTTPMessage inputs."""
+        if headers is None:
+            return None
+        target = name.lower()
+        try:
+            items = headers.items()
+        except AttributeError:
+            return None
+        for key, value in items:
+            if str(key).lower() == target:
+                return str(value)
+        return None
+
+    @staticmethod
+    def _extract_client_cert_cn(client_cert: str) -> str | None:
+        """Extract the subject common name from a client-certificate summary.
+
+        Accepts both ``subject=commonName=client-id; issuer=...`` (the format
+        emitted by the HTTP handler) and OpenSSL-style ``subject=/CN=...``.
+        """
+        for part in client_cert.split(";"):
+            part = part.strip()
+            if not part.lower().startswith("subject="):
+                continue
+            subject = part.split("=", 1)[1]
+            for token in subject.replace("/", ",").split(","):
+                token = token.strip()
+                for prefix in ("CN=", "commonName="):
+                    if token.startswith(prefix):
+                        value = token[len(prefix) :].strip()
+                        if value:
+                            return value
+        return None
+
+    def _is_direct_loopback_request(self, headers: Any, client_address: str | None) -> bool:
+        """Return True only for a local request that was not forwarded by a proxy."""
+        if self.host not in _LOOPBACK_HOSTS:
+            return False
+        if client_address is not None:
+            peer = str(client_address).split("%", 1)[0]
+            if peer not in _LOOPBACK_HOSTS and not peer.startswith("127."):
+                return False
+        # A local reverse proxy or tunnel forwards remote traffic over a
+        # loopback socket; never treat such requests as the local principal.
+        for header in ("x-forwarded-for", "forwarded", "x-real-ip", "cf-connecting-ip"):
+            if self._header_value(headers, header):
+                return False
+        return True
+
+    def _verify_totp_for_principal(
+        self, principal_id: str, headers: Any
+    ) -> tuple[bool, str | None]:
+        """Validate the X-TOTP header using persistent per-principal replay state."""
+        totp_secret_b32 = self._totp_secrets.get(principal_id)
+        if totp_secret_b32 is None:
+            return False, "TOTP required: no secret configured for this token"
+        totp_code = str(self._header_value(headers, "X-TOTP") or "").strip()
+        if not totp_code:
+            return False, "TOTP required: missing X-TOTP header"
+        from modelbridge.auth.totp import create_totp_state
+
+        with self._totp_lock:
+            totp_state = self._totp_states.get(principal_id)
+            if totp_state is None or totp_state.secret_b32 != totp_secret_b32:
+                totp_state = create_totp_state(totp_secret_b32)
+                self._totp_states[principal_id] = totp_state
+            if not totp_state.verify(totp_code):
+                return False, "TOTP required: invalid TOTP code"
+        return True, None
+
+    def authenticate(
+        self, headers: Any, *, client_address: str | None = None
+    ) -> tuple[Principal | None, str | None]:
         """Resolve a request-scoped principal from validated credentials.
 
         Derives identity exclusively from validated authentication material.
         Loopback requests resolve to a single ``local`` principal (the existing
-        loopback trust model is preserved unchanged).  Remote requests require
-        a valid bearer token; the principal identifier is a salted hash of the
-        token -- the raw token is never stored on the principal or logged.
+        loopback trust model is preserved unchanged), unless the request was
+        forwarded by a local proxy/tunnel, or mTLS client certificates are
+        required.  Remote requests require a valid bearer token; the principal
+        identifier is a salted hash of the token -- the raw token is never
+        stored on the principal or logged.
 
         When mTLS is enabled, client certificate authentication is used instead
         of bearer tokens. The client certificate subject CN is used as the
@@ -681,30 +764,57 @@ class LocalAPIServer:
         Returns ``(None, error_message)`` for invalid or missing credentials.
         Returns ``(principal, None)`` on success.
         """
-        # Loopback requests resolve to local principal
-        if self.host in _LOOPBACK_HOSTS:
-            return Principal(id="local", source="loopback"), None
-
         mtls = self._mtls_config
+        mtls_required = mtls.enabled and mtls.require_client_cert
+
+        # Loopback requests resolve to the local principal, except when mTLS
+        # client certificates are required or the request was proxied.  Local
+        # requests are fully trusted: they carry read, write, execute, and
+        # credential scopes (loopback is the local admin context).
+        if self._is_direct_loopback_request(headers, client_address) and not mtls_required:
+            return (
+                Principal(
+                    id="local",
+                    source="loopback",
+                    scopes={
+                        Scope.READ,
+                        Scope.WRITE,
+                        Scope.EXECUTE,
+                        Scope.CREDENTIAL,
+                    },
+                ),
+                None,
+            )
+
         # mTLS client certificate authentication
-        if mtls.enabled and mtls.require_client_cert:
-            client_cert = headers.get("X-Client-Cert")
-            if client_cert:
-                # Extract subject CN from the certificate info
-                # Format: "subject=/CN=client-id; issuer=/CN=ModelBridge Root CA"
-                subject_cn = None
-                for part in client_cert.split(";"):
-                    part = part.strip()
-                    if part.startswith("subject=") and "CN=" in part:
-                        subject_cn = part.split("CN=")[1].split(",")[0].split("/")[0]
-                        break
-                if subject_cn:
-                    return Principal(id=f"mtls:{subject_cn}", source="mtls"), None
+        if mtls_required:
+            client_cert = self._header_value(headers, "X-Client-Cert")
+            subject_cn = self._extract_client_cert_cn(client_cert) if client_cert else None
+            if subject_cn:
+                principal_id = f"mtls:{subject_cn}"
+                if self._totp_enabled:
+                    valid, error = self._verify_totp_for_principal(principal_id, headers)
+                    if not valid:
+                        return None, error
+                    return (
+                        Principal(
+                            id=principal_id,
+                            source="mtls",
+                            totp_verified=True,
+                            scopes={Scope.READ, Scope.WRITE},
+                        ),
+                        None,
+                    )
+                return Principal(
+                    id=principal_id, source="mtls", scopes={Scope.READ, Scope.WRITE}
+                ), None
+            # Fail closed: do not fall back to bearer auth when mTLS is required.
+            return None, "Client certificate authentication required"
 
         # Fall back to bearer token authentication
         if self.auth_token is None:
             return None, "Authentication required for remote API access"
-        authorization = str(headers.get("Authorization", ""))
+        authorization = str(self._header_value(headers, "Authorization") or "")
         scheme, _, token = authorization.partition(" ")
         if scheme.lower() != "bearer" or not token:
             return None, "Authentication required for remote API access"
@@ -714,34 +824,27 @@ class LocalAPIServer:
         if not is_valid:
             return None, "Invalid or expired bearer token"
 
-        # Token valid - return principal with token hash identifier
+        # Token valid - return principal with token hash identifier.
+        # Remote bearer-token principals carry read scope by default; write,
+        # admin, and credential scopes require explicit grants.
         principal_id = f"token:{token_hash}"
-        principal = Principal(id=principal_id, source="remote")
 
-        # TOTP 2FA validation
+        # TOTP 2FA validation (persistent per-principal state prevents replay)
         if self._totp_enabled:
-            # Check if this principal has a configured TOTP secret
-            totp_secret_b32 = self._totp_secrets.get(principal_id)
-            if totp_secret_b32 is None:
-                # No secret configured for this principal - require TOTP setup
-                return None, "TOTP required: no secret configured for this token"
+            valid, error = self._verify_totp_for_principal(principal_id, headers)
+            if not valid:
+                return None, error
+            return (
+                Principal(
+                    id=principal_id,
+                    source="remote",
+                    totp_verified=True,
+                    scopes={Scope.READ},
+                ),
+                None,
+            )
 
-            totp_code = str(headers.get("X-TOTP", "")).strip()
-            if not totp_code:
-                # Missing TOTP code
-                return None, "TOTP required: missing X-TOTP header"
-
-            from modelbridge.auth.totp import create_totp_state
-
-            totp_state = create_totp_state(totp_secret_b32)
-            if not totp_state.verify(totp_code):
-                # Invalid TOTP code
-                return None, "TOTP required: invalid TOTP code"
-
-            # TOTP verified - return principal with totp_verified=True
-            return Principal(id=principal_id, source="remote", totp_verified=True), None
-
-        return principal, None
+        return Principal(id=principal_id, source="remote", scopes={Scope.READ}), None
 
     def authorize(self, headers: Any) -> bool:
         """Authenticate remote bindings; loopback remains token-free.
@@ -844,7 +947,6 @@ class LocalAPIServer:
             "object": "list",
             "data": data,
             "source": "registry",
-            "registry_path": str(registry.path),
         }
 
     def provider_cards(self) -> list[dict[str, Any]]:
@@ -1824,9 +1926,12 @@ class LocalAPIServer:
 
     def _get_tenant_oidc_client_by_state(self, state: str) -> tuple[OIDCClient | None, str | None]:
         """Get OIDC client for a tenant based on state parameter. Returns (client, tenant_id)."""
-        # Look up tenant_id from state mapping
-        tenant_id = self._state_tenant_map.pop(state, None)
-        if not tenant_id:
+        # Look up tenant_id from state mapping (single-use, with expiry).
+        entry = self._state_tenant_map.pop(state, None)
+        if entry is None:
+            return None, None
+        tenant_id, expires_at = entry
+        if time.time() > expires_at:
             return None, None
         client = self._get_tenant_oidc_client(tenant_id)
         return client, tenant_id
@@ -1838,33 +1943,48 @@ class LocalAPIServer:
 
         session_id = secrets.token_urlsafe(32)
         now = time.time()
-        self._sessions[session_id] = {
-            "tenant_id": tenant_id,
-            "principal_id": principal_id,
-            "created_at": now,
-            "expires_at": now + self._session_ttl,
-            "id_token": id_token,
-        }
+        with self._sessions_lock:
+            # Prune expired sessions and bound memory growth.
+            expired = [
+                sid for sid, session in self._sessions.items() if session["expires_at"] < now
+            ]
+            for sid in expired:
+                self._sessions.pop(sid, None)
+            while len(self._sessions) >= self._max_sessions:
+                oldest = min(
+                    self._sessions,
+                    key=lambda sid: self._sessions[sid]["created_at"],
+                    default=None,
+                )
+                if oldest is None:
+                    break
+                self._sessions.pop(oldest, None)
+            self._sessions[session_id] = {
+                "tenant_id": tenant_id,
+                "principal_id": principal_id,
+                "created_at": now,
+                "expires_at": now + self._session_ttl,
+                "id_token": id_token,
+            }
         return session_id
 
     def _get_session(self, session_id: str) -> dict[str, Any] | None:
         """Get session by ID, return None if expired or not found."""
         import time
 
-        session = self._sessions.get(session_id)
-        if not session:
-            return None
-        if session["expires_at"] < time.time():
-            del self._sessions[session_id]
-            return None
-        return session
+        with self._sessions_lock:
+            session = self._sessions.get(session_id)
+            if not session:
+                return None
+            if session["expires_at"] < time.time():
+                self._sessions.pop(session_id, None)
+                return None
+            return dict(session)
 
     def _delete_session(self, session_id: str) -> bool:
         """Delete a session."""
-        if session_id in self._sessions:
-            del self._sessions[session_id]
-            return True
-        return False
+        with self._sessions_lock:
+            return self._sessions.pop(session_id, None) is not None
 
     def oidc_login(self, tenant_id: str, redirect_uri: str | None = None) -> dict[str, Any]:
         """Start OIDC authorization flow for a specific tenant."""
@@ -1880,8 +2000,16 @@ class LocalAPIServer:
 
         auth_url, state = client.start_authorization(redirect_uri=redirect_uri)
 
-        # Store tenant_id mapping for callback
-        self._state_tenant_map[state.state] = tenant_id
+        # Store tenant_id mapping for callback (single-use, time-limited).
+        now = time.time()
+        expired_states = [
+            key for key, (_tenant, expires) in self._state_tenant_map.items() if expires < now
+        ]
+        for key in expired_states:
+            self._state_tenant_map.pop(key, None)
+        if len(self._state_tenant_map) >= 1000:
+            raise ValueError("Too many pending OIDC login attempts; try again shortly")
+        self._state_tenant_map[state.state] = (tenant_id, now + self._state_ttl)
 
         return {
             "authorization_url": auth_url,
@@ -2599,6 +2727,70 @@ class LocalAPIServer:
     def storage_doctor_check(self) -> dict[str, Any]:
         return self.services.doctor_check()
 
+    def _check_billing_entitlement(
+        self, path: str, tenant_plan: str | None, principal: Principal | None = None
+    ) -> tuple[bool, str | None]:
+        """Check if the tenant's plan allows access to the requested endpoint.
+
+        Args:
+            path: The API path being accessed.
+            tenant_plan: The tenant's subscription plan.
+            principal: The authenticated principal (for loopback detection).
+
+        Returns:
+            Tuple of (allowed, error_message). If allowed is False, error_message contains the reason.
+        """
+        # Skip billing enforcement for local/loopback development
+        if principal and principal.source == "loopback":
+            return True, None
+
+        # Map API paths to required features.
+        # Includes both /api/... and /v1/... (OpenAI-compatible) paths so that
+        # billing enforcement cannot be bypassed by using an alternate prefix.
+        feature_map: dict[str, str] = {
+            "/api/integrations": "integrations",
+            "/api/connectors": "integrations",
+            "/v1/integrations": "integrations",
+            "/v1/connectors": "integrations",
+            "/api/workflows": "entitlement_engine",
+            "/api/executions": "entitlement_engine",
+            "/v1/workflows": "entitlement_engine",
+            "/v1/executions": "entitlement_engine",
+            "/api/chat/completions": "api_access",
+            "/api/models": "api_access",
+            "/v1/chat/completions": "api_access",
+            "/v1/models": "api_access",
+            "/api/tenants": "api_access",
+            "/api/teams": "team_management",
+            "/v1/teams": "team_management",
+            "/api/analytics": "advanced_analytics",
+            "/v1/analytics": "advanced_analytics",
+            "/api/billing": "entitlement_engine",
+            "/api/marketplace": "entitlement_engine",
+            "/v1/billing": "entitlement_engine",
+            "/v1/marketplace": "entitlement_engine",
+        }
+
+        # Find the matching feature for this path
+        required_feature = None
+        for prefix, feature in feature_map.items():
+            if path.startswith(prefix):
+                required_feature = feature
+                break
+
+        # No feature requirement = no billing restriction
+        if required_feature is None:
+            return True, None
+
+        # Check if the plan has the required feature
+        if can_use_feature(tenant_plan, required_feature):
+            return True, None
+
+        return (
+            False,
+            f"Feature '{required_feature}' requires a higher subscription plan (current: {plan_tier(tenant_plan).__str__()})",
+        )
+
 
 class _APIServer(ThreadingHTTPServer):
     """HTTP server carrying the API instance the handler serves."""
@@ -2626,14 +2818,6 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         # No global mutable principal state is used.
         self._principal: Principal | None = None
         super().__init__(request, client_address, server)
-
-    def _client_ip(self) -> str:
-        """Return the client IP, optionally honoring a trusted proxy header."""
-        if getattr(getattr(self.server, "api", self.server), "trust_forwarded_for", False):
-            forwarded = self.headers.get("X-Forwarded-For")
-            if forwarded:
-                return forwarded.split(",", 1)[0].strip()
-        return self.client_address[0]
 
     def _get_client_cert_header(self) -> str | None:
         """Extract client certificate info from SSL socket for mTLS authentication.
@@ -2681,6 +2865,22 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def _check_public_auth_rate_limit(self) -> bool:
+        """Limit unauthenticated signup/login attempts by peer address."""
+        peer = str(self.client_address[0]) if self.client_address else "unknown"
+        principal = Principal(id=f"auth-ip:{peer}", source="auth-ip")
+        allowed, _remaining, retry_after = (
+            self.server.api._public_auth_rate_limiter.check_and_consume(principal)
+        )
+        if not allowed:
+            self._send_json(
+                HTTPStatus.TOO_MANY_REQUESTS,
+                {"error": "too many authentication attempts; try again later"},
+                headers={"Retry-After": str(max(1, int(retry_after + 0.999)))},
+            )
+            return False
+        return True
+
     def _verify_request_signature(self, body: bytes) -> tuple[bool, str | None]:
         """Verify request signature if signing is required.
 
@@ -2718,25 +2918,48 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         """RBAC check: map endpoint path to an authorization action and scopes.
 
         Returns (allowed, error_message). If denied, error explains why.
+
+        Fail-closed: Permission.ASK (requires explicit approval) and
+        Permission.DENY both result in rejection.  Scope checks are performed
+        against the principal's own scopes, not the endpoint's required
+        scopes -- the endpoint declares which scopes it needs, and the
+        principal must hold them all.
         """
         api = self.server.api
-        action, scopes = self._path_to_authz(path)
+        action, required_scopes = self._path_to_authz(path)
 
         request = AuthorizationRequest(
             action=action,
-            scopes=scopes,
+            scopes=set(principal.scopes),
             caller="api",
             context={"path": path, "principal_id": principal.id},
         )
 
         decision = api._authorization_engine.check_authorization(request)
-        if decision == Permission.DENY:
-            return False, f"Action '{action}' is denied by authorization policy"
+        if decision in (Permission.DENY, Permission.ASK):
+            return False, f"Action '{action}' is not authorized"
+        # ALLOW from policy: still verify the principal holds every required
+        # scope.  Default-allow policy entries with no required scopes pass.
+        if required_scopes and not required_scopes.issubset(principal.scopes):
+            return False, (
+                f"Action '{action}' requires scopes {', '.join(s.value for s in required_scopes)}"
+            )
         return True, None
 
     @staticmethod
     def _path_to_authz(path: str) -> tuple[str, set[Scope]]:
         """Map an API path to an (action, required scopes) pair."""
+        if path in (
+            "/auth/webauthn/register/begin",
+            "/auth/webauthn/register/complete",
+            "/auth/webauthn/credentials",
+            "/auth/webauthn/credentials/delete",
+        ):
+            return "api.credential", {Scope.CREDENTIAL}
+        if path == "/auth/oidc/logout":
+            return "api.write", {Scope.WRITE}
+        if path == "/auth/oidc/session":
+            return "api.read", {Scope.READ}
         if path.startswith("/api/integrations/") and (
             path.endswith("/enable") or path.endswith("/disable")
         ):
@@ -2770,169 +2993,23 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         self._cached_body = self.rfile.read(length)
         return self._cached_body
 
-    def _handle_login(self) -> None:
-        """Handle the public login endpoint (POST /auth/login)."""
-        api = self.server.api
-        try:
-            payload = json.loads(self._cached_body or b"")
-            email = payload.get("email", "")
-            password = payload.get("password", "")
-            if not email or not password:
-                self._send_json(
-                    HTTPStatus.BAD_REQUEST,
-                    {"error": "email and password required"},
-                )
-                return
-            login_account, session_token = api._auth_service.login(
-                email, password, client_ip=self._client_ip()
-            )
-            if login_account is None:
-                self._send_json(
-                    HTTPStatus.UNAUTHORIZED,
-                    {"error": session_token or "Invalid credentials"},
-                )
-                return
-            # Mark account as verified if not already
-            if not login_account.is_verified:
-                login_account.is_verified = True
-                storage_account = login_account.to_storage_dict()
-                api._auth_service._storage.upsert_account(storage_account)
-            self._send_json(
-                HTTPStatus.OK,
-                {
-                    "account_id": login_account.id,
-                    "email": login_account.email,
-                    "verified": login_account.is_verified,
-                    "session_token": session_token,
-                },
-            )
-        except RateLimitError as exc:
-            self._send_json(
-                HTTPStatus.TOO_MANY_REQUESTS,
-                {"error": str(exc)},
-                headers={"Retry-After": str(api._auth_service.rate_limit_retry_after)},
-            )
-            return
-        except (json.JSONDecodeError, ValueError) as exc:
-            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            return
-
     def _get_auth_headers(self) -> dict[str, str]:
         """Get headers for authentication, including client certificate if available."""
-        headers = dict(self.headers)
+        # Drop any client-supplied X-Client-Cert header: only the value read
+        # from the actual TLS socket may assert a client certificate identity.
+        headers = {
+            key: value for key, value in self.headers.items() if str(key).lower() != "x-client-cert"
+        }
         if self.server.api._mtls_config.enabled:
             client_cert = self._get_client_cert_header()
             if client_cert:
                 headers["X-Client-Cert"] = client_cert
         return headers
 
-    def _dashboard_error(
-        self,
-        status: HTTPStatus,
-        code: str,
-        message: str,
-        details: dict[str, Any] | None = None,
-        headers: dict[str, str] | None = None,
-    ) -> None:
-        """Send a versioned-API error envelope."""
-
-        self._send_json(
-            status,
-            {
-                "error": {
-                    "code": code,
-                    "message": message,
-                    "request_id": self.headers.get("X-Request-ID"),
-                    "details": details or {},
-                }
-            },
-            headers=headers,
-        )
-
-    def _handle_dashboard_v1(self, method: str) -> bool:
-        """Dispatch ``/api/v1`` requests.  Returns True when the request was handled."""
-
-        parsed = urlsplit(self.path)
-        path = parsed.path
-        if path != "/api/v1" and not path.startswith("/api/v1/"):
-            return False
-
-        from modelbridge.dashboard_api import ApiRequest
-
-        api = self.server.api
-        body_bytes = self._read_body()
-        is_valid, error = self._verify_request_signature(body_bytes)
-        if not is_valid:
-            self._dashboard_error(
-                HTTPStatus.BAD_REQUEST,
-                "INVALID_SIGNATURE",
-                f"Invalid request signature: {error}",
-            )
-            return True
-
-        public = path in ("/api/v1/health", "/api/v1/openapi.json")
-        account: Any = None
-        principal: Principal | None
-        if public:
-            principal = Principal(id="public", source="loopback")
-        else:
-            principal, error = api.authenticate(self._get_auth_headers())
-            if principal is None:
-                self._dashboard_error(
-                    HTTPStatus.UNAUTHORIZED,
-                    "UNAUTHENTICATED",
-                    error or "Authentication required for remote API access",
-                )
-                return True
-            allowed, _remaining, retry_after = api._rate_limiter.check_and_consume(principal)
-            if not allowed:
-                api._record_request(path, success=False)
-                self._dashboard_error(
-                    HTTPStatus.TOO_MANY_REQUESTS,
-                    "RATE_LIMITED",
-                    "Rate limit exceeded",
-                    {"retry_after_seconds": round(retry_after, 1)},
-                    headers={"Retry-After": str(int(retry_after) + 1)},
-                )
-                return True
-            self._principal = principal
-            auth_headers = self._get_auth_headers()
-            authorization = str(auth_headers.get("Authorization", ""))
-            scheme, _, token = authorization.partition(" ")
-            if scheme.lower() == "bearer" and token:
-                account = api._auth_service.validate_session(token)
-
-        body: Any = None
-        if body_bytes:
-            try:
-                body = json.loads(body_bytes)
-            except (json.JSONDecodeError, UnicodeDecodeError):
-                self._dashboard_error(
-                    HTTPStatus.BAD_REQUEST,
-                    "INVALID_JSON",
-                    "Request body must be valid JSON",
-                )
-                return True
-
-        request = ApiRequest(
-            method=method,
-            path=path,
-            principal=principal,
-            headers=dict(self.headers.items()),
-            query=parse_qs(parsed.query, keep_blank_values=True),
-            body=body,
-            account=account,
-            tenant_id=TenantContext.get_tenant_id(),
-        )
-        response = api.dashboard_router.dispatch(request)
-        api._record_request(path, success=response.status_code < 500)
-        self._send_json(HTTPStatus(response.status_code), response.body, headers=response.headers)
-        return True
-
     def do_OPTIONS(self) -> None:
         self.send_response(HTTPStatus.NO_CONTENT)
         self._send_cors_headers()
-        self.send_header("Allow", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+        self.send_header("Allow", "GET, POST, DELETE, OPTIONS")
         self.end_headers()
 
     def do_DELETE(self) -> None:
@@ -2949,44 +3026,42 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             else:
                 TenantContext.clear()
 
-        if self._handle_dashboard_v1("DELETE"):
-            return
-
-        principal, error = api.authenticate(self._get_auth_headers())
+        principal, error = api.authenticate(
+            self._get_auth_headers(), client_address=self.client_address[0]
+        )
         if principal is None:
+            TenantContext.clear()
             self._send_json(
                 HTTPStatus.UNAUTHORIZED,
                 {"error": error or "Authentication required for remote API access"},
             )
             return
         if not self._check_rate_limit(principal):
+            TenantContext.clear()
             return
         self._principal = principal
-        # --- Tenant authorization: verify principal has access to resolved tenant ---
-        tenant = TenantContext.get_tenant()
-        if tenant and principal.source != "loopback":
-            auth_headers = self._get_auth_headers()
-            authorization = str(auth_headers.get("Authorization", ""))
-            scheme, _, token = authorization.partition(" ")
-            account = None
-            if scheme.lower() == "bearer" and token:
-                account = api._auth_service.validate_session(token)
-            if account is None or tenant.id not in (account.business_ids or []):
-                api._record_request(path, success=False)
-                self._send_json(
-                    HTTPStatus.FORBIDDEN,
-                    {"error": "Tenant access denied"},
-                )
-                return
         # --- RBAC authorization check (after authentication, before routing) ---
         authorized, error = self._check_endpoint_authorization(path, principal)
         if not authorized:
+            TenantContext.clear()
             api._record_request(path, success=False)
             self._send_json(
                 HTTPStatus.FORBIDDEN,
                 {"error": error or "Action not authorized"},
             )
             return
+        # --- Billing entitlement check (after RBAC, before routing) ---
+        tenant = TenantContext.get_tenant()
+        if tenant:
+            allowed, error = api._check_billing_entitlement(path, tenant.plan, principal)
+            if not allowed:
+                TenantContext.clear()
+                api._record_request(path, success=False)
+                self._send_json(
+                    HTTPStatus.FORBIDDEN,
+                    {"error": f"Billing: {error}"},
+                )
+                return
         if path.startswith("/api/projects/"):
             project_id = path[len("/api/projects/") :]
             api._record_request("/api/projects/<id>")
@@ -2998,6 +3073,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                     HTTPStatus.NOT_FOUND,
                     {"error": "project not found", "project_id": project_id},
                 )
+            TenantContext.clear()
             return
         if path.startswith("/api/executions/"):
             execution_id = path[len("/api/executions/") :]
@@ -3015,8 +3091,10 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 )
             except InvalidTransitionError as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            TenantContext.clear()
             return
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found", "path": path})
+        TenantContext.clear()
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
@@ -3031,9 +3109,6 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 TenantContext.set_tenant(tenant)
             else:
                 TenantContext.clear()
-
-        if self._handle_dashboard_v1("GET"):
-            return
 
         # Read body (empty for GET but needed for signature verification)
         body = self._read_body()
@@ -3090,45 +3165,75 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
+        if path == "/auth/oidc/jwks":
+            try:
+                self._send_json(HTTPStatus.OK, api.oidc_jwks())
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        if path == "/auth/oidc/.well-known/openid-configuration":
+            try:
+                self._send_json(HTTPStatus.OK, api.oidc_well_known())
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
         # --- WebAuthn/FIDO2 Authentication Endpoints (public) ---
-        # --- Phase 1: Local Authentication Endpoints (public) ---        elif path == "/auth/refresh-session":            try:                payload = json.loads(self._cached_body or b"")                token = payload.get("token", "")                if not token:                    self._send_json(                        HTTPStatus.BAD_REQUEST,                        {"error": "token required"},                    )                    return                account = api._auth_service.validate_session(token)                if account is None:                    self._send_json(                        HTTPStatus.UNAUTHORIZED,                        {"error": "Invalid or expired session"},                    )                    return                # Generate a refreshed session token                session_token = api._auth_service._generate_session_token(account)                self._send_json(                    HTTPStatus.OK,                    {                        "account_id": account.id,                        "email": account.email,                        "verified": account.is_verified,                        "session_token": session_token,                    },                )            except (json.JSONDecodeError, ValueError) as exc:                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})            return        elif path == "/auth/request-password-reset":            try:                payload = json.loads(self._cached_body or b"")                email = payload.get("email", "")                if not email:                    self._send_json(                        HTTPStatus.BAD_REQUEST,                        {"error": "email required"},                    )                    return                reset_token = api._auth_service.request_password_reset(email)                if reset_token is None:                    # Fail-closed: don't reveal if account exists                    self._send_json(                        HTTPStatus.OK,                        {"result": "reset_initiated"},                    )                    return                self._send_json(                    HTTPStatus.OK,                    {"reset_token": reset_token, "result": "reset_initiated"},                )            except (json.JSONDecodeError, ValueError) as exc:                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})            return        elif path == "/auth/reset-password":            try:                payload = json.loads(self._cached_body or b"")                token = payload.get("token", "")                new_password = payload.get("new_password", "")                if not token or not new_password:                    self._send_json(                        HTTPStatus.BAD_REQUEST,                        {"error": "token and new_password required"},                    )                    return                success = api._auth_service.reset_password(token, new_password)                if not success:                    self._send_json(                        HTTPStatus.BAD_REQUEST,                        {"error": "Invalid or expired reset token"},                    )                    return                self._send_json(HTTPStatus.OK, {"result": "password_reset"})            except (json.JSONDecodeError, ValueError) as exc:                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})            return
+        # Starting an assertion ceremony is a login operation and must be
+        # reachable before a principal exists.  Mutating ceremony completion
+        # and credential management require authentication (handled below).
+        if path == "/auth/webauthn/authenticate/begin":
+            query = dict(
+                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
+            )
+            from urllib.parse import unquote
+
+            username = unquote(query.get("username", ""))
+            if not username:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
+            else:
+                try:
+                    result = api.webauthn_authenticate_begin(username)
+                    self._send_json(HTTPStatus.OK, result)
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        # --- Local auth mutation endpoints are served by do_POST (public). ---
         # --- Protected endpoints (authentication required) ---
         auth_headers = self._get_auth_headers()
-        principal, error = api.authenticate(auth_headers)
+        principal, error = api.authenticate(auth_headers, client_address=self.client_address[0])
         if principal is None:
+            TenantContext.clear()
             self._send_json(
                 HTTPStatus.UNAUTHORIZED,
                 {"error": error or "Authentication required for remote API access"},
             )
             return
         if not self._check_rate_limit(principal):
+            TenantContext.clear()
             return
         self._principal = principal
-        # --- Tenant authorization: verify principal has access to resolved tenant ---
-        tenant = TenantContext.get_tenant()
-        if tenant and principal.source != "loopback":
-            auth_headers = self._get_auth_headers()
-            authorization = str(auth_headers.get("Authorization", ""))
-            scheme, _, token = authorization.partition(" ")
-            account = None
-            if scheme.lower() == "bearer" and token:
-                account = api._auth_service.validate_session(token)
-            if account is None or tenant.id not in (account.business_ids or []):
-                api._record_request(path, success=False)
-                self._send_json(
-                    HTTPStatus.FORBIDDEN,
-                    {"error": "Tenant access denied"},
-                )
-                return
         # --- RBAC authorization check (after authentication, before routing) ---
         authorized, error = self._check_endpoint_authorization(path, principal)
         if not authorized:
+            TenantContext.clear()
             api._record_request(path, success=False)
             self._send_json(
                 HTTPStatus.FORBIDDEN,
                 {"error": error or "Action not authorized"},
             )
             return
+        # --- Billing entitlement check (after RBAC, before routing) ---
+        tenant = TenantContext.get_tenant()
+        if tenant:
+            allowed, error = api._check_billing_entitlement(path, tenant.plan, principal)
+            if not allowed:
+                TenantContext.clear()
+                api._record_request(path, success=False)
+                self._send_json(
+                    HTTPStatus.FORBIDDEN,
+                    {"error": f"Billing: {error}"},
+                )
+                return
         if path.startswith("/api/projects/"):
             project_id = path[len("/api/projects/") :]
             api._record_request("/api/projects/<id>")
@@ -3138,6 +3243,40 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(
                     HTTPStatus.NOT_FOUND, {"error": "project not found", "project_id": project_id}
                 )
+            return
+        # --- Authenticated WebAuthn credential management (GET) ---
+        if path == "/auth/webauthn/register/begin":
+            query = dict(
+                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
+            )
+            from urllib.parse import unquote
+
+            username = unquote(query.get("username", ""))
+            display_name = unquote(query.get("display_name", "")) or None
+            if not username:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
+            else:
+                try:
+                    result = api.webauthn_register_begin(username, display_name)
+                    self._send_json(HTTPStatus.OK, result)
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        if path == "/auth/webauthn/credentials":
+            query = dict(
+                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
+            )
+            from urllib.parse import unquote
+
+            username = unquote(query.get("username", ""))
+            if not username:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
+            else:
+                try:
+                    credentials = api.webauthn_credentials(username)
+                    self._send_json(HTTPStatus.OK, {"credentials": credentials})
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
         if path == "/api/status":
             api._record_request("/api/status")
@@ -3264,202 +3403,6 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                     HTTPStatus.BAD_REQUEST,
                     {"error": str(exc)},
                 )
-        elif path in ("/health", "/healthz"):
-            api._record_request("/health")
-            self._send_json(HTTPStatus.OK, {"status": "ok"})
-        # --- OIDC Authentication Endpoints (public) ---
-        elif path == "/auth/oidc/authorize":
-            query = dict(
-                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
-            )
-            from urllib.parse import unquote
-
-            redirect_uri = unquote(query.get("redirect_uri", "")) or None
-            try:
-                result = api.oidc_authorize(redirect_uri=redirect_uri)
-                self._send_json(HTTPStatus.OK, result)
-            except ValueError as exc:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-        elif path == "/auth/oidc/providers":
-            try:
-                providers = api.oidc_providers()
-                self._send_json(HTTPStatus.OK, {"providers": providers})
-            except ValueError as exc:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-        elif path == "/auth/oidc/jwks":
-            try:
-                result = api.oidc_jwks()
-                self._send_json(HTTPStatus.OK, result)
-            except ValueError as exc:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-        elif path == "/auth/oidc/.well-known/openid-configuration":
-            try:
-                result = api.oidc_well_known()
-                self._send_json(HTTPStatus.OK, result)
-            except ValueError as exc:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-        # --- Phase 1: Local Authentication Endpoints (public) ---
-        elif path == "/auth/signup":
-            try:
-                payload = json.loads(self._cached_body or b"")
-                email = payload.get("email", "")
-                password = payload.get("password", "")
-                if not email or not password:
-                    self._send_json(
-                        HTTPStatus.BAD_REQUEST,
-                        {"error": "email and password required"},
-                    )
-                    return
-                account, verification_token = api._auth_service.signup(
-                    email, password, client_ip=self._client_ip()
-                )
-                # Mark account as verified if this is the first signup (no prior accounts)
-                # In production, send verification email; here we auto-verify for simplicity
-                account.is_verified = True
-                storage_account = account.to_storage_dict()
-                api._auth_service._storage.upsert_account(storage_account)
-                self._send_json(
-                    HTTPStatus.OK,
-                    {
-                        "account_id": account.id,
-                        "email": account.email,
-                        "verified": account.is_verified,
-                        "verification_token": verification_token,
-                    },
-                )
-            except (json.JSONDecodeError, ValueError, AccountAlreadyExistsError) as exc:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            return
-        elif path == "/auth/login":
-            self._handle_login()
-            return
-        elif path == "/auth/verify-session":
-            try:
-                payload = json.loads(self._cached_body or b"")
-                token = payload.get("token", "")
-                if not token:
-                    self._send_json(
-                        HTTPStatus.BAD_REQUEST,
-                        {"error": "token required"},
-                    )
-                    return
-                session_account = api._auth_service.validate_session(token)
-                if session_account is None:
-                    self._send_json(
-                        HTTPStatus.UNAUTHORIZED,
-                        {"error": "Invalid or expired session"},
-                    )
-                    return
-                self._send_json(
-                    HTTPStatus.OK,
-                    {
-                        "account_id": session_account.id,
-                        "email": session_account.email,
-                        "verified": session_account.is_verified,
-                    },
-                )
-            except (json.JSONDecodeError, ValueError) as exc:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            return
-        elif path == "/auth/request-password-reset":
-            try:
-                payload = json.loads(self._cached_body or b"")
-                email = payload.get("email", "")
-                if not email:
-                    self._send_json(
-                        HTTPStatus.BAD_REQUEST,
-                        {"error": "email required"},
-                    )
-                    return
-                reset_token, _ = api._auth_service.request_password_reset(
-                    email, client_ip=self._client_ip()
-                )
-                if reset_token is None:
-                    # Fail-closed: don't reveal if account exists
-                    self._send_json(
-                        HTTPStatus.OK,
-                        {"result": "reset_initiated"},
-                    )
-                    return
-                self._send_json(
-                    HTTPStatus.OK,
-                    {"reset_token": reset_token, "result": "reset_initiated"},
-                )
-            except (json.JSONDecodeError, ValueError) as exc:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            return
-        elif path == "/auth/reset-password":
-            try:
-                payload = json.loads(self._cached_body or b"")
-                token = payload.get("token", "")
-                new_password = payload.get("new_password", "")
-                token_hash = payload.get("token_hash", "")
-                if not token or not new_password:
-                    self._send_json(
-                        HTTPStatus.BAD_REQUEST,
-                        {"error": "token and new_password required"},
-                    )
-                    return
-                success = api._auth_service.reset_password(token, token_hash, new_password)
-                if not success:
-                    self._send_json(
-                        HTTPStatus.BAD_REQUEST,
-                        {"error": "Invalid or expired reset token"},
-                    )
-                    return
-                self._send_json(HTTPStatus.OK, {"result": "password_reset"})
-            except (json.JSONDecodeError, ValueError) as exc:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            return
-
-        # --- OIDC Authentication Endpoints (public) ---
-        # --- WebAuthn/FIDO2 Authentication Endpoints (public) ---
-        elif path == "/auth/webauthn/register/begin":
-            query = dict(
-                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
-            )
-            from urllib.parse import unquote
-
-            username = unquote(query.get("username", ""))
-            display_name = unquote(query.get("display_name", "")) or None
-            if not username:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
-            else:
-                try:
-                    result = api.webauthn_register_begin(username, display_name)
-                    self._send_json(HTTPStatus.OK, result)
-                except ValueError as exc:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-        elif path == "/auth/webauthn/authenticate/begin":
-            query = dict(
-                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
-            )
-            from urllib.parse import unquote
-
-            username = unquote(query.get("username", ""))
-            if not username:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
-            else:
-                try:
-                    result = api.webauthn_authenticate_begin(username)
-                    self._send_json(HTTPStatus.OK, result)
-                except ValueError as exc:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-        elif path == "/auth/webauthn/credentials":
-            query = dict(
-                part.split("=", 1) for part in urlsplit(self.path).query.split("&") if "=" in part
-            )
-            from urllib.parse import unquote
-
-            username = unquote(query.get("username", ""))
-            if not username:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "username required"})
-            else:
-                try:
-                    credentials = api.webauthn_credentials(username)
-                    self._send_json(HTTPStatus.OK, {"credentials": credentials})
-                except ValueError as exc:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         elif path == "/":
             self._send_json(
                 HTTPStatus.OK,
@@ -3472,66 +3415,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             )
         else:
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found", "path": path})
-
-    def _handle_dashboard_write(self, method: str) -> None:
-        """Shared tenant-resolution and dispatch for PUT/PATCH requests."""
-
-        api = self.server.api
-        headers = dict(self.headers)
-        host = headers.get("host")
-
-        # Authenticate before tenant resolution
-        principal, error = api.authenticate(self._get_auth_headers())
-        if error or principal is None:
-            self._dashboard_error(
-                HTTPStatus.UNAUTHORIZED, "UNAUTHORIZED", error or "authentication failed"
-            )
-            return
-
-        # Rate limit check
-        if not self._check_rate_limit(principal):
-            self._dashboard_error(
-                HTTPStatus.TOO_MANY_REQUESTS,
-                "RATE_LIMITED",
-                "Too many requests; please try again later.",
-            )
-            return
-
-        if api.tenant_middleware:
-            tenant = api.tenant_middleware.resolve_tenant(headers, host)
-            if tenant:
-                TenantContext.set_tenant(tenant)
-                # Verify the authenticated account has access to this tenant
-                if principal.source != "loopback":
-                    auth_headers = self._get_auth_headers()
-                    authorization = str(auth_headers.get("Authorization", ""))
-                    scheme, _, token = authorization.partition(" ")
-                    account = None
-                    if scheme.lower() == "bearer" and token:
-                        account = api._auth_service.validate_session(token)
-                    if account is None or tenant.id not in (account.business_ids or []):
-                        self._dashboard_error(
-                            HTTPStatus.FORBIDDEN,
-                            "FORBIDDEN",
-                            "Account does not have access to this tenant",
-                        )
-                        return
-            else:
-                TenantContext.clear()
-        if self._handle_dashboard_v1(method):
-            return
-        self._dashboard_error(
-            HTTPStatus.METHOD_NOT_ALLOWED,
-            "METHOD_NOT_ALLOWED",
-            f"Method {method} is not allowed for this endpoint",
-            headers={"Allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"},
-        )
-
-    def do_PUT(self) -> None:
-        self._handle_dashboard_write("PUT")
-
-    def do_PATCH(self) -> None:
-        self._handle_dashboard_write("PATCH")
+        TenantContext.clear()
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
@@ -3547,17 +3431,8 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             else:
                 TenantContext.clear()
 
-        if self._handle_dashboard_v1("POST"):
-            return
-
         # Read body for signature verification and request processing
         body = self._read_body()
-
-        # Public auth endpoint (POST; keeps the GET route working for
-        # existing clients while allowing credentials in the body).
-        if path == "/auth/login":
-            self._handle_login()
-            return
 
         # --- Public authentication endpoints (no auth, no request signing required) ---
         if path == "/auth/oidc/callback":
@@ -3579,16 +3454,294 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             except (json.JSONDecodeError, ValueError, OIDCError) as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
-        # --- Per-Tenant OIDC Authentication (Multi-Tenant) ---
+        # --- Local password authentication endpoints (public) ---
+        if path == "/auth/signup":
+            if not self._check_public_auth_rate_limit():
+                return
+            try:
+                payload = json.loads(self._cached_body or b"")
+            except (json.JSONDecodeError, ValueError):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
+                return
+            if not isinstance(payload, dict):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
+                return
+            email = str(payload.get("email", "") or "").strip()
+            password = str(payload.get("password", "") or "")
+            if not email or not password:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "email and password required"})
+                return
+            try:
+                account, _verification_token = api._auth_service.signup(email, password)
+                # Development-only local installs may auto-verify. Production
+                # and hosted deployments require proof of email ownership.
+                if not api.production_mode:
+                    account.is_verified = True
+                    api._auth_service._storage.upsert_account(account.to_storage_dict())
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "account_id": account.id,
+                        "email": account.email,
+                        "verified": account.is_verified,
+                    },
+                )
+            except AccountAlreadyExistsError:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error": "unable to create account with those details"},
+                )
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        if path == "/auth/login":
+            if not self._check_public_auth_rate_limit():
+                return
+            try:
+                payload = json.loads(self._cached_body or b"")
+            except (json.JSONDecodeError, ValueError):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
+                return
+            if not isinstance(payload, dict):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
+                return
+            email = str(payload.get("email", "") or "").strip()
+            password = str(payload.get("password", "") or "")
+            if not email or not password:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "email and password required"})
+                return
+            try:
+                login_account, session_token = api._auth_service.login(email, password)
+                if login_account is None:
+                    self._send_json(
+                        HTTPStatus.UNAUTHORIZED,
+                        {"error": session_token or "Invalid credentials"},
+                    )
+                    return
+                if not login_account.is_verified:
+                    if session_token:
+                        api._auth_service.revoke_session(session_token)
+                    self._send_json(
+                        HTTPStatus.FORBIDDEN,
+                        {"error": "email address is not verified"},
+                    )
+                    return
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "account_id": login_account.id,
+                        "email": login_account.email,
+                        "verified": login_account.is_verified,
+                        "session_token": session_token,
+                    },
+                )
+            except (json.JSONDecodeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        if path == "/auth/verify-session":
+            try:
+                payload = json.loads(self._cached_body or b"")
+            except (json.JSONDecodeError, ValueError):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
+                return
+            token = str(payload.get("token", "") or "") if isinstance(payload, dict) else ""
+            if not token:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "token required"})
+                return
+            session_account = api._auth_service.validate_session(token)
+            if session_account is None:
+                self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "Invalid or expired session"})
+                return
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "account_id": session_account.id,
+                    "email": session_account.email,
+                    "verified": session_account.is_verified,
+                },
+            )
+            return
+        if path == "/auth/refresh-session":
+            try:
+                payload = json.loads(self._cached_body or b"")
+            except (json.JSONDecodeError, ValueError):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
+                return
+            token = str(payload.get("token", "") or "") if isinstance(payload, dict) else ""
+            if not token:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "token required"})
+                return
+            session_account = api._auth_service.validate_session(token)
+            if session_account is None:
+                self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "Invalid or expired session"})
+                return
+            refreshed_token = api._auth_service._generate_session_token(session_account)
+            # Rotate: the presented token must not remain usable.
+            api._auth_service.revoke_session(token)
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "account_id": session_account.id,
+                    "email": session_account.email,
+                    "verified": session_account.is_verified,
+                    "session_token": refreshed_token,
+                },
+            )
+            return
+        if path == "/auth/request-password-reset":
+            try:
+                payload = json.loads(self._cached_body or b"")
+            except (json.JSONDecodeError, ValueError):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
+                return
+            email = str(payload.get("email", "") or "").strip() if isinstance(payload, dict) else ""
+            if not email:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "email required"})
+                return
+            try:
+                # The token is delivered out-of-band (email); it is never
+                # returned in the HTTP response.
+                api._auth_service.request_password_reset(email)
+            except Exception:
+                LOGGER.exception("password reset request failed")
+            # Always return the same response to avoid account enumeration.
+            self._send_json(HTTPStatus.OK, {"result": "reset_initiated"})
+            return
+        if path == "/auth/reset-password":
+            try:
+                payload = json.loads(self._cached_body or b"")
+            except (json.JSONDecodeError, ValueError):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
+                return
+            if not isinstance(payload, dict):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
+                return
+            token = str(payload.get("token", "") or "")
+            new_password = str(payload.get("new_password", "") or "")
+            if not token or not new_password:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error": "token and new_password required"},
+                )
+                return
+            if not api._auth_service.reset_password(token, new_password):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid or expired reset token"})
+                return
+            self._send_json(HTTPStatus.OK, {"result": "password_reset"})
+            return
+        if path == "/auth/logout":
+            try:
+                payload = json.loads(self._cached_body or b"")
+            except (json.JSONDecodeError, ValueError):
+                payload = {}
+            token = str(payload.get("token", "") or "") if isinstance(payload, dict) else ""
+            if token:
+                api._auth_service.revoke_session(token)
+            self._send_json(HTTPStatus.OK, {"logged_out": True})
+            return
+        if path == "/auth/verify-email":
+            try:
+                payload = json.loads(self._cached_body or b"")
+            except (json.JSONDecodeError, ValueError):
+                payload = {}
+            token = str(payload.get("token", "") or "") if isinstance(payload, dict) else ""
+            if not token:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "token required"})
+                return
+            if api._auth_service.verify_email(token):
+                self._send_json(HTTPStatus.OK, {"verified": True})
+            else:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid or expired token"})
+            return
+        # --- WebAuthn assertion completion (public: completes login) ---
+        if path == "/auth/webauthn/authenticate/complete":
+            try:
+                payload = json.loads(self._cached_body or b"")
+                username = payload.get("username")
+                credential = payload.get("credential")
+                state = payload.get("state")
+                if not username or not credential or not state:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "username, credential, and state required"},
+                    )
+                    return
+                result = api.webauthn_authenticate_complete(username, credential, state)
+                self._send_json(HTTPStatus.OK, result)
+            except (json.JSONDecodeError, ValueError, WebAuthnError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        # --- OIDC code exchange (public: protocol token endpoint) ---
+        if path == "/auth/oidc/token":
+            try:
+                payload = json.loads(self._cached_body or b"")
+                code = payload.get("code")
+                state = payload.get("state")
+                if not code or not state:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "code and state required"})
+                    return
+                result = api.oidc_token(code=code, state=state)
+                self._send_json(HTTPStatus.OK, result)
+            except (json.JSONDecodeError, ValueError, OIDCError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+
+        auth_headers = self._get_auth_headers()
+        principal, error = api.authenticate(auth_headers, client_address=self.client_address[0])
+        if principal is None:
+            TenantContext.clear()
+            self._send_json(
+                HTTPStatus.UNAUTHORIZED,
+                {"error": error or "Authentication required for remote API access"},
+            )
+            return
+        if not self._check_rate_limit(principal):
+            TenantContext.clear()
+            return
+        self._principal = principal
+        # --- RBAC authorization check (after authentication, before business logic) ---
+        authorized, error = self._check_endpoint_authorization(path, principal)
+        if not authorized:
+            TenantContext.clear()
+            api._record_request(path, success=False)
+            self._send_json(
+                HTTPStatus.FORBIDDEN,
+                {"error": error or "Action not authorized"},
+            )
+            return
+        # --- Billing entitlement check (after RBAC, before business logic) ---
+        tenant = TenantContext.get_tenant()
+        if tenant:
+            allowed, error = api._check_billing_entitlement(path, tenant.plan, principal)
+            if not allowed:
+                TenantContext.clear()
+                api._record_request(path, success=False)
+                self._send_json(
+                    HTTPStatus.FORBIDDEN,
+                    {"error": f"Billing: {error}"},
+                )
+                return
+        # --- Request signature verification (after authentication, before business logic) ---
+        # Verify on every authenticated request to prevent replay/forgery,
+        # but only after auth so unauthenticated clients can't cause DoS
+        # by submitting malformed signatures.
+        if api._require_request_signing and api._request_signer is not None and body is not None:
+            is_valid, error = self._verify_request_signature(body)
+            if not is_valid:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error": f"Invalid request signature: {error}"},
+                )
+                return
+        # --- Authenticated OIDC session/logout management (POST) ---
         if path == "/auth/oidc/logout":
             try:
                 payload = json.loads(self._cached_body or b"")
-                session_id = payload.get("session_id")
+                session_id = payload.get("session_id") if isinstance(payload, dict) else None
                 if not session_id:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": "session_id required"})
                     return
                 result = api.oidc_logout(session_id=session_id)
-                # Clear session cookie
                 self._send_json(
                     HTTPStatus.OK,
                     result,
@@ -3598,21 +3751,6 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 )
             except (json.JSONDecodeError, ValueError) as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-        # --- Business Context Switching Endpoints (POST) ---
-        if path.startswith("/api/business/"):
-            parts = path.split("/")
-            if len(parts) >= 4 and parts[3]:
-                business_id = parts[3]
-                if path == f"/api/business/{business_id}/projects":
-                    try:
-                        payload = json.loads(self._cached_body or b"")
-                    except (json.JSONDecodeError, ValueError):
-                        payload = {}
-                    result = api.business_projects(business_id)
-                    api._record_request(f"/api/business/{business_id}/projects", True)
-                    self._send_json(HTTPStatus.OK, result)
-                    return
-
             return
         if path == "/auth/oidc/session":
             query = dict(
@@ -3633,7 +3771,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
-        # --- WebAuthn/FIDO2 Authentication Endpoints (public) ---
+        # --- Authenticated WebAuthn credential management (POST) ---
         if path == "/auth/webauthn/register/complete":
             try:
                 payload = json.loads(self._cached_body or b"")
@@ -3651,23 +3789,6 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             except (json.JSONDecodeError, ValueError, WebAuthnError) as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
-        if path == "/auth/webauthn/authenticate/complete":
-            try:
-                payload = json.loads(self._cached_body or b"")
-                username = payload.get("username")
-                credential = payload.get("credential")
-                state = payload.get("state")
-                if not username or not credential or not state:
-                    self._send_json(
-                        HTTPStatus.BAD_REQUEST,
-                        {"error": "username, credential, and state required"},
-                    )
-                    return
-                result = api.webauthn_authenticate_complete(username, credential, state)
-                self._send_json(HTTPStatus.OK, result)
-            except (json.JSONDecodeError, ValueError, WebAuthnError) as exc:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            return
         if path == "/auth/webauthn/credentials/delete":
             try:
                 payload = json.loads(self._cached_body or b"")
@@ -3675,7 +3796,8 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 credential_id = payload.get("credential_id")
                 if not username or not credential_id:
                     self._send_json(
-                        HTTPStatus.BAD_REQUEST, {"error": "username and credential_id required"}
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "username and credential_id required"},
                     )
                     return
                 result = api.webauthn_delete_credential(username, credential_id)
@@ -3683,67 +3805,18 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             except (json.JSONDecodeError, ValueError, WebAuthnError) as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
-        if path == "/auth/oidc/token":
-            try:
-                payload = json.loads(self._cached_body or b"")
-                code = payload.get("code")
-                state = payload.get("state")
-                if not code or not state:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "code and state required"})
-                    return
-                result = api.oidc_token(code=code, state=state)
-                self._send_json(HTTPStatus.OK, result)
-            except (json.JSONDecodeError, ValueError, OIDCError) as exc:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            return
-
-        auth_headers = self._get_auth_headers()
-        principal, error = api.authenticate(auth_headers)
-        if principal is None:
-            self._send_json(
-                HTTPStatus.UNAUTHORIZED,
-                {"error": error or "Authentication required for remote API access"},
-            )
-            return
-        if not self._check_rate_limit(principal):
-            return
-        self._principal = principal
-        # --- Tenant authorization: verify principal has access to resolved tenant ---
-        tenant = TenantContext.get_tenant()
-        if tenant and principal.source != "loopback":
-            auth_headers = self._get_auth_headers()
-            authorization = str(auth_headers.get("Authorization", ""))
-            scheme, _, token = authorization.partition(" ")
-            account = None
-            if scheme.lower() == "bearer" and token:
-                account = api._auth_service.validate_session(token)
-            if account is None or tenant.id not in (account.business_ids or []):
-                api._record_request(path, success=False)
-                self._send_json(
-                    HTTPStatus.FORBIDDEN,
-                    {"error": "Tenant access denied"},
-                )
-                return
-        # --- RBAC authorization check (after authentication, before business logic) ---
-        authorized, error = self._check_endpoint_authorization(path, principal)
-        if not authorized:
-            api._record_request(path, success=False)
-            self._send_json(
-                HTTPStatus.FORBIDDEN,
-                {"error": error or "Action not authorized"},
-            )
-            return
-        # --- Request signature verification (after authentication, before business logic) ---
-        # Verify on every authenticated request to prevent replay/forgery,
-        # but only after auth so unauthenticated clients can't cause DoS
-        # by submitting malformed signatures.
-        if api._require_request_signing and api._request_signer is not None and body is not None:
-            is_valid, error = self._verify_request_signature(body)
-            if not is_valid:
-                self._send_json(
-                    HTTPStatus.BAD_REQUEST,
-                    {"error": f"Invalid request signature: {error}"},
-                )
+        if path.startswith("/api/business/") and path.endswith("/projects"):
+            parts = path.split("/")
+            if len(parts) >= 4 and parts[3]:
+                business_id = parts[3]
+                try:
+                    result = api.business_projects(business_id)
+                    api._record_request(f"/api/business/{business_id}/projects", True)
+                    self._send_json(HTTPStatus.OK, result)
+                except NotFoundError:
+                    self._send_json(HTTPStatus.NOT_FOUND, {"error": "business not found"})
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                 return
         if path == "/api/add-key":
             api._record_request(path, success=False)
@@ -3953,7 +4026,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
 
-        _new_post: dict[str, Callable[[dict[str, Any]], Any]] = {
+        _new_post = {
             "/api/agents": lambda p: api.register_agent(p, principal=self._principal),
             "/api/capabilities/execute": lambda p: api.execute_capability(
                 p, principal=self._principal
@@ -4132,6 +4205,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             return
         self.server.api._record_request("/v1/chat/completions")
         self._send_json(HTTPStatus.OK, chat_response.model_dump(mode="json"))
+        TenantContext.clear()
 
     def _send_cors_headers(self) -> None:
         """Allow same-origin requests for loopback; for remote, require explicit allowed origins.
@@ -4148,25 +4222,21 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         parsed = urlsplit(origin)
 
         # Loopback: allow same-host origins (dashboard on different port)
-        # Require explicit origin match even for loopback — never reflect
-        # an arbitrary Origin header just because it's from a loopback host.
         if api.host in _LOOPBACK_HOSTS:
             if (
                 parsed.scheme in ("http", "https")
                 and parsed.hostname in _LOOPBACK_HOSTS
-                and (origin in _ALLOWED_ORIGINS or parsed.hostname == api.host)
+                and (
+                    not _ALLOWED_ORIGINS
+                    or origin in _ALLOWED_ORIGINS
+                    or parsed.hostname == api.host
+                )
             ):
                 # Only reflect origins that are explicitly allowed or same-host loopback
                 self.send_header("Access-Control-Allow-Origin", origin)
                 self.send_header("Vary", "Origin")
-                self.send_header(
-                    "Access-Control-Allow-Headers",
-                    "Authorization, Content-Type, X-Request-ID, X-Tenant-ID, "
-                    "X-Tenant-Slug, Idempotency-Key",
-                )
-                self.send_header(
-                    "Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-                )
+                self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             return
 
         # Remote (non-loopback): allow only explicitly listed origins
@@ -4174,14 +4244,8 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         if origin in _ALLOWED_ORIGINS:
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
-            self.send_header(
-                "Access-Control-Allow-Headers",
-                "Authorization, Content-Type, X-Request-ID, X-Tenant-ID, "
-                "X-Tenant-Slug, Idempotency-Key",
-            )
-            self.send_header(
-                "Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-            )
+            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 
     def _send_json(
         self, status: HTTPStatus, payload: Any, *, headers: dict[str, str] | None = None

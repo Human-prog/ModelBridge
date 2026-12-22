@@ -33,10 +33,14 @@ from pathlib import Path
 from typing import Any, TypeVar
 from uuid import uuid4
 
+import jwt
 from fastapi import APIRouter, Header, HTTPException, status
 from pydantic import BaseModel, Field
 
 _LOGGER = logging.getLogger(__name__)
+
+_JWT_SECRET = os.environ.get("MODELBRIDGE_MARKETPLACE_SECRET")
+_MIN_JWT_SECRET_BYTES = 32
 
 # Serializes all read-modify-write cycles on the JSON file stores so that
 # concurrent request threads cannot clobber each other's updates.  A reentrant
@@ -56,7 +60,19 @@ def _require_auth(authorization: str | None) -> str:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid authorization header"
         )
-    return parts[1]
+    token = parts[1]
+    if not _JWT_SECRET:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="marketplace not configured",
+        )
+    try:
+        jwt.decode(token, _JWT_SECRET, algorithms=["HS256"])
+    except jwt.InvalidTokenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=f"invalid token: {exc}"
+        ) from None
+    return token
 
 
 T = TypeVar("T")
