@@ -664,32 +664,12 @@ class InProcessTestBackend:
         self, sandbox_info: SandboxInfo, limits: dict[ResourceLimit, int]
     ) -> None:
         """Enforce resource limits on the launched process (best-effort on this platform)."""
-        if not limits:
-            return
-
-        # resource is Unix-only; skip on Windows.
-        if sys.platform != "win32":
-            try:
-                import resource
-
-                # resource is Unix-only; map our limits to RLIMIT_* where possible.
-                mapping = {
-                    ResourceLimit.CPU_TIME_MS: resource.RLIMIT_CPU,
-                    ResourceLimit.MEMORY_MB: resource.RLIMIT_AS,
-                }
-                for limit, value in limits.items():
-                    rlimit = mapping.get(limit)
-                    if rlimit is None:
-                        continue
-                    soft, hard = resource.getrlimit(rlimit)
-                    if limit == ResourceLimit.CPU_TIME_MS:
-                        soft = max(1, int(value / 1000))  # ms -> seconds
-                    elif limit == ResourceLimit.MEMORY_MB:
-                        soft = value * 1024 * 1024  # MB -> bytes
-                    resource.setrlimit(rlimit, (soft, hard))
-            except (ImportError, OSError, ValueError):
-                # Windows or unsupported limit: cannot enforce in-process.
-                pass
+        # In-process test double: do not modify the host process rlimits.
+        # Applying RLIMIT_* here would constrain the pytest worker (and any
+        # threads/allocations that follow) instead of the sandboxed child, which
+        # can stall or crash the test run. Real backends enforce limits on the
+        # child process; this double exists for logic testing only.
+        return
 
 
 if sys.platform == "win32":
