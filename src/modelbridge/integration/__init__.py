@@ -24,7 +24,6 @@ from typing import Any, ClassVar, TypedDict
 
 from modelbridge.contracts.connector_v1 import ConnectorHealth
 from modelbridge.core.errors import ModelBridgeError
-from modelbridge.execution.gateway import CapabilityExecutionService
 from modelbridge.integration.connectors import ConnectorRegistry
 from modelbridge.integration.execution_adapter import IntegrationExecutionAdapter
 from modelbridge.security.credentials import CredentialManager
@@ -478,16 +477,15 @@ class ConnectorLifecycleManager:
 
 
 __all__ = [
-    "IntegrationStatus",
     "ClientIntegration",
-    "IntegrationRegistry",
-    "create_integration_registry",
-    "CursorIntegrationGuide",
-    "get_compatibility_matrix",
-    # Lifecycle
-    "ConnectorLifecycleManager",
-    "ConnectorLifecycleError",
-    "ConnectorNotRegisteredError",
     "ConnectorDisconnectError",
+    "ConnectorLifecycleError",
+    "ConnectorLifecycleManager",
+    "ConnectorNotRegisteredError",
     "ConnectorRevokeError",
+    "CursorIntegrationGuide",
+    "IntegrationRegistry",
+    "IntegrationStatus",
+    "create_integration_registry",
+    "get_compatibility_matrix",
 ]
