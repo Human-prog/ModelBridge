@@ -211,17 +211,21 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
-    --bg: #090D14;
-    --surface: #111A28;
+    --bg: #0D0E10;
+    --surface: #16181B;
+    --surface-2: #1D2024;
+    --border: #262A2E;
+    --text: #F2F1ED;
+    --text-dim: #99988F;
+    --accent: #E8A33D;
+    --ok: #4CAF6D;
+    --ask: #E8A33D;
+    --deny: #E85D4C;
+    --hair: rgba(242,241,237,.045);
     --card: #172235;
     --card-hover: #1d2b3f;
-    --border: #253449;
     --border-hover: #3a4a5d;
     --surface-hover: #162237;
-    --text: #F1F5F9;
-    --text-muted: #94A3B8;
-    --accent: #0E7C4B;
-    --accent-hover: #10B981;
     --success: #34D399;
     --warning: #FBBF24;
     --danger: #F87171;
@@ -412,9 +416,155 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   body[data-density="compact"] .card { padding:14px; } body[data-density="compact"] .metric { padding:17px 15px; min-height:96px; }
   body[data-theme="ink"] { --bg:#080b11; --surface:#0d141d; --card:#111923; --border:#273646; }
   body[data-theme="midnight"] { --bg:#07111b; --surface:#0b1724; --card:#0e1c2a; --border:#223b51; }
-  body[data-theme="light"] { --bg:#F8FAFC; --surface:#FFFFFF; --surface-hover:#F1F5F9; --card:#FFFFFF; --border:#E2E8F0; --border-hover:#CBD5E1; --text:#0F172A; --text-muted:#64748B; --accent:#0E7C4B; --accent-hover:#059669; --success:#10B981; --warning:#FBBF24; --danger:#F87171; --muted-bg:#F1F5F9; --code-bg:#0F172A; }
+  body[data-theme="light"] { --bg:#F8FAFC; --surface:#FFFFFF; --surface-2:#F1F5F9; --border:#E2E8F0; --border-hover:#CBD5E1; --text:#0F172A; --text-dim:#64748B; --accent:#E8A33D; --ok:#4CAF6D; --ask:#E8A33D; --deny:#E85D4C; --hair:rgba(15,23,42,.045); --surface-hover:#F1F5F9; --card:#FFFFFF; --card-hover:#FFFFFF; --success:#10B981; --warning:#FBBF24; --danger:#F87171; --muted-bg:#F1F5F9; --code-bg:#0F172A; }
   .toast { position:fixed; right:22px; bottom:22px; z-index:80; max-width:320px; padding:11px 14px; border:1px solid var(--border); border-radius:10px; background:var(--surface); color:var(--text); box-shadow:0 18px 42px rgba(0,0,0,.45); animation:toast-in .25s cubic-bezier(.16,1,.3,1); font-size:12px; }
   @keyframes toast-in { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+
+  /* ---------- Design direction components ---------- */
+  .nav-link {
+    display: block;
+    padding: 9px 12px;
+    border-radius: 8px;
+    font-size: 14px;
+    color: var(--text-dim);
+    margin-bottom: 2px;
+    text-decoration: none;
+    transition: background 150ms cubic-bezier(.16,1,.3,1), color 150ms;
+  }
+  .nav-link:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .nav-link.active {
+    background: var(--surface-2);
+    color: var(--text);
+    font-weight: 500;
+  }
+  .nav-link:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .policy {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 13px;
+    margin-bottom: 8px;
+  }
+  .chip {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+  }
+  .chip[style*="var(--ok)"], .chip-ok { color: var(--ok); border-color: rgba(76,175,109,.35); background: rgba(76,175,109,.12); }
+  .chip[style*="var(--ask)"], .chip-ask { color: var(--ask); border-color: rgba(232,163,61,.35); background: rgba(232,163,61,.12); }
+  .chip[style*="var(--deny)"], .chip-deny { color: var(--deny); border-color: rgba(232,93,76,.35); background: rgba(232,93,76,.12); }
+
+  .dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+
+  .press {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    color: var(--text);
+    font-size: 12px;
+    padding: 7px 14px;
+    cursor: pointer;
+    transition: background 150ms cubic-bezier(.16,1,.3,1), border-color 150ms, transform 100ms;
+  }
+  .press:hover {
+    background: var(--surface-2);
+    border-color: var(--border-hover);
+  }
+  .press:active {
+    transform: scale(0.96);
+  }
+  .press[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #07142c;
+  }
+  .press:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .grid-bg {
+    background-image: linear-gradient(to right, var(--hair) 1px, transparent 1px);
+    background-size: 25% 100%;
+  }
+
+  .tagline {
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 600;
+    font-size: 17px;
+    padding: 0 10px 26px;
+  }
+
+  .approval-banner {
+    position: relative;
+    font-size: 12px;
+    color: var(--text-dim);
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+
+  .business-switcher {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 7px 10px;
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--text);
+  }
+  .business-switcher:hover {
+    border-color: var(--border-hover);
+  }
+  .business-switcher [role="listbox"] {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    margin-top: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 8px 20px -8px rgba(0,0,0,.4);
+    padding: 0;
+    list-style: none;
+    min-width: 200px;
+    z-index: 20;
+  }
+  .business-switcher [role="listbox"] [role="option"] {
+    padding: 8px 12px;
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--text);
+  }
+  .business-switcher [role="listbox"] [role="option"]:hover {
+    background: var(--surface-2);
+  }
+
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:.001ms !important; animation-iteration-count:1 !important; scroll-behavior:auto !important; transition-duration:.001ms !important; } .card:hover,.metric:hover { transform:none; } }
   @media (max-width: 900px) { .overview { grid-template-columns:repeat(2,1fr); } .dashboard-grid,.lower-grid { grid-template-columns:1fr; } .security-grid { grid-template-columns:repeat(2,1fr); } .grid > .card, .grid > .card:nth-child(6), .grid > .card:nth-child(7), .grid > .card:nth-child(8) { grid-column:span 6; } }
   @media (max-width: 620px) { .top-nav { position:static; width:auto; height:auto; flex-direction:row; padding:8px 12px; border-right:0; border-bottom:1px solid #172536; } .top-nav::before,.top-nav::after { display:none; } header,.container { margin-left:0; padding-left:16px; padding-right:16px; } .top-nav a::before { display:none !important; } .overview { grid-template-columns:1fr 1fr; } .grid > .card, .grid > .card:nth-child(6), .grid > .card:nth-child(7), .grid > .card:nth-child(8) { grid-column:span 12; } .brand-row { align-items:flex-start; flex-direction:column; } }
@@ -784,19 +934,57 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     body[data-theme="light"] .container { padding:16px 12px 30px; }
     body[data-theme="light"] .metric { min-height:68px; }
   }
+
+  /* ---------- Infrastructure map (connection diagram) ---------- */
+  .infra-map { position:relative; width:100%; height:520px; border:1px solid var(--border); border-radius:12px; background:var(--card); overflow:hidden; }
+  .infra-map svg { width:100%; height:100%; display:block; }
+  .infra-map .node { cursor:pointer; transition:transform 180ms cubic-bezier(.16,1,.3,1), fill 180ms; }
+  .infra-map .node:hover { transform:scale(1.08); }
+  .infra-map .node rect, .infra-map .node circle { transition:fill 180ms, stroke 180ms; }
+  .infra-map .node text { pointer-events:none; font:600 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill:var(--text); }
+  .infra-map .node-label { font-size:10px; fill:var(--text-muted); pointer-events:none; }
+  .infra-map .node-count { font-size:12px; font-weight:700; fill:var(--accent); pointer-events:none; }
+  .infra-map .link { stroke:var(--border); stroke-width:2; fill:none; transition:stroke 200ms, stroke-width 200ms; marker-end:url(#infra-arrow); }
+  .infra-map .link:hover { stroke:var(--accent); stroke-width:3; }
+  .infra-map .infra-legend { margin-top:12px; display:flex; flex-wrap:wrap; gap:14px; font-size:11px; color:var(--text-muted); }
+  .infra-map .legend-item { display:flex; align-items:center; gap:6px; }
+  .infra-map .legend-dot { width:10px; height:10px; border-radius:50%; }
+  .infra-map .legend-link { width:16px; height:0; border-top:2px solid var(--border); }
+  .infra-map.empty { display:flex; align-items:center; justify-content:center; height:520px; color:var(--text-muted); font-size:13px; }
+  .infra-map .node-business { fill:#e2e8f0; stroke:#475569; stroke-width:2; }
+  .infra-map .node-workspace { fill:#f1f5f9; stroke:#64748b; stroke-width:2; }
+  .infra-map .node-project { fill:#eff6ff; stroke:#3b82f6; stroke-width:2; }
+  .infra-map .node-agent { fill:#f0fdf4; stroke:#22c55e; stroke-width:2; }
+  .infra-map .node-workflow { fill:#fef9c3; stroke:#eab308; stroke-width:2; }
+  .infra-map .node-execution { fill:#fce7f3; stroke:#ec4899; stroke-width:2; }
+  .infra-map .node-integration { fill:#fff1f2; stroke:#f43f5e; stroke-width:2; }
+  .infra-map .node-connection { fill:#f3f4f6; stroke:#9ca3af; stroke-width:2; }
+  .infra-map .node-approval { fill:#fef3c7; stroke:#d97706; stroke-width:2; }
+  .infra-map .node-audit { fill:#e0e7ff; stroke:#6366f1; stroke-width:2; }
 </style>
 </head>
 <body data-theme="light">
 <aside class="top-nav" aria-label="Dashboard sections">
-  <div class="workspace-mark"><span class="brand-dot"></span><span>MODELBRIDGE</span><small>LOCAL WORKSPACE</small></div>
-  <div class="nav-group"><span class="nav-label">WORKSPACE</span><a href="#overview">Overview</a><a href="#connections">Connections</a><a href="#workspaces">Workspaces</a></div>
-  <div class="nav-group"><span class="nav-label">AI INFRASTRUCTURE</span><a href="#models">Models</a><a href="#providers">Providers</a><a href="#platforms">Platforms</a><a href="#integrations">Integrations</a></div>
-  <div class="nav-group"><span class="nav-label">AGENT ECOSYSTEM</span><a href="#agents">Agents</a><a href="#capabilities">Capabilities</a><a href="#workflows">Workflows</a></div>
-  <div class="nav-group"><span class="nav-label">CONTEXT ENGINE</span><a href="#context-packages">Context Packages</a><a href="#transfers">Transfers</a><a href="#archives">Archives</a><a href="#transformations">Transformation History</a></div>
-  <div class="nav-group"><span class="nav-label">OBSERVABILITY</span><a href="#activity">Activity</a><a href="#analytics">Analytics</a><a href="#system-health">System Health</a></div>
-  <div class="nav-group"><span class="nav-label">SECURITY</span><a href="#security">Security</a><a href="#credentials">Credentials</a><a href="#permissions">Permissions</a><a href="#audit-logs">Audit Logs</a></div>
-  <div class="nav-group"><span class="nav-label">CONFIGURATION</span><a href="#settings">Settings</a><a href="#api">Local API</a></div>
-  <div class="nav-group"><span class="nav-label">BUSINESS</span><a href="#business">Business</a><a href="#team">Team</a><a href="#members">Members</a><a href="#billing">Billing</a></div>
+  <div class="workspace-mark"><span class="brand-dot"></span><span class="tagline">ModelBridge</span><small>LOCAL WORKSPACE</small></div>
+  <div class="business-switcher" role="button" tabindex="0" onclick="toggleBizMenu(event)" onkeydown="if(event.key==='Enter'||event.key===' ')toggleBizMenu(event)">
+    <span class="workspace-avatar">MB</span>
+    <span id="active-biz-text">Local workspace</span>
+    <span class="chevron" aria-hidden="true"></span>
+    <ul role="listbox" id="biz-menu" hidden>
+      <li role="option" onclick="selectBiz('local', this)">Local workspace</li>
+      <li role="option" onclick="selectBiz('acme', this)">Acme Corp</li>
+      <li role="option" onclick="selectBiz('globex', this)">Globex Inc.</li>
+    </ul>
+  </div>
+  <div class="nav-group"><span class="nav-label">WORKSPACE</span><a href="#overview" class="nav-link">Overview</a><a href="#connections" class="nav-link">Connections</a><a href="#workspaces" class="nav-link">Workspaces</a></div>
+  <div class="nav-group"><span class="nav-label">AI INFRASTRUCTURE</span><a href="#models" class="nav-link">Models</a><a href="#providers" class="nav-link">Providers</a><a href="#platforms" class="nav-link">Platforms</a><a href="#integrations" class="nav-link">Integrations</a></div>
+  <div class="nav-group"><span class="nav-label">AGENT ECOSYSTEM</span><a href="#agents" class="nav-link">Agents</a><a href="#capabilities" class="nav-link">Capabilities</a><a href="#workflows" class="nav-link">Workflows</a></div>
+  <div class="nav-group"><span class="nav-label">CONTEXT ENGINE</span><a href="#context-packages" class="nav-link">Context Packages</a><a href="#transfers" class="nav-link">Transfers</a><a href="#archives" class="nav-link">Archives</a><a href="#transformations" class="nav-link">Transformation History</a></div>
+  <div class="nav-group"><span class="nav-label">OBSERVABILITY</span><a href="#activity" class="nav-link">Activity</a><a href="#analytics" class="nav-link">Analytics</a><a href="#system-health" class="nav-link">System Health</a></div>
+  <div class="nav-group"><span class="nav-label">SECURITY</span><a href="#security" class="nav-link">Security</a><a href="#credentials" class="nav-link">Credentials</a><a href="#permissions" class="nav-link">Permissions</a><a href="#audit-logs" class="nav-link">Audit Logs</a></div>
+  <div class="nav-group"><span class="nav-label">CONFIGURATION</span><a href="#settings" class="nav-link">Settings</a><a href="#api" class="nav-link">Local API</a></div>
+  <div class="nav-group"><span class="nav-label">BUSINESS</span><a href="#business" class="nav-link">Business</a><a href="#team" class="nav-link">Team</a><a href="#members" class="nav-link">Members</a><a href="#billing" class="nav-link">Billing</a></div>
+  <div class="nav-group"><span class="nav-label">INFRASTRUCTURE</span><a href="#infrastructure-map" class="nav-link">Connection Map</a></div>
   <div class="workspace-footer" role="button" tabindex="0" onclick="toggleUserMenu(event)" onkeydown="if(event.key==='Enter'||event.key===' ')toggleUserMenu(event)"><span class="workspace-avatar">MB</span><span><strong>Local user</strong><small>Loopback workspace</small></span><span class="chevron" aria-hidden="true"></span></div>
 </aside>
 <header class="topbar">
@@ -875,6 +1063,22 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   <section id="route-members" class="route-view" hidden><div class="section-heading"><div><h2>Members</h2><p>Team members and their roles.</p></div></div><div class="card"><h2>Member Management</h2><p class="muted">Member list and role assignments will appear here.</p><div id="members-content"><p class="muted">Loading members...</p></div></div></section>
 
   <section id="route-billing" class="route-view" hidden><div class="section-heading"><div><h2>Billing</h2><p>Subscription, usage, and billing history.</p></div></div><div class="card"><h2>Billing Overview</h2><p class="muted">Billing information and subscription details will appear here.</p><div id="billing-content"><p class="muted">Loading billing data...</p></div></div></section>
+
+  <!-- Infrastructure Map: connection diagram -->
+  <section id="route-infrastructure-map" class="route-view" hidden>
+    <div class="section-heading">
+      <div>
+        <h2>Infrastructure Map</h2>
+        <p>How ModelBridge resources connect — businesses, workspaces, projects, agents, workflows, executions, integrations, and approvals. Node counts come from the local API.</p>
+      </div>
+      <button class="btn" onclick="loadInfrastructureMap()">Refresh map</button>
+    </div>
+    <div class="infra-map" id="infrastructure-map-canvas">
+      <div class="empty">Loading connection map…</div>
+    </div>
+    <div class="infra-legend" id="infrastructure-map-legend"></div>
+    <div class="muted" id="infrastructure-map-hint" style="margin-top:8px;"></div>
+  </section>
 </main>
 
 <script>
@@ -1638,6 +1842,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     ['Security', 'security', 'Review verified security posture'], ['Settings', 'settings', 'Manage local dashboard settings'],
     ['Capabilities', 'capabilities', 'View agent capabilities'], ['Credentials', 'credentials', 'Manage provider credentials'],
     ['Audit Logs', 'audit-logs', 'View content-free audit events'], ['Local API', 'api', 'View local API status'],
+    ['Infrastructure Map', 'infrastructure-map', 'View how ModelBridge resources connect'],
   ];
 
   function renderCommandPalette(query = '') {
@@ -1729,6 +1934,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     capabilities: ['Capabilities', 'Agent capability discovery.'],
     notifications: ['Notifications', 'System notifications and alerts.'],
     api: ['Local API', 'The existing loopback API contract used by clients and the dashboard.'],
+    'infrastructure-map': ['Infrastructure Map', 'How ModelBridge resources connect — businesses, workspaces, projects, agents, workflows, executions, integrations, and approvals.'],
   };
 
   function showRoute(route) {
@@ -1765,12 +1971,219 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     if (key === 'api') loadApiCard();
     if (key === 'settings') loadApiCard();
     if (key === 'audit-logs') loadResources();
+    if (key === 'infrastructure-map') loadInfrastructureMap();
     if (window.location.hash !== `#${key}`) history.replaceState(null, '', `#${key}`);
   }
 
   function refreshAll() {
-    refreshStatus(); loadProviders(); loadPlatforms(); loadModels(); loadAgents(); loadResources(); loadSwitchCard(); loadApiCard(); loadAnalytics(); loadCostEstimation();
+    refreshStatus(); loadProviders(); loadPlatforms(); loadModels(); loadAgents(); loadResources(); loadSwitchCard(); loadApiCard(); loadAnalytics(); loadCostEstimation(); loadInfrastructureMap();
   }
+
+  /* ---------- Infrastructure map: connection diagram ---------- */
+
+  const INFRA_LAYERS = [
+    { key: 'businesses', label: 'Businesses', path: '/api/v1/businesses', countField: 'length', nodeClass: 'node-business' },
+    { key: 'workspaces', label: 'Workspaces', path: '/api/v1/workspaces', countField: 'length', nodeClass: 'node-workspace' },
+    { key: 'projects', label: 'Projects', path: '/api/v1/projects', countField: 'length', nodeClass: 'node-project' },
+    { key: 'agents', label: 'Agents', path: '/api/v1/agents', countField: 'length', nodeClass: 'node-agent' },
+    { key: 'workflows', label: 'Workflows', path: '/api/v1/workflows', countField: 'length', nodeClass: 'node-workflow' },
+    { key: 'executions', label: 'Executions', path: '/api/v1/executions', countField: 'length', nodeClass: 'node-execution' },
+    { key: 'integrations', label: 'Integrations', path: '/api/v1/integrations', countField: 'length', nodeClass: 'node-integration' },
+    { key: 'connections', label: 'Connections', path: '/api/v1/connections', countField: 'length', nodeClass: 'node-connection' },
+    { key: 'approvals', label: 'Approvals', path: '/api/v1/approvals', countField: 'length', nodeClass: 'node-approval' },
+    { key: 'audits', label: 'Audit events', path: '/api/v1/audit', countField: 'length', nodeClass: 'node-audit' },
+  ];
+
+  const INFRA_ROUTE_MAP = {
+    businesses: 'business', workspaces: 'workspaces', projects: 'projects',
+    agents: 'agents', workflows: 'workflows', executions: 'executions',
+    integrations: 'integrations', connections: 'connections',
+    approvals: 'approvals', audits: 'audit-logs',
+  };
+
+  async function loadInfrastructureMap() {
+    const canvas = document.getElementById('infrastructure-map-canvas');
+    const legend = document.getElementById('infrastructure-map-legend');
+    const hint = document.getElementById('infrastructure-map-hint');
+    if (!canvas) return;
+    canvas.innerHTML = '<div class="empty">Loading connection map…</div>';
+    if (legend) legend.innerHTML = '';
+    if (hint) hint.textContent = '';
+
+    const counts = {};
+    await Promise.allSettled(INFRA_LAYERS.map(async (layer) => {
+      try {
+        const data = await fetchJSON(layer.path);
+        counts[layer.key] = Array.isArray(data) ? data.length : 0;
+      } catch {
+        counts[layer.key] = 0;
+      }
+    }));
+
+    renderInfrastructureMap(counts, canvas, legend, hint);
+  }
+
+  function renderInfrastructureMap(counts, canvas, legend, hint) {
+    if (!canvas) return;
+    canvas.innerHTML = '';
+
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    if (total === 0) {
+      canvas.innerHTML = '<div class="empty">No resources yet. Create businesses, workspaces, projects, agents, or integrations through the local API to populate the map.</div>';
+      if (hint) hint.textContent = 'Start with /api/v1/businesses and /api/v1/projects.';
+      return;
+    }
+
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 1100 520');
+    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    svg.style.width = '100%';
+    svg.style.height = '100%';
+
+    // Defs: arrow marker + gradient
+    const defs = document.createElementNS(svgNS, 'defs');
+    const marker = document.createElementNS(svgNS, 'marker');
+    marker.setAttribute('id', 'infra-arrow');
+    marker.setAttribute('markerWidth', '10');
+    marker.setAttribute('markerHeight', '10');
+    marker.setAttribute('refX', '9');
+    marker.setAttribute('refY', '5');
+    marker.setAttribute('orient', 'auto');
+    marker.setAttribute('markerUnits', 'strokeWidth');
+    const arrowPath = document.createElementNS(svgNS, 'path');
+    arrowPath.setAttribute('d', 'M0,0 L0,10 L10,5 z');
+    arrowPath.setAttribute('fill', 'var(--border)');
+    marker.appendChild(arrowPath);
+    defs.appendChild(marker);
+    svg.appendChild(defs);
+
+    // Layout: horizontal layers left → right
+    const layerOrder = ['businesses', 'workspaces', 'projects', 'agents', 'workflows', 'executions'];
+    const sideNodes = ['integrations', 'connections', 'approvals', 'audits'];
+    const layerX = { businesses: 60, workspaces: 240, projects: 420, agents: 600, workflows: 780, executions: 960 };
+    const sideX = 1020;
+
+    // Draw links (back to front so they sit behind nodes)
+    const drawLink = (x1, y1, x2, y2) => {
+      const link = document.createElementNS(svgNS, 'path');
+      const midX = (x1 + x2) / 2;
+      link.setAttribute('d', `M${x1},${y1} C${midX},${y1} ${midX},${y2} ${x2},${y2}`);
+      link.setAttribute('class', 'link');
+      svg.appendChild(link);
+    };
+
+    // Business → Workspace → Project → Agent → Workflow → Execution
+    for (let i = 0; i < layerOrder.length - 1; i++) {
+      const from = layerOrder[i];
+      const to = layerOrder[i + 1];
+      const c1 = counts[from] || 0;
+      const c2 = counts[to] || 0;
+      if (c1 === 0 && c2 === 0) continue;
+      const y1 = 260 - (c1 > 0 ? 0 : 0);
+      const y2 = 260 - (c2 > 0 ? 0 : 0);
+      drawLink(layerX[from] + 70, y1, layerX[to], y2);
+    }
+
+    // Side nodes: integrations, connections, approvals, audits
+    const sideY = [130, 260, 390, 500];
+    sideNodes.forEach((key, i) => {
+      if (counts[key] === 0) return;
+      drawLink(layerX['executions'], 260, sideX, sideY[i]);
+    });
+
+    // Draw nodes
+    const drawNode = (key, x, y, count, route) => {
+      const group = document.createElementNS(svgNS, 'g');
+      group.setAttribute('class', `node ${INFRA_LAYERS.find((l) => l.key === key)?.nodeClass || ''}`);
+      group.setAttribute('transform', `translate(${x},${y})`);
+      group.setAttribute('role', 'button');
+      group.setAttribute('tabindex', '0');
+      group.setAttribute('aria-label', `${INFRA_LAYERS.find((l) => l.key === key)?.label || key}: ${count}`);
+      if (route) {
+        group.onclick = () => showRoute(route);
+        group.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') showRoute(route); };
+      }
+
+      const width = 90, height = 44, rx = 10;
+      const rect = document.createElementNS(svgNS, 'rect');
+      rect.setAttribute('width', width);
+      rect.setAttribute('height', height);
+      rect.setAttribute('rx', rx);
+      rect.setAttribute('ry', rx);
+      rect.setAttribute('class', INFRA_LAYERS.find((l) => l.key === key)?.nodeClass || '');
+      group.appendChild(rect);
+
+      const label = document.createElementNS(svgNS, 'text');
+      label.setAttribute('x', width / 2);
+      label.setAttribute('y', 16);
+      label.setAttribute('text-anchor', 'middle');
+      label.setAttribute('class', 'node-label');
+      label.textContent = INFRA_LAYERS.find((l) => l.key === key)?.label || key;
+      group.appendChild(label);
+
+      const countText = document.createElementNS(svgNS, 'text');
+      countText.setAttribute('x', width / 2);
+      countText.setAttribute('y', 32);
+      countText.setAttribute('text-anchor', 'middle');
+      countText.setAttribute('class', 'node-count');
+      countText.textContent = count;
+      group.appendChild(countText);
+
+      svg.appendChild(group);
+    };
+
+    // Main layer nodes
+    layerOrder.forEach((key) => {
+      const count = counts[key] || 0;
+      if (count === 0) return;
+      drawNode(key, layerX[key], 220, count, INFRA_ROUTE_MAP[key]);
+    });
+
+    // Side nodes
+    sideNodes.forEach((key, i) => {
+      const count = counts[key] || 0;
+      if (count === 0) return;
+      drawNode(key, sideX, sideY[i], count, INFRA_ROUTE_MAP[key]);
+    });
+
+    canvas.appendChild(svg);
+
+    // Legend
+    if (legend) {
+      const legendItems = INFRA_LAYERS.filter((l) => (counts[l.key] || 0) > 0).map((layer) => {
+        const c = counts[layer.key];
+        return `<span class="legend-item"><span class="legend-dot" style="background:var(--border);border:2px solid currentColor;"></span>${layer.label}: <strong>${c}</strong></span>`;
+      }).join('');
+      legend.innerHTML = legendItems;
+    }
+
+    if (hint) {
+      hint.textContent = `Nodes show live counts from /api/v1. Click a node to open that section. Arrows show resource flow from business → workspace → project → agent → workflow → execution.`;
+    }
+  }
+
+  /* ---------- Business switcher ---------- */
+
+  function toggleBizMenu(event) {
+    if (event) event.stopPropagation();
+    const menu = document.getElementById('biz-menu');
+    if (menu) menu.hidden = !menu.hidden;
+  }
+
+  function selectBiz(bizId, el) {
+    document.getElementById('active-biz-text').textContent = el.textContent;
+    document.getElementById('biz-menu').hidden = true;
+    showToast(`Switched to ${el.textContent}.`, 'success');
+  }
+
+  document.addEventListener('click', (event) => {
+    const menu = document.getElementById('biz-menu');
+    const switcher = document.querySelector('.business-switcher');
+    if (menu && switcher && !switcher.contains(event.target)) {
+      menu.hidden = true;
+    }
+  });
 
   window.addEventListener('hashchange', () => showRoute(window.location.hash.slice(1)));
 
