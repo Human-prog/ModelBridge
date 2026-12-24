@@ -43,9 +43,8 @@ class OIDCConfig:
         """Discover OIDC endpoints from issuer's well-known configuration."""
         well_known_url = f"{self.issuer.rstrip('/')}/.well-known/openid-configuration"
         owns_client = client is None
-        if owns_client:
+        if client is None:
             client = httpx.AsyncClient(timeout=10.0)
-        assert client is not None  # noqa: S101 — internal invariant, client always set above
         try:
             resp = await client.get(well_known_url)
             resp.raise_for_status()
@@ -65,9 +64,8 @@ class OIDCConfig:
         if not self.jwks_uri:
             return
         owns_client = client is None
-        if owns_client:
+        if client is None:
             client = httpx.AsyncClient(timeout=10.0)
-        assert client is not None  # noqa: S101 — internal invariant, client always set above
         try:
             resp = await client.get(self.jwks_uri)
             resp.raise_for_status()
@@ -146,7 +144,7 @@ class TokenResponse(BaseModel):
     """OIDC token endpoint response."""
 
     access_token: str
-    token_type: str = "Bearer"  # noqa: S105 — OAuth token type constant, not a password
+    token_type: str = "Bearer"  # noqa: S105  # nosec - auth scheme, not a secret
     expires_in: int | None = None
     refresh_token: str | None = None
     id_token: str | None = None
@@ -214,9 +212,8 @@ class OIDCClient:
             raise OIDCError("Invalid or expired state parameter", "invalid_state", 400)
 
         owns_client = client is None
-        if owns_client:
+        if client is None:
             client = httpx.AsyncClient(timeout=10.0)
-        assert client is not None  # noqa: S101 — internal invariant, client always set above
         try:
             token_resp = await client.post(
                 self.config.token_endpoint,
@@ -340,9 +337,8 @@ class OIDCClient:
             raise OIDCError("UserInfo endpoint not available", "no_userinfo_endpoint", 400)
 
         owns_client = client is None
-        if owns_client:
+        if client is None:
             client = httpx.AsyncClient(timeout=10.0)
-        assert client is not None  # noqa: S101 — internal invariant, client always set above
         try:
             resp = await client.get(
                 self.config.userinfo_endpoint,
