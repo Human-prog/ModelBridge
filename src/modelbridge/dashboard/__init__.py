@@ -1044,7 +1044,48 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   <section id="route-transfers" class="route-view" hidden><div class="section-heading"><div><h2>Transfers</h2><p>Context transfer history.</p></div><button class="btn" onclick="loadContextTransfers()">Refresh</button></div><div class="card table-card"><div id="transfers-content"><p class="muted">Loading transfers...</p></div></div></section>
   <section id="route-workflows" class="route-view" hidden><div class="section-heading"><div><h2>Workflows</h2><p>Workflow definitions and execution status.</p></div><button class="btn" onclick="loadWorkflows()">Refresh</button></div><div class="card table-card"><div id="workflows-content"><p class="muted">Loading workflows...</p></div></div></section>
   <section id="route-integrations" class="route-view" hidden><div class="section-heading"><div><h2>Integrations</h2><p>Registered integrations and connectors.</p></div><button class="btn" onclick="loadIntegrations()">Refresh</button></div><div class="card table-card"><div id="integrations-content"><p class="muted">Loading integrations...</p></div></div></section>
-  <section id="route-permissions" class="route-view" hidden><div class="section-heading"><div><h2>Permissions</h2><p>Authorization policies and approval records.</p></div><button class="btn" onclick="loadPermissions()">Refresh</button></div><div class="card table-card"><div id="permissions-content"><p class="muted">Loading permissions...</p></div></div></section>
+  <section id="route-permissions" class="route-view" hidden>
+    <div class="section-heading">
+      <div>
+        <h2>Permissions &amp; Policies</h2>
+        <p>What agents can do on their own, what needs your sign-off, and what's always blocked.</p>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px;">
+        <label for="policy-search" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);">Search policies or agents</label>
+        <input id="policy-search" type="search" placeholder="Search policies or agents." style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px;padding:9px 12px;min-width:240px;">
+        <button type="button" class="press" aria-pressed="true" onclick="filterBiz('all')">All agents</button>
+        <button type="button" class="btn btn-secondary" onclick="loadPermissions()">Refresh</button>
+      </div>
+      <div style="position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-bottom:28px;">
+        <div class="card" style="padding:18px;border-top:3px solid var(--ok);">
+          <h2 style="font-size:14px;font-weight:600;">Allow — autonomous</h2>
+          <div id="permissions-allow">
+            <div class="empty-state">Loading policies…</div>
+          </div>
+        </div>
+        <div class="card" style="padding:18px;border-top:3px solid var(--ask);">
+          <span class="dot" style="background:var(--ask);"></span>
+          <h2 style="font-size:14px;font-weight:600;">Ask for approval</h2>
+          <div id="permissions-ask">
+            <div class="empty-state">Loading policies…</div>
+          </div>
+        </div>
+        <div class="card" style="padding:18px;border-top:3px solid var(--deny);">
+          <span class="dot" style="background:var(--deny);"></span>
+          <h2 style="font-size:14px;font-weight:600;">Deny — always blocked</h2>
+          <div id="permissions-deny">
+            <div class="empty-state">Loading policies…</div>
+          </div>
+        </div>
+      </div>
+      <div class="card" style="padding:20px;">
+        <h2 style="font-size:15px;font-weight:600;margin-bottom:14px;">Approval history</h2>
+        <div id="permissions-history">
+          <div class="empty-state">Loading approval history…</div>
+        </div>
+      </div>
+    </div>
+  </section>
   <section id="route-notifications" class="route-view" hidden><div class="section-heading"><div><h2>Notifications</h2><p>System notifications and alerts.</p></div><button class="btn" onclick="loadNotifications()">Refresh</button></div><div class="card table-card"><div id="notifications-content"><p class="muted">Loading notifications...</p></div></div></section>
   <section id="route-workspaces" class="route-view" hidden><div class="section-heading"><div><h2>Workspaces</h2><p>Workspace management.</p></div><button class="btn" onclick="loadWorkspaces()">Refresh</button></div><div class="card table-card"><div id="workspaces-content"><p class="muted">Loading workspaces...</p></div></div></section>
   <section id="route-archives" class="route-view" hidden><div class="section-heading"><div><h2>Archives</h2><p>Immutable context archives.</p></div><button class="btn" onclick="loadArchives()">Refresh</button></div><div class="card table-card"><div id="archives-content"><p class="muted">Loading archives...</p></div></div></section>
@@ -1403,11 +1444,54 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
 
   async function loadPermissions() {
     const data = await fetchJSON('/api/permissions');
-    if (!data) { showUnavailable('permissions-content', 'Permissions unavailable.'); return; }
-    const html = (data || []).map((p) => `<tr><td>${esc(p.resource || '')}</td><td>${esc(p.principal || '')}</td><td>${esc(p.scope || '')}</td><td>${esc(p.policy || '')}</td></tr>`).join('');
-    document.getElementById('permissions-content').innerHTML = (data || []).length === 0
-      ? '<p class="empty-state">No permission records yet.</p>'
-      : `<table><thead><tr><th>Resource</th><th>Principal</th><th>Scope</th><th>Policy</th></tr></thead><tbody>${html}</tbody></table>`;
+    if (!data) {
+      ['permissions-allow', 'permissions-ask', 'permissions-deny', 'permissions-history'].forEach((id) => {
+        const t = document.getElementById(id);
+        if (t) t.innerHTML = '<div class="empty-state">Permissions unavailable.</div>';
+      });
+      return;
+    }
+    const list = Array.isArray(data) ? data : [];
+    const allow = list.filter((p) => String(p.policy || '').toLowerCase() === 'allow');
+    const ask = list.filter((p) => String(p.policy || '').toLowerCase() === 'ask');
+    const deny = list.filter((p) => String(p.policy || '').toLowerCase() === 'deny');
+
+    const policyItem = (p) => `
+      <div class="policy">
+        <strong>${esc(p.resource || '')}</strong>
+        <div>
+          <span class="chip ${String(p.policy || '').toLowerCase() === 'ok' ? 'chip-ok' : String(p.policy || '').toLowerCase() === 'ask' ? 'chip-ask' : 'chip-deny'}">${esc(String(p.policy || '').toUpperCase())}</span>
+          <span class="chip">${esc(String(p.scope || '').toUpperCase())}</span>
+        </div>
+        <div style="font-size:11px;color:var(--text-dim);margin-top:4px;">${esc(p.principal || 'all agents')} · updated recently</div>
+      </div>
+    `;
+
+    const render = (id, items) => {
+      const t = document.getElementById(id);
+      if (!t) return;
+      t.innerHTML = items.length ? items.map(policyItem).join('') : '<div class="empty-state">No policies.</div>';
+    };
+
+    render('permissions-allow', allow);
+    render('permissions-ask', ask);
+    render('permissions-deny', deny);
+
+    // Approval history
+    const history = document.getElementById('permissions-history');
+    if (history) {
+      history.innerHTML = list.length
+        ? `<table><thead><tr><th style="width:22%;">Agent</th><th>Action</th><th>Decision</th><th>When</th></tr></thead>
+        <tbody>${list.map((p) => `
+          <tr>
+            <td><strong>${esc(p.principal || '')}</strong></td>
+            <td>${esc(p.resource || '')}</td>
+            <td><span class="dot" style="background:${String(p.policy || '').toLowerCase() === 'allow' ? 'var(--ok)' : String(p.policy || '').toLowerCase() === 'ask' ? 'var(--ask)' : 'var(--deny)'}"></span> ${esc(String(p.policy || '').toUpperCase())}</td>
+            <td class="muted" style="font-size:11px;">recently</td>
+          </tr>
+        `).join('')}</tbody></table>`
+        : '<div class="empty-state">No approval history yet.</div>';
+    };
   }
 
   async function loadNotifications() {
@@ -2175,6 +2259,13 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     document.getElementById('active-biz-text').textContent = el.textContent;
     document.getElementById('biz-menu').hidden = true;
     showToast(`Switched to ${el.textContent}.`, 'success');
+  }
+
+  function filterBiz(agentId) {
+    const btns = document.querySelectorAll('.press[aria-pressed]');
+    btns.forEach((b) => b.setAttribute('aria-pressed', 'false'));
+    if (event && event.target) event.target.setAttribute('aria-pressed', 'true');
+    showToast(`Filtered to ${agentId}.`, 'info');
   }
 
   document.addEventListener('click', (event) => {

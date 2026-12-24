@@ -114,8 +114,11 @@ class TestInProcessTestBackend:
         assert info.pid > 0
         assert info.status == SandboxStatus.RUNNING
 
-        # Give it a moment to finish
-        time.sleep(0.1)
+        # Poll until the process exits (the child can take a moment to start
+        # and exit on loaded machines), then terminate and require a clean stop.
+        deadline = time.monotonic() + 5.0
+        while backend.get_status(info) == SandboxStatus.RUNNING and time.monotonic() < deadline:
+            time.sleep(0.05)
 
         status = backend.get_status(info)
         assert status == SandboxStatus.STOPPED
