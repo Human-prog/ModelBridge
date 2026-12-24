@@ -27,6 +27,8 @@ from modelbridge.api.server import (
 )
 from modelbridge.permissions import Permission, Scope
 from modelbridge.persistence.services import NotFoundError
+from modelbridge.providers.base import GenerationChunk, GenerationResult
+from tests.fixtures.fake_adapters import FakeProvider
 
 
 @pytest.fixture
@@ -133,6 +135,51 @@ class TestLifecycle:
         server = LocalAPIServer(host="0.0.0.0")  # noqa: S104 - exercising the policy flag
         assert server.get_status()["loopback_only"] is False
 
+    def test_ensure_default_tenant_reuses_existing_tenant(self, isolated_home: Path) -> None:
+        """Restarting must reuse the local tenant, not fail to create it."""
+        first = LocalAPIServer(port=0, production_mode=False)
+        first.start()
+        try:
+            tenant = first.ensure_default_tenant()
+            assert tenant.slug == "local"
+        finally:
+            first.stop()
+
+        second = LocalAPIServer(port=0, production_mode=False)
+        try:
+            reused = second.ensure_default_tenant()
+            assert reused.id == tenant.id
+            assert second._default_tenant_id == tenant.id
+        finally:
+            second.stop()
+
+
+class _RegistryOnlyProvider(FakeProvider):
+    """Provider whose live listing is empty but which can generate."""
+
+    provider_id = "registry-only"
+
+    def __init__(self) -> None:
+        super().__init__(models=[])
+        self._generated: list[str] = []
+
+    def list_models(self) -> list:
+        self.calls.append("list_models")
+        return []
+
+    def generate(self, *, model_id, messages, temperature=None, max_tokens=None):
+        self._generated.append(model_id)
+        return GenerationResult(
+            content="registry answer",
+            prompt_tokens=1,
+            completion_tokens=2,
+            latency_ms=1.0,
+        )
+
+    def stream_generate(self, *, model_id, messages, temperature=None, max_tokens=None):
+        self._generated.append(model_id)
+        yield GenerationChunk(content="registry answer")
+
 
 class TestOpenAIModels:
     def test_list_models_honest_about_unreachable_providers(self, isolated_home: Path) -> None:
@@ -146,6 +193,31 @@ class TestOpenAIModels:
             assert entry["object"] == "model"
             assert entry["id"]
             assert entry["owned_by"] == entry["provider_id"]
+
+    def test_list_models_falls_back_to_registry_when_live_is_empty(
+        self, isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        server = LocalAPIServer()
+        server.providers = [_RegistryOnlyProvider()]
+        monkeypatch.setattr(
+            server,
+            "stored_models",
+            lambda: {
+                "data": [
+                    {
+                        "id": "registry-model",
+                        "object": "model",
+                        "owned_by": "registry-only",
+                        "provider_id": "registry-only",
+                        "stale": False,
+                        "last_seen_at": "2026-01-01T00:00:00+00:00",
+                    }
+                ]
+            },
+        )
+        response = server.list_models()
+        assert [model["id"] for model in response.data] == ["registry-model"]
+        assert response.data[0]["owned_by"] == "registry-only"
 
     def test_list_response_model_validates_empty(self) -> None:
         response = ModelListResponse(data=[])
@@ -162,6 +234,61 @@ class TestChatCompletion:
         )
         with pytest.raises(ValueError, match="not found or not routeable"):
             server.chat_completion(request)
+
+    def test_chat_completion_falls_back_to_registry_when_live_is_empty(
+        self, isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        provider = _RegistryOnlyProvider()
+        server = LocalAPIServer()
+        server.providers = [provider]
+        monkeypatch.setattr(
+            server,
+            "stored_models",
+            lambda: {
+                "data": [
+                    {
+                        "id": "registry-model",
+                        "provider_id": "registry-only",
+                        "stale": False,
+                    }
+                ]
+            },
+        )
+        request = ChatCompletionRequest(
+            model="registry-model",
+            messages=[{"role": "user", "content": "hello"}],
+        )
+        response = server.chat_completion(request)
+        assert response.choices[0].message.content == "registry answer"
+        assert provider._generated == ["registry-model"]
+
+    def test_stream_chat_completion_falls_back_to_registry_when_live_is_empty(
+        self, isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        provider = _RegistryOnlyProvider()
+        server = LocalAPIServer()
+        server.providers = [provider]
+        monkeypatch.setattr(
+            server,
+            "stored_models",
+            lambda: {
+                "data": [
+                    {
+                        "id": "registry-model",
+                        "provider_id": "registry-only",
+                        "stale": False,
+                    }
+                ]
+            },
+        )
+        request = ChatCompletionRequest(
+            model="registry-model",
+            messages=[{"role": "user", "content": "hello"}],
+        )
+        provider_id, chunks = server.stream_chat_completion(request)
+        assert provider_id == "registry-only"
+        assert "".join(chunk.content for chunk in chunks) == "registry answer"
+        assert provider._generated == ["registry-model"]
 
     def test_request_requires_model_and_messages(self) -> None:
         # model is required -> ValidationError (intentional missing arg)

@@ -430,6 +430,7 @@ class LocalAPIServer:
         self._storage_engine: StorageEngine | None = None
         self._repos: Repositories | None = None
         self._services: Services | None = None
+        self._dashboard_router: Any | None = None
         self._capability_gateway: CapabilityExecutionService | None = None
         # Milestone 4 integration components
         self._audit_log: AuditLog = AuditLog(
@@ -570,26 +571,53 @@ class LocalAPIServer:
                 self._tenant_middleware._default_tenant_id = self._default_tenant_id
         return self._tenant_middleware
 
+    @property
+    def dashboard_router(self) -> Any:
+        """Lazily constructed router for the versioned ``/api/v1`` API."""
+        if self._dashboard_router is None:
+            from modelbridge.dashboard_api import build_dashboard_router
+
+            self._dashboard_router = build_dashboard_router(self)
+        return self._dashboard_router
+
     def ensure_default_tenant(self) -> Tenant | None:
-        """Create and return a default tenant for local development."""
+        """Create or reuse the default tenant for local development."""
         services = self.services  # Force initialization
         if self._default_tenant_id:
             # Already have a default tenant ID - try to get it
             tenant = services.tenants._repos.tenants.get_tenant(self._default_tenant_id)
             if tenant:
                 return Tenant.from_dict(tenant)
+            # The cached ID is stale (for example after a data restore); fall
+            # through and re-resolve it by slug.
+            self._default_tenant_id = None
 
-        # Create a default tenant if none exists
+        # Reuse an existing default tenant instead of trying to create a
+        # duplicate slug. The previous behaviour swallowed the duplicate error
+        # and returned None, which made every tenant-scoped API return 400
+        # "No tenant context is available for this request" on a restart with
+        # an existing local tenant.
         try:
-            default = services.tenants.create_tenant(
-                slug="local",
-                name="Local Development",
-                plan="free",
-            )
-            self._default_tenant_id = default["id"]
-            return Tenant.from_dict(default)
+            default = services.tenants.get_tenant_by_slug("local")
+        except NotFoundError:
+            default = None
         except Exception:
-            return None
+            LOGGER.exception("Failed to look up the default tenant")
+            default = None
+
+        if default is None:
+            try:
+                default = services.tenants.create_tenant(
+                    slug="local",
+                    name="Local Development",
+                    plan="free",
+                )
+            except Exception:
+                LOGGER.exception("Failed to create the default tenant")
+                return None
+
+        self._default_tenant_id = default["id"]
+        return Tenant.from_dict(default)
 
     @property
     def capability_gateway(self) -> CapabilityExecutionService:
@@ -902,6 +930,18 @@ class LocalAPIServer:
                 # Continue with other providers rather than failing entirely
                 continue
 
+        if not models:
+            # Live discovery can return nothing when every provider is slow or
+            # down.  Fall back to the durable registry so clients still see the
+            # models this install knows about instead of an empty list.
+            registry_models = self._registry_models()
+            if registry_models:
+                models = registry_models
+                LOGGER.warning(
+                    "Live provider discovery returned no models; using registry fallback (%d)",
+                    len(registry_models),
+                )
+
         # Audit the models list request (content-free)
         self.audit_extension.log_routing_decision(
             provider_id="local-api",
@@ -912,6 +952,91 @@ class LocalAPIServer:
         )
 
         return ModelListResponse(object="list", data=models)
+
+    def _registry_models(self) -> list[dict[str, Any]]:
+        """Return non-stale models from the durable registry, deduped by id.
+
+        The registry is the last-resort source when live provider discovery is
+        unavailable (for example, a provider is down or discovery exceeded its
+        timeout).  Stale entries are omitted because their generation metadata
+        may no longer match the provider.
+        """
+        stored = self.stored_models()
+        records = stored.get("data", [])
+        if not isinstance(records, list):
+            return []
+        now = int(datetime.now(UTC).timestamp())
+        seen: set[str] = set()
+        result: list[dict[str, Any]] = []
+        for record in records:
+            model_id = record.get("id")
+            if not model_id or model_id in seen or record.get("stale"):
+                continue
+            seen.add(model_id)
+            created = now
+            last_seen = record.get("last_seen_at")
+            if last_seen:
+                with contextlib.suppress(TypeError, ValueError):
+                    created = int(
+                        datetime.fromisoformat(str(last_seen).replace("Z", "+00:00")).timestamp()
+                    )
+            provider_id = record.get("provider_id") or record.get("owned_by")
+            result.append(
+                {
+                    "id": model_id,
+                    "object": "model",
+                    "created": created,
+                    "owned_by": record.get("owned_by") or provider_id or "local-api",
+                    "provider_id": provider_id,
+                    "display_name": record.get("display_name") or model_id,
+                    "capabilities": record.get("capabilities"),
+                    "attributes": record.get("attributes"),
+                }
+            )
+        return result
+
+    def _find_registry_provider(self, model_id: str) -> Any | None:
+        """Find a configured provider for a non-stale registry model.
+
+        Returns ``None`` when the model is stale, absent from the registry, or
+        its provider is not currently configured.
+        """
+        try:
+            stored = self.stored_models()
+        except Exception:
+            LOGGER.exception("Failed to read model registry for chat fallback")
+            return None
+        for record in stored.get("data", []):
+            if record.get("id") != model_id or record.get("stale"):
+                continue
+            provider_id = record.get("provider_id") or record.get("owned_by")
+            for provider in self.providers:
+                if provider.provider_id == provider_id:
+                    return provider
+            LOGGER.warning(
+                "Model %s is in the registry but provider %s is not configured",
+                model_id,
+                provider_id,
+            )
+            return None
+        return None
+
+    def _find_live_provider(self, model_id: str) -> tuple[Any, Any] | None:
+        """Find the first configured provider exposing a model live."""
+        for provider in self.providers:
+            if provider.provider_id == "github":
+                continue
+            try:
+                for model in self._bounded_provider_models(provider):
+                    if model.model_id == model_id:
+                        return provider, model
+            except Exception:
+                LOGGER.exception(
+                    "Provider %s failed while resolving model %s",
+                    provider.provider_id,
+                    model_id,
+                )
+        return None
 
     def stored_models(self) -> dict[str, Any]:
         """Return the durable registry contents, without touching the network.
@@ -1498,30 +1623,20 @@ class LocalAPIServer:
 
     def chat_completion(self, request: ChatCompletionRequest) -> ChatCompletionResponse:
         """Route and execute one non-streaming chat completion."""
-        # Find the provider that offers the requested model
-        target_provider = None
-        target_model = None
-        for provider in self.providers:
-            if provider.provider_id == "github":
-                continue
-            try:
-                models = self._bounded_provider_models(provider)
-                for model in models:
-                    if model.model_id == request.model:
-                        target_provider = provider
-                        target_model = model
-                        break
-                if target_provider is not None:
-                    break
-            except Exception as exc:  # pragma: no cover - provider failure
-                LOGGER.exception(
-                    "Provider %s failed during chat completion routing: %s",
-                    provider.provider_id,
-                    exc,
+        # Find the provider that offers the requested model, falling back to
+        # the durable registry when live discovery is unavailable.
+        resolved = self._find_live_provider(request.model)
+        target_provider = resolved[0] if resolved is not None else None
+        if target_provider is None:
+            target_provider = self._find_registry_provider(request.model)
+            if target_provider is not None:
+                LOGGER.warning(
+                    "Model %r not found in live providers; resolving from registry via %s",
+                    request.model,
+                    target_provider.provider_id,
                 )
-                continue
 
-        if target_provider is None or target_model is None:
+        if target_provider is None:
             # Audit the failed request
             self.audit_extension.log_routing_decision(
                 provider_id="local-api",
@@ -1642,6 +1757,26 @@ class LocalAPIServer:
                     type(exc).__name__,
                 )
                 continue
+
+        # Fall back to the durable registry when live discovery is unavailable.
+        provider = self._find_registry_provider(request.model)
+        if provider is not None:
+            if not isinstance(provider, GeneratingProviderAdapter):
+                raise RuntimeError(
+                    f"provider {provider.provider_id!r} does not implement streaming"
+                )
+            messages = [
+                {"role": message.role, "content": message.content or ""}
+                for message in request.messages
+            ]
+            chunks = provider.stream_generate(
+                model_id=request.model,
+                messages=messages,
+                temperature=request.temperature,
+                max_tokens=request.max_tokens,
+            )
+            return provider.provider_id, chunks
+
         raise ValueError(f"Model {request.model!r} not found or not routeable")
 
     def start(self) -> None:
@@ -2912,6 +3047,111 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         )
         return is_valid, error
 
+    def _handle_dashboard_v1(self, method: str) -> bool:
+        """Dispatch ``/api/v1`` requests.  Returns True when handled."""
+
+        from urllib.parse import parse_qs, urlsplit
+
+        api = self.server.api
+        parsed = urlsplit(self.path)
+        path = parsed.path
+        if path != "/api/v1" and not path.startswith("/api/v1/"):
+            return False
+
+        body_bytes = self._read_body()
+        is_valid, _error = self._verify_request_signature(body_bytes)
+        if not is_valid:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {
+                    "error": {
+                        "code": "INVALID_SIGNATURE",
+                        "message": "Invalid request signature",
+                        "request_id": self.headers.get("X-Request-ID"),
+                        "details": {},
+                    }
+                },
+            )
+            return True
+
+        public = path in ("/api/v1/health", "/api/v1/openapi.json")
+        account: Any = None
+        principal: Principal | None
+        if public:
+            principal = Principal(id="public", source="loopback")
+        else:
+            principal, _error = api.authenticate(self._get_auth_headers())
+            if principal is None:
+                self._send_json(
+                    HTTPStatus.UNAUTHORIZED,
+                    {
+                        "error": {
+                            "code": "UNAUTHENTICATED",
+                            "message": "Authentication required for remote API access",
+                            "request_id": self.headers.get("X-Request-ID"),
+                            "details": {},
+                        }
+                    },
+                )
+                return True
+            allowed, _remaining, retry_after = api._rate_limiter.check_and_consume(principal)
+            if not allowed:
+                api._record_request(path, success=False)
+                self._send_json(
+                    HTTPStatus.TOO_MANY_REQUESTS,
+                    {
+                        "error": {
+                            "code": "RATE_LIMITED",
+                            "message": "Rate limit exceeded",
+                            "request_id": self.headers.get("X-Request-ID"),
+                            "details": {"retry_after_seconds": round(retry_after, 1)},
+                        }
+                    },
+                    headers={"Retry-After": str(int(retry_after) + 1)},
+                )
+                return True
+            self._principal = principal
+            auth_headers = self._get_auth_headers()
+            authorization = str(auth_headers.get("Authorization", ""))
+            scheme, _, token = authorization.partition(" ")
+            if scheme.lower() == "bearer" and token:
+                account = api._auth_service.validate_session(token)
+
+        body: Any = None
+        if body_bytes:
+            try:
+                body = json.loads(body_bytes)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {
+                        "error": {
+                            "code": "INVALID_JSON",
+                            "message": "Request body must be valid JSON",
+                            "request_id": self.headers.get("X-Request-ID"),
+                            "details": {},
+                        }
+                    },
+                )
+                return True
+
+        from modelbridge.dashboard_api import ApiRequest
+
+        request = ApiRequest(
+            method=method,
+            path=path,
+            principal=principal,
+            headers=dict(self.headers.items()),
+            query=parse_qs(parsed.query, keep_blank_values=True),
+            body=body,
+            account=account,
+            tenant_id=TenantContext.get_tenant_id(),
+        )
+        response = api.dashboard_router.dispatch(request)
+        api._record_request(path, success=response.status_code < 500)
+        self._send_json(HTTPStatus(response.status_code), response.body, headers=response.headers)
+        return True
+
     def _check_endpoint_authorization(
         self, path: str, principal: Principal
     ) -> tuple[bool, str | None]:
@@ -3009,12 +3249,16 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
     def do_OPTIONS(self) -> None:
         self.send_response(HTTPStatus.NO_CONTENT)
         self._send_cors_headers()
-        self.send_header("Allow", "GET, POST, DELETE, OPTIONS")
+        self.send_header("Allow", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
         self.end_headers()
 
     def do_DELETE(self) -> None:
         path = urlsplit(self.path).path
         api = self.server.api
+
+        # Route /api/v1 requests to the versioned dashboard API
+        if self._handle_dashboard_v1("DELETE"):
+            return
 
         # Resolve tenant context
         headers = dict(self.headers)
@@ -3099,6 +3343,10 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
         api = self.server.api
+
+        # Route /api/v1 requests to the versioned dashboard API
+        if self._handle_dashboard_v1("GET"):
+            return
 
         # Resolve tenant context
         headers = dict(self.headers)
@@ -3420,6 +3668,10 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
         api = self.server.api
+
+        # Route /api/v1 requests to the versioned dashboard API
+        if self._handle_dashboard_v1("POST"):
+            return
 
         # Resolve tenant context
         headers = dict(self.headers)
@@ -4207,6 +4459,46 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.OK, chat_response.model_dump(mode="json"))
         TenantContext.clear()
 
+    def do_PUT(self) -> None:
+        path = urlsplit(self.path).path
+
+        # Route /api/v1 requests to the versioned dashboard API
+        if self._handle_dashboard_v1("PUT"):
+            return
+
+        self._send_json(
+            HTTPStatus.METHOD_NOT_ALLOWED,
+            {
+                "error": {
+                    "code": "METHOD_NOT_ALLOWED",
+                    "message": "PUT not allowed",
+                    "request_id": self.headers.get("X-Request-ID"),
+                    "details": {"path": path},
+                }
+            },
+            headers={"Allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"},
+        )
+
+    def do_PATCH(self) -> None:
+        path = urlsplit(self.path).path
+
+        # Route /api/v1 requests to the versioned dashboard API
+        if self._handle_dashboard_v1("PATCH"):
+            return
+
+        self._send_json(
+            HTTPStatus.METHOD_NOT_ALLOWED,
+            {
+                "error": {
+                    "code": "METHOD_NOT_ALLOWED",
+                    "message": "PATCH not allowed",
+                    "request_id": self.headers.get("X-Request-ID"),
+                    "details": {"path": path},
+                }
+            },
+            headers={"Allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"},
+        )
+
     def _send_cors_headers(self) -> None:
         """Allow same-origin requests for loopback; for remote, require explicit allowed origins.
 
@@ -4235,8 +4527,13 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 # Only reflect origins that are explicitly allowed or same-host loopback
                 self.send_header("Access-Control-Allow-Origin", origin)
                 self.send_header("Vary", "Origin")
-                self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
-                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                self.send_header(
+                    "Access-Control-Allow-Headers",
+                    "Authorization, Content-Type, X-Request-ID, X-Tenant-ID, X-Tenant-Slug, Idempotency-Key",
+                )
+                self.send_header(
+                    "Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+                )
             return
 
         # Remote (non-loopback): allow only explicitly listed origins
@@ -4244,8 +4541,13 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         if origin in _ALLOWED_ORIGINS:
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
-            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header(
+                "Access-Control-Allow-Headers",
+                "Authorization, Content-Type, X-Request-ID, X-Tenant-ID, X-Tenant-Slug, Idempotency-Key",
+            )
+            self.send_header(
+                "Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+            )
 
     def _send_json(
         self, status: HTTPStatus, payload: Any, *, headers: dict[str, str] | None = None

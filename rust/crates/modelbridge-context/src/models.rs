@@ -309,7 +309,7 @@ fn contains_likely_secret(text: &str) -> bool {
 }
 
 /// Redact credential-shaped strings in all string values of a JSON value.
-fn redact_json_values(value: &mut serde_json::Value) {
+pub fn redact_json_values(value: &mut serde_json::Value) {
     match value {
         serde_json::Value::String(s) => {
             *s = redact_text(s);
