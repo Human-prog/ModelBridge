@@ -82,7 +82,7 @@ def capture() -> SystemMetrics:
                 total_bytes = int(total_line.split()[1]) * 1024
             if avail_line:
                 available_bytes = int(avail_line.split()[1]) * 1024
-        except Exception:  # noqa: S110 - fallback when /proc/meminfo unavailable; pragma: no cover
+        except Exception:  # noqa: S110 - fallback when /proc/meminfo unavailable; pragma: no cover  # nosec: B110
             pass
 
     # --- Darwin/macOS: best-effort approximation ---
@@ -93,7 +93,7 @@ def capture() -> SystemMetrics:
             if sysconf is not None:
                 total_bytes = sysconf("SC_PHYS_PAGES") * sysconf("SC_PAGE_SIZE")
                 available_bytes = total_bytes  # approximation
-        except Exception:  # noqa: S110 - fallback when sysconf unavailable; pragma: no cover
+        except Exception:  # noqa: S110 - fallback when sysconf unavailable; pragma: no cover  # nosec: B110
             pass
 
     # --- Windows: ctypes GlobalMemoryStatusEx ---
@@ -122,7 +122,7 @@ def capture() -> SystemMetrics:
             total_bytes = statex.ullTotalPhys
             available_bytes = statex.ullAvailPhys
             cpu_percent_val = float(statex.dwMemoryLoad)
-        except Exception:  # noqa: S110 - fallback when ctypes unavailable; pragma: no cover
+        except Exception:  # noqa: S110 - fallback when ctypes unavailable; pragma: no cover  # nosec: B110
             pass
 
     result: SystemMetrics = {

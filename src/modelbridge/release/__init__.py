@@ -135,7 +135,7 @@ class SBOMGenerator:
                             else f"pkg:pypi/{name}",
                         )
                     )
-            except Exception:  # noqa: S110 - pragma: no cover - tomllib not available
+            except Exception:  # noqa: S110 - pragma: no cover - tomllib not available  # nosec: B110
                 pass
 
         return entries
@@ -520,7 +520,7 @@ class ReleaseChecklist:
             "release_artifacts_checksummed": False,
             "release_artifacts_signed": False,
             "pip_audit_green": False,
-            "secret_scan_green": False,
+            "secret_scan_green": False,  # nosec: B105
             "documentation_complete": False,
             "phase_status_honest": False,
             "release_checklist_complete": False,

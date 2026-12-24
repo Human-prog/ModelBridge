@@ -44,12 +44,12 @@ class CredentialType(Enum):
     """Types of credentials the broker can manage."""
 
     API_KEY = "api_key"
-    OAUTH_TOKEN = "oauth_token"  # noqa: S105
-    DATABASE_PASSWORD = "database_password"  # noqa: S105
+    OAUTH_TOKEN = "oauth_token"  # noqa: S105  # nosec: B105
+    DATABASE_PASSWORD = "database_password"  # noqa: S105  # nosec: B105
     CERTIFICATE = "certificate"
     PRIVATE_KEY = "private_key"
     SSH_KEY = "ssh_key"
-    GENERIC_SECRET = "generic_secret"  # noqa: S105
+    GENERIC_SECRET = "generic_secret"  # noqa: S105  # nosec: B105
 
 
 @dataclass

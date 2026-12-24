@@ -223,7 +223,7 @@ class FallbackCredentialStore(CredentialStore):
         if reference is None:
             reference = uuid.uuid4().hex
         self._store[reference] = secret
-        secret = ""
+        secret = ""  # nosec: B105
         return reference
 
     def get_credential(self, reference: str) -> str:
@@ -238,7 +238,7 @@ class FallbackCredentialStore(CredentialStore):
         """Rotate: store new secret, return new reference; old reference still works."""
         new_reference = uuid.uuid4().hex
         self._store[new_reference] = new_secret
-        new_secret = ""
+        new_secret = ""  # nosec: B105
         return new_reference
 
     def delete_credential(self, reference: str) -> None:

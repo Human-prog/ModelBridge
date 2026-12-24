@@ -38,8 +38,8 @@ from .metering import MeteringSystem, get_plan_limits
 # Environment variable names (zero hardcoded secrets)
 # --------------------------------------------------------------------------- #
 
-STRIPE_SECRET_KEY_ENV = "MODELBRIDGE_STRIPE_SECRET_KEY"  # noqa: S105 -- env var name, not a secret
-STRIPE_WEBHOOK_SECRET_ENV = "MODELBRIDGE_STRIPE_WEBHOOK_SECRET"  # noqa: S105 -- env var name, not a secret
+STRIPE_SECRET_KEY_ENV = "MODELBRIDGE_STRIPE_SECRET_KEY"  # noqa: S105 -- env var name, not a secret  # nosec: B105
+STRIPE_WEBHOOK_SECRET_ENV = "MODELBRIDGE_STRIPE_WEBHOOK_SECRET"  # noqa: S105 -- env var name, not a secret  # nosec: B105
 STRIPE_BASE_URL_ENV = "MODELBRIDGE_STRIPE_BASE_URL"
 STRIPE_PRO_PRICE_ID_ENV = "MODELBRIDGE_STRIPE_PRO_PRICE_ID"
 STRIPE_TEAM_PRICE_ID_ENV = "MODELBRIDGE_STRIPE_TEAM_PRICE_ID"

@@ -20,7 +20,7 @@ from modelbridge.contracts.provider_v1 import ProviderType
 class CostUnit(Enum):
     """Unit for cost calculations."""
 
-    PER_TOKEN = "per_token"  # noqa: S105 - cost meter id, not a secret
+    PER_TOKEN = "per_token"  # noqa: S105 - cost meter id, not a secret  # nosec: B105
     PER_REQUEST = "per_request"
     PER_SECOND = "per_second"
     PER_MINUTE = "per_minute"

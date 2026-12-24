@@ -205,7 +205,7 @@ If you did not sign up for ModelBridge, you can safely ignore this email.
 (This is an automated message; please do not reply.)
 """
 
-PASSWORD_RESET_TEMPLATE = """  # noqa: S105
+PASSWORD_RESET_TEMPLATE = """  # noqa: S105  # nosec: B105
 Hello!
 
 You requested a password reset for your ModelBridge account. Please use the link below to set a new password:

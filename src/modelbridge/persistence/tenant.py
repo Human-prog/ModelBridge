@@ -109,7 +109,7 @@ class IdentityProvider:
             provider=data["provider"],
             issuer=data["issuer"],
             client_id=data["client_id"],
-            client_secret="",  # Loaded from keyring separately
+            client_secret="",  # Loaded from keyring separately  # nosec: B106
             jwks_uri=data.get("jwks_uri"),
             authorization_endpoint=data.get("authorization_endpoint"),
             token_endpoint=data.get("token_endpoint"),
@@ -129,7 +129,7 @@ class IdentityProvider:
             client_secret=client_secret,
             jwks_uri="https://www.googleapis.com/oauth2/v3/certs",
             authorization_endpoint="https://accounts.google.com/o/oauth2/v2/auth",
-            token_endpoint="https://oauth2.googleapis.com/token",  # noqa: S106
+            token_endpoint="https://oauth2.googleapis.com/token",  # noqa: S106  # nosec: B106
             userinfo_endpoint="https://openidconnect.googleapis.com/v1/userinfo",
             scopes=("openid", "email", "profile"),
         )

@@ -72,7 +72,7 @@ def _token_digest(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-_PASSWORD_RESET_COLLECTION = "password_resets"  # noqa: S105
+_PASSWORD_RESET_COLLECTION = "password_resets"  # noqa: S105  # nosec: B105
 _EMAIL_VERIFICATION_COLLECTION = "email_verifications"
 _SESSION_COLLECTION = "sessions"
 _TOKEN_TTL_HOURS = 24
