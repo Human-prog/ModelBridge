@@ -4382,8 +4382,9 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Type", "text/event-stream")
                 self.send_header("Cache-Control", "no-cache")
                 self.send_header("X-Accel-Buffering", "no")
-                self.send_header("Connection", "keep-alive")
+                self.send_header("Connection", "close")
                 self._send_cors_headers()
+                self.close_connection = True
                 self.end_headers()
                 started = time.perf_counter()
                 completion_tokens = 0
@@ -4394,7 +4395,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                         if chunk_count >= 4096 or time.perf_counter() >= deadline:
                             break
                         chunk_count += 1
-                        if chunk.content:
+                        if chunk.content or chunk.finish_reason is not None:
                             completion_tokens += 1
                             payload_chunk = {
                                 "id": f"cm-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}",
@@ -4404,7 +4405,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                                 "choices": [
                                     {
                                         "index": 0,
-                                        "delta": {"role": "assistant", "content": chunk.content},
+                                        "delta": {"content": chunk.content} if chunk.content else {},
                                         "finish_reason": chunk.finish_reason,
                                     }
                                 ],
@@ -4413,6 +4414,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                         if chunk.finish_reason is not None:
                             break
                     self.wfile.write(b"data: [DONE]\n\n")
+                    self.wfile.flush()
                     latency_ms = round((time.perf_counter() - started) * 1000, 3)
                     api._metrics.record_provider_result(
                         provider_id=provider_id,
