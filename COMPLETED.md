@@ -24,7 +24,7 @@
   - Serialization round-trip
 
 ### ✅ 4. One-Click Setup Script
-- ✅ Created `setup.py` with comprehensive setup steps:
+- ✅ Created `scripts/setup.py` with comprehensive setup steps:
   - Python version check
   - Virtual environment creation
   - Editable package installation

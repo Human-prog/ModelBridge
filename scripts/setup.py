@@ -12,10 +12,10 @@ Combines all setup steps into a single command:
   7. Verify installation (smoke test)
 
 Usage:
-    python setup.py [--skip-tests] [--skip-shortcuts] [--skip-opencode]
+    python scripts/setup.py [--skip-tests] [--skip-shortcuts] [--skip-opencode]
 
 Run with:
-    .venv\Scripts\python.exe setup.py
+    .venv\Scripts\python.exe scripts/setup.py
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("modelbridge-setup")
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 VENV = ROOT / ".venv"
 VENV_PYTHON = VENV / "Scripts" / "python.exe" if os.name == "nt" else VENV / "bin" / "python"
 OPENCODE_DATA = Path.home() / ".opencode"
@@ -59,8 +59,7 @@ def run(
 
 def check_python() -> None:
     """Verify Python 3.11+ is available."""
-    result = subprocess.run([sys.executable, "--version"], capture_output=True, text=True)  # noqa: S603 - trusted list args, no shell
-    version_str = result.stdout.strip() or result.stderr.strip()
+    version_str = sys.version.split()[0]
     log.info("Python version: %s", version_str)
 
     major = sys.version_info.major
