@@ -6,6 +6,7 @@ requires explicit opt-in configuration plus authentication.
 
 Endpoints:
   GET  /v1/models              - List available models routed through the engine
+  GET  /models                   - Alias for GET /v1/models (OpenAI clients)
   POST /v1/chat/completions    - Chat completions routed via the routing engine
 
 All request paths are audited (metadata only) and obey routing policy.
@@ -23,7 +24,7 @@ import ssl
 import threading
 import time
 from collections.abc import Coroutine
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import UTC, datetime
 from http import HTTPStatus
@@ -357,6 +358,9 @@ class LocalAPIServer:
         providers: The provider registry for model discovery.
         audit_logger: The audit logger for content-free request auditing.
     """
+
+    #: Wall-clock budget for probing all providers during a single model call.
+    _DISCOVERY_BUDGET_SECONDS = 3.0
 
     def __init__(
         self,
@@ -896,6 +900,58 @@ class LocalAPIServer:
         finally:
             executor.shutdown(wait=False, cancel_futures=True)
 
+    def _discover_provider_models(self, provider: Any) -> list[Any]:
+        """Discover one provider's models within its own bounded budget."""
+        provider.discover()
+        return self._bounded_provider_models(provider)
+
+    def _discover_all_models(self) -> list[tuple[Any, list[Any]]]:
+        """Discover every provider concurrently within a single budget.
+
+        Sequential discovery made an API call wait for every dead provider,
+        so one unreachable endpoint could stall ``/v1/models`` or model
+        routing for seconds.  Running the probes concurrently keeps the
+        request responsive while still collecting every provider that is
+        reachable; providers that miss the shared budget are skipped.
+        """
+        candidates = [provider for provider in self.providers if provider.provider_id != "github"]
+        if not candidates:
+            return []
+
+        results: dict[int, list[Any]] = {}
+        pool = ThreadPoolExecutor(max_workers=min(len(candidates), 8))
+        futures = {
+            pool.submit(self._discover_provider_models, provider): index
+            for index, provider in enumerate(candidates)
+        }
+        pending = set(futures)
+        deadline = time.monotonic() + self._DISCOVERY_BUDGET_SECONDS
+        try:
+            while pending:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    LOGGER.warning(
+                        "Provider discovery budget %.1fs exhausted before %d providers completed",
+                        self._DISCOVERY_BUDGET_SECONDS,
+                        len(pending),
+                    )
+                    break
+                done, pending = wait(pending, timeout=remaining)
+                for future in done:
+                    index = futures[future]
+                    provider = candidates[index]
+                    try:
+                        results[index] = future.result()
+                    except Exception as exc:  # pragma: no cover - provider failure
+                        LOGGER.warning(
+                            "Skipping provider %s during model discovery: %s",
+                            provider.provider_id,
+                            exc,
+                        )
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+        return [(candidates[index], results[index]) for index in sorted(results)]
+
     def list_models(self) -> ModelListResponse:
         """List available models from all registered providers.
 
@@ -906,29 +962,20 @@ class LocalAPIServer:
             RuntimeError: If model listing fails.
         """
         models: list[dict[str, Any]] = []
-        for provider in self.providers:
-            if provider.provider_id == "github":
-                continue
-            try:
-                provider.discover()
-                provider_models = self._bounded_provider_models(provider)
-                for model in provider_models:
-                    models.append(
-                        {
-                            "id": model.model_id,
-                            "object": "model",
-                            "created": int(datetime.now(UTC).timestamp()),
-                            "owned_by": provider.provider_id,
-                            "provider_id": provider.provider_id,
-                            "display_name": model.display_name,
-                            "capabilities": model.capabilities.capabilities,
-                            "attributes": model.attributes,
-                        }
-                    )
-            except Exception:  # pragma: no cover - provider failure
-                LOGGER.exception("Failed to list models from provider %s", provider.provider_id)
-                # Continue with other providers rather than failing entirely
-                continue
+        for provider, provider_models in self._discover_all_models():
+            for model in provider_models:
+                models.append(
+                    {
+                        "id": model.model_id,
+                        "object": "model",
+                        "created": int(datetime.now(UTC).timestamp()),
+                        "owned_by": provider.provider_id,
+                        "provider_id": provider.provider_id,
+                        "display_name": model.display_name,
+                        "capabilities": model.capabilities.capabilities,
+                        "attributes": model.attributes,
+                    }
+                )
 
         if not models:
             # Live discovery can return nothing when every provider is slow or
@@ -1023,19 +1070,10 @@ class LocalAPIServer:
 
     def _find_live_provider(self, model_id: str) -> tuple[Any, Any] | None:
         """Find the first configured provider exposing a model live."""
-        for provider in self.providers:
-            if provider.provider_id == "github":
-                continue
-            try:
-                for model in self._bounded_provider_models(provider):
-                    if model.model_id == model_id:
-                        return provider, model
-            except Exception:
-                LOGGER.exception(
-                    "Provider %s failed while resolving model %s",
-                    provider.provider_id,
-                    model_id,
-                )
+        for provider, provider_models in self._discover_all_models():
+            for model in provider_models:
+                if model.model_id == model_id:
+                    return provider, model
         return None
 
     def stored_models(self) -> dict[str, Any]:
@@ -2895,6 +2933,7 @@ class LocalAPIServer:
             "/api/models": "api_access",
             "/v1/chat/completions": "api_access",
             "/v1/models": "api_access",
+            "/models": "api_access",
             "/api/tenants": "api_access",
             "/api/teams": "team_management",
             "/v1/teams": "team_management",
@@ -3365,7 +3404,15 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         is_valid, error = self._verify_request_signature(body)
         if not is_valid:
             self._send_json(
-                HTTPStatus.BAD_REQUEST, {"error": f"Invalid request signature: {error}"}
+                HTTPStatus.BAD_REQUEST,
+                {
+                    "error": {
+                        "code": "INVALID_SIGNATURE",
+                        "message": "Invalid request signature",
+                        "request_id": None,
+                        "details": {},
+                    }
+                },
             )
             return
 
@@ -3535,7 +3582,7 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         elif path == "/api/platforms":
             api._record_request("/api/platforms")
             self._send_json(HTTPStatus.OK, api.platform_cards())
-        elif path in ("/api/models", "/v1/models"):
+        elif path in ("/api/models", "/v1/models", "/models"):
             api._record_request(path)
             payload = (
                 api.stored_models()
@@ -3982,7 +4029,14 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             if not is_valid:
                 self._send_json(
                     HTTPStatus.BAD_REQUEST,
-                    {"error": f"Invalid request signature: {error}"},
+                    {
+                        "error": {
+                            "code": "INVALID_SIGNATURE",
+                            "message": "Invalid request signature",
+                            "request_id": None,
+                            "details": {},
+                        }
+                    },
                 )
                 return
         # --- Authenticated OIDC session/logout management (POST) ---
@@ -4405,7 +4459,9 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                                 "choices": [
                                     {
                                         "index": 0,
-                                        "delta": {"content": chunk.content} if chunk.content else {},
+                                        "delta": {"content": chunk.content}
+                                        if chunk.content
+                                        else {},
                                         "finish_reason": chunk.finish_reason,
                                     }
                                 ],

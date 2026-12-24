@@ -453,7 +453,7 @@ ROUTES: tuple[Route, ...] = (
         body_model=HeartbeatIn,
         item_model=AgentOut,
     ),
-    _route("workforce.get", "GET", "/workforce", "h_workforce"),
+    _route("workforce.get", "GET", "/workforce", "h_workforce", role="viewer"),
     # -- Context --------------------------------------------------------
     _route(
         "context.list",
@@ -621,7 +621,13 @@ ROUTES: tuple[Route, ...] = (
         body_model=PermissionPolicyUpdate,
         item_model=PermissionPolicyOut,
     ),
-    _route("permissions.effective", "GET", "/permissions/effective", "h_permissions_effective"),
+    _route(
+        "permissions.effective",
+        "GET",
+        "/permissions/effective",
+        "h_permissions_effective",
+        role="viewer",
+    ),
     # -- Business connections -------------------------------------------
     _route(
         "connections.list",
@@ -694,7 +700,7 @@ ROUTES: tuple[Route, ...] = (
         item_model=AuditOut,
         status_code=201,
     ),
-    _route("audit.get", "GET", "/audit/{id}", "h_audit_get", item_model=AuditOut),
+    _route("audit.get", "GET", "/audit/{id}", "h_audit_get", item_model=AuditOut, role="viewer"),
     # -- Observability, usage, settings, events -------------------------
     _route(
         "observability.get",
@@ -710,7 +716,9 @@ ROUTES: tuple[Route, ...] = (
         "h_usage_summary",
         item_model=UsageSummaryOut,
     ),
-    _route("usage.get", "GET", "/usage", "h_usage_summary", item_model=UsageSummaryOut),
+    _route(
+        "usage.get", "GET", "/usage", "h_usage_summary", item_model=UsageSummaryOut, role="viewer"
+    ),
     _route(
         "usage.records.list",
         "GET",
@@ -757,7 +765,7 @@ ROUTES: tuple[Route, ...] = (
         search_fields=("type", "resource_type", "resource_id", "actor"),
         sort_fields=("created_at", "type"),
     ),
-    _route("events.get", "GET", "/events/{id}", "h_events_get", item_model=EventOut),
+    _route("events.get", "GET", "/events/{id}", "h_events_get", item_model=EventOut, role="viewer"),
 )
 
 

@@ -9,6 +9,7 @@ and the audit log is pointed at a temporary home directory.
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
@@ -28,6 +29,7 @@ from modelbridge.api.server import (
 from modelbridge.permissions import Permission, Scope
 from modelbridge.persistence.services import NotFoundError
 from modelbridge.providers.base import GenerationChunk, GenerationResult
+from tests.fixtures.factories import make_model
 from tests.fixtures.fake_adapters import FakeProvider
 
 
@@ -181,7 +183,32 @@ class _RegistryOnlyProvider(FakeProvider):
         yield GenerationChunk(content="registry answer")
 
 
+class _SlowProvider(FakeProvider):
+    """Provider that answers after the shared discovery budget."""
+
+    def __init__(self) -> None:
+        super().__init__(model=make_model(provider_id="slow", model_id="slow-model"))
+
+    def list_models(self) -> list:
+        time.sleep(0.25)
+        return super().list_models()
+
+
 class TestOpenAIModels:
+    def test_list_models_is_not_blocked_by_a_slow_provider(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        server = LocalAPIServer()
+        server.providers = [_SlowProvider(), FakeProvider()]
+        monkeypatch.setattr(server, "_DISCOVERY_BUDGET_SECONDS", 0.05)
+        started = time.monotonic()
+        response = server.list_models()
+        elapsed = time.monotonic() - started
+        ids = [model["id"] for model in response.data]
+        assert "fake-model" in ids
+        assert "slow-model" not in ids
+        assert elapsed < 0.5
+
     def test_list_models_honest_about_unreachable_providers(self, isolated_home: Path) -> None:
         server = LocalAPIServer()
         response = server.list_models()
@@ -373,6 +400,13 @@ class TestHTTPSurface:
 
     def test_models_endpoint_returns_openai_shape(self, running_server: LocalAPIServer) -> None:
         status, body, _headers = _get(f"http://127.0.0.1:{running_server.port}/v1/models")
+        payload = json.loads(body)
+        assert status == 200
+        assert payload["object"] == "list"
+        assert isinstance(payload["data"], list)
+
+    def test_models_alias_returns_openai_shape(self, running_server: LocalAPIServer) -> None:
+        status, body, _headers = _get(f"http://127.0.0.1:{running_server.port}/models")
         payload = json.loads(body)
         assert status == 200
         assert payload["object"] == "list"
