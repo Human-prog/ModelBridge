@@ -78,8 +78,8 @@ mod tests {
             .as_nanos()
     );
     let hash = hash_password(&nonce).unwrap();
-    assert!(verify_password(&nonce, &hash));
-    assert!(!verify_password(&format!("{nonce}-wrong"), &hash));
+    assert!(verify_password(&nonce, &hash).unwrap());
+    assert!(!verify_password(&format!("{nonce}-wrong"), &hash).unwrap());
     }
 
     #[test]
