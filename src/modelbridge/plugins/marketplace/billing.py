@@ -26,7 +26,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -610,8 +609,13 @@ def generate_receipt(invoice_id: str) -> dict[str, Any]:
     # Receipt filenames are derived from an invoice id, so restrict them to a
     # safe basename before touching the filesystem.  Invoice ids are normally
     # generated, but callers may pass arbitrary strings.
-    safe_invoice_id = re.sub(r"[^A-Za-z0-9_-]", "", invoice_id)
-    if not safe_invoice_id or len(safe_invoice_id) > 128:
+    safe_invoice_id = os.path.basename(invoice_id)
+    if (
+        "/" in invoice_id
+        or "\\" in invoice_id
+        or invoice_id in ("", ".", "..")
+        or safe_invoice_id != invoice_id
+    ):
         raise BillingError("invalid invoice id")
     receipt_path = RECEIPTS_DIR / f"{safe_invoice_id}.json"
     _save_json(receipt_path, receipt)

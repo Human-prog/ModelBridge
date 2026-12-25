@@ -260,41 +260,17 @@ def test_generate_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     assert any(p.name == f"{invoice['id']}.json" for p in receipts_dir.iterdir())
 
 
-def test_generate_receipt_sanitizes_invoice_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_generate_receipt_rejects_unsafe_invoice_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     os.environ["MODELBRIDGE_MARKETPLACE_DIR"] = str(tmp_path / "marketplace")
     billing = importlib.reload(
         importlib.import_module("modelbridge.plugins.marketplace.billing")
     )
 
-    class _Invoice:
-        status = "paid"
-        id = "inv_test"
-        customer_id = "cust_test"
-        amount_cents = 1000
-        currency = "usd"
-        issued_at = datetime.now(UTC).isoformat()
-        paid_at = issued_at
-        receipt_url = None
-
-        def to_dict(self) -> dict[str, Any]:
-            return {
-                "id": self.id,
-                "customer_id": self.customer_id,
-                "amount_cents": self.amount_cents,
-                "currency": self.currency,
-                "status": self.status,
-                "issued_at": self.issued_at,
-                "paid_at": self.paid_at,
-                "receipt_url": self.receipt_url,
-            }
-
-    monkeypatch.setattr(billing, "get_invoice", lambda _invoice_id: _Invoice())
-
-    result = billing.generate_receipt("../escape")
-    assert result["invoice_id"] == "../escape"
+    with pytest.raises(billing.BillingError):
+        billing.generate_receipt("../escape")
 
     receipts_dir = tmp_path / "marketplace" / "receipts"
-    assert (receipts_dir / "escape.json").exists()
+    assert not (receipts_dir / "escape.json").exists()
     assert not (tmp_path / "marketplace" / "escape.json").exists()
 
 
