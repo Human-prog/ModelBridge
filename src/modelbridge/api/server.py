@@ -4232,8 +4232,21 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                     or parsed.hostname == api.host
                 )
             ):
-                # Only reflect origins that are explicitly allowed or same-host loopback
-                self.send_header("Access-Control-Allow-Origin", origin)
+                # Only reflect origins that are explicitly allowed or same-host loopback.
+                # Build the header value from the server's configured host and the
+                # parsed port; never echo the raw Origin header, which could carry
+                # CR/LF in a malformed request and enable response splitting.
+                port = (
+                    parsed.port
+                    if parsed.port is not None
+                    else (443 if parsed.scheme == "https" else 80)
+                )
+                host_header = f"[{api.host}]" if ":" in api.host else api.host
+                if (parsed.scheme, port) in {("http", 80), ("https", 443)}:
+                    safe_origin = f"http://{host_header}"
+                else:
+                    safe_origin = f"http://{host_header}:{port}"
+                self.send_header("Access-Control-Allow-Origin", safe_origin)
                 self.send_header("Vary", "Origin")
                 self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
@@ -4242,7 +4255,12 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         # Remote (non-loopback): allow only explicitly listed origins
         # Never "*" — only origins in MODELBRIDGE_ALLOWED_ORIGINS are reflected.
         if origin in _ALLOWED_ORIGINS:
-            self.send_header("Access-Control-Allow-Origin", origin)
+            # Reflect the configured value, not the raw header, so the response
+            # header can never contain request-controlled line breaks.
+            for allowed_origin in _ALLOWED_ORIGINS:
+                if allowed_origin == origin:
+                    self.send_header("Access-Control-Allow-Origin", allowed_origin)
+                    break
             self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")

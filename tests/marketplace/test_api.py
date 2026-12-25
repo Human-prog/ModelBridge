@@ -7,6 +7,7 @@ import importlib
 import os
 import types
 from pathlib import Path
+from urllib.parse import urlparse
 
 import jwt
 import pytest
@@ -129,7 +130,10 @@ def test_create_checkout_session_creates_pending_purchase(
     assert result["status"] == "pending"
     assert result["session_id"] == "cs_test_123"
     assert result["amount_cents"] == 1500
-    assert "checkout.stripe.com" in result["checkout_url"]
+    checkout = urlparse(result["checkout_url"])
+    assert checkout.scheme == "https"
+    assert checkout.hostname == "checkout.stripe.com"
+    assert checkout.path.startswith("/cs_")
 
     pending = api_module._load_pending()
     assert "cs_test_123" in pending
