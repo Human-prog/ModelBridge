@@ -53,7 +53,7 @@ print()
 
 def run_pytest(suite):
     result = subprocess.run(  # noqa: S603
-        [sys.executable, "-m", "pytest", *suite, "-q", "-p", "no:warnings"],
+        [sys.executable, "-m", "pytest", *suite, "-q", "-p", "no:warnings", "-o", "addopts="],
         cwd=ROOT,
         capture_output=True,
         text=True,
