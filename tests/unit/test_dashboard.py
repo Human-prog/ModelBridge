@@ -120,7 +120,7 @@ class TestDashboardPage:
 
     def test_page_includes_motion_micro_interactions(self) -> None:
         html = LocalDashboard().get_dashboard_html()
-        assert 'id="mouse-spotlight"' in html
+        assert html.count('id="mouse-spotlight"') == 1
         assert "animateCounter" in html
         assert "halftone" in html
         # Motion is bundled inline, not loaded as an external script.
