@@ -264,8 +264,8 @@ def verify_license_key(license_key: str, plugin_name: str | None = None) -> dict
     except jwt.ExpiredSignatureError:
         result["error"] = "expired"
         return result
-    except jwt.InvalidTokenError as exc:
-        result["error"] = f"invalid_token: {exc}"
+    except jwt.InvalidTokenError:
+        result["error"] = "invalid_token"
         return result
 
     exp = _parse_instant(payload.get("exp"))

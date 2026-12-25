@@ -606,7 +606,9 @@ def generate_receipt(invoice_id: str) -> dict[str, Any]:
         "status": "issued",
     }
     RECEIPTS_DIR.mkdir(parents=True, exist_ok=True)
-    receipt_path = RECEIPTS_DIR / f"{invoice_id}.json"
+    # Receipt filenames are generated server-side so an attacker-controlled
+    # invoice id can never influence the filesystem path.
+    receipt_path = RECEIPTS_DIR / f"rcpt_{uuid4().hex}.json"
     _save_json(receipt_path, receipt)
     invoice.receipt_url = f"/api/marketplace/invoices/{invoice_id}/receipt"
     data = _invoices()
