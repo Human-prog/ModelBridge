@@ -70,16 +70,16 @@ mod tests {
     #[test]
     fn password_hash_and_verify() {
         let nonce = format!(
-        "{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    );
-    let hash = hash_password(&nonce).unwrap();
-    assert!(verify_password(&nonce, &hash).unwrap());
-    assert!(!verify_password(&format!("{nonce}-wrong"), &hash).unwrap());
+            "{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let hash = hash_password(&nonce).unwrap();
+        assert!(verify_password(&nonce, &hash).unwrap());
+        assert!(!verify_password(&format!("{nonce}-wrong"), &hash).unwrap());
     }
 
     #[test]
