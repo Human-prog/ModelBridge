@@ -203,13 +203,16 @@ class _DashboardRequestHandler(BaseHTTPRequestHandler):
 # Self-contained dashboard HTML assembled from local asset fragments.
 # All assets are bundled inline - no external dependencies required.
 _DASHBOARD_ASSET_DIR = Path(__file__).parent / "assets"
-_DASHBOARD_JS_FILES = ("core.js", "views-data.js", "views-ops.js", "app.js")
+_DASHBOARD_CSS_FILES = ("dashboard.css", "motion-additions.css")
+_DASHBOARD_JS_FILES = ("core.js", "views-data.js", "views-ops.js", "app.js", "motion.js")
 
 
 def _load_dashboard_html() -> str:
     """Assemble the self-contained dashboard page from local assets."""
     shell = (_DASHBOARD_ASSET_DIR / "index.html").read_text(encoding="utf-8")
-    styles = (_DASHBOARD_ASSET_DIR / "dashboard.css").read_text(encoding="utf-8")
+    styles = "\n".join(
+        (_DASHBOARD_ASSET_DIR / name).read_text(encoding="utf-8") for name in _DASHBOARD_CSS_FILES
+    )
     scripts = "\n".join(
         (_DASHBOARD_ASSET_DIR / name).read_text(encoding="utf-8") for name in _DASHBOARD_JS_FILES
     )

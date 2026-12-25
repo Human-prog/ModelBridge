@@ -1,0 +1,175 @@
+/* ---------- Halftone patterns ---------- */
+.halftone {
+  background-image: radial-gradient(circle, var(--hair) 1px, transparent 1px);
+  background-size: 10px 10px;
+}
+
+.halftone-dense {
+  background-image: radial-gradient(circle, var(--hair) 1.5px, transparent 1.5px);
+  background-size: 8px 8px;
+}
+
+.halftone-sparse {
+  background-image: radial-gradient(circle, var(--hair) 0.5px, transparent 0.5px);
+  background-size: 16px 16px;
+}
+
+.halftone-bg {
+  position: relative;
+  overflow: hidden;
+}
+
+.halftone-bg::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle, var(--hair) 1px, transparent 1px);
+  background-size: 12px 12px;
+  opacity: 0.4;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.halftone-bg > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- Motion micro-interactions ---------- */
+
+/* Button press / shrink & spring (Pattern 1) */
+.btn, .press {
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background 150ms cubic-bezier(0.16, 1, 0.3, 1), border-color 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.btn:active, .press:active {
+  transform: scale(0.94);
+}
+
+.btn:hover, .press:hover {
+  transform: scale(1.02);
+}
+
+/* Expanding cards (Pattern 4) */
+.card:hover {
+  transform: translateY(-4px) scale(1.01);
+  box-shadow: var(--shadow-pop);
+}
+
+.metric:hover {
+  transform: translateY(-4px) scale(1.01);
+  box-shadow: var(--shadow-pop);
+}
+
+/* Tab highlight slide (Pattern 2) */
+.tab-strip button.active {
+  transform: translateY(-1px);
+  box-shadow: inset 0 0 0 1px var(--accent), 0 2px 4px rgba(15, 23, 42, 0.2);
+}
+
+/* Number counter animation (Pattern 3) */
+@keyframes count-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.counter {
+  animation: count-up 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Slide direction transitions (Pattern 10) */
+@keyframes slide-right-in {
+  from {
+    transform: translateX(20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes slide-left-in {
+  from {
+    transform: translateX(-20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.slide-in-right {
+  animation: slide-right-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.slide-in-left {
+  animation: slide-left-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Icon morphing (Pattern 7) */
+.icon-morph {
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.icon-morph.active {
+  transform: rotate(180deg);
+}
+
+/* Conditional label visibility (Pattern 9) */
+.label-condensed {
+  opacity: 0;
+  transform: translateY(-5px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.has-label .label-condensed {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Mouse spotlight (Pattern 6) */
+.mouse-spotlight {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.15) 0%, transparent 60%);
+  pointer-events: none;
+  z-index: 9999;
+  border-radius: 50%;
+  transition: width 0.1s ease, height 0.1s ease;
+}
+
+/* Magnetic buttons (Pattern 5) */
+.magnetic, .btn.magnetic, .press.magnetic {
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Approval toast undo */
+.toast-undo {
+  animation: toast-in 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.toast-undo .undo-btn {
+  margin-left: 10px;
+  padding: 4px 8px;
+  font-size: 11px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.toast-undo .undo-btn:hover {
+  background: var(--accent-hover);
+}

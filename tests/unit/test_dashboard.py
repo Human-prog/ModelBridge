@@ -118,6 +118,14 @@ class TestDashboardPage:
         ]
         assert external == []
 
+    def test_page_includes_motion_micro_interactions(self) -> None:
+        html = LocalDashboard().get_dashboard_html()
+        assert 'id="mouse-spotlight"' in html
+        assert "animateCounter" in html
+        assert "halftone" in html
+        # Motion is bundled inline, not loaded as an external script.
+        assert 'src="motion.js"' not in html
+
     def test_credentials_page_does_not_accept_key_input(self) -> None:
         html = LocalDashboard().get_dashboard_html()
         assert "Add API key" not in html
