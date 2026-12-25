@@ -606,18 +606,9 @@ def generate_receipt(invoice_id: str) -> dict[str, Any]:
         "status": "issued",
     }
     RECEIPTS_DIR.mkdir(parents=True, exist_ok=True)
-    # Receipt filenames are derived from an invoice id, so restrict them to a
-    # safe basename before touching the filesystem.  Invoice ids are normally
-    # generated, but callers may pass arbitrary strings.
-    safe_invoice_id = os.path.basename(invoice_id)
-    if (
-        "/" in invoice_id
-        or "\\" in invoice_id
-        or invoice_id in ("", ".", "..")
-        or safe_invoice_id != invoice_id
-    ):
-        raise BillingError("invalid invoice id")
-    receipt_path = RECEIPTS_DIR / f"{safe_invoice_id}.json"
+    # Receipt filenames are generated server-side so an attacker-controlled invoice
+    # id can never influence the filesystem path.
+    receipt_path = RECEIPTS_DIR / f"rcpt_{uuid4().hex}.json"
     _save_json(receipt_path, receipt)
     invoice.receipt_url = f"/api/marketplace/invoices/{invoice_id}/receipt"
     data = _invoices()
