@@ -256,7 +256,10 @@ def test_generate_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     assert body["amount_cents"] == 2000
 
     receipts_dir = Path(os.environ["MODELBRIDGE_MARKETPLACE_DIR"]) / "receipts"
-    assert any(p.name == f"{invoice['id']}.json" for p in receipts_dir.iterdir())
+    receipt_files = list(receipts_dir.glob("rcpt_*.json"))
+    assert len(receipt_files) == 1
+    saved = json.loads(receipt_files[0].read_text(encoding="utf-8"))
+    assert saved["invoice_id"] == invoice["id"]
 
 
 def test_receipt_requires_paid_invoice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
